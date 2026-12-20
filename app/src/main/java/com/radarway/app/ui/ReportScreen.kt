@@ -1,5 +1,6 @@
 package com.radarway.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +20,9 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -117,18 +117,12 @@ fun ReportScreen(
                             Text("Quick report", fontWeight = FontWeight.SemiBold)
                             if (sentCount > 0) {
                                 Spacer(Modifier.width(10.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ) {
-                                    Text(
-                                        text = "$sentCount sent",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
+                                RWChip(
+                                    text = "$sentCount sent",
+                                    container = MaterialTheme.colorScheme.primaryContainer,
+                                    content = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    emphasised = true
+                                )
                             }
                         }
                     },
@@ -147,51 +141,59 @@ fun ReportScreen(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Status + quick toggles.
+                // Status card at the top: connection dot + state/position line.
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Row(
+                    GlassPanel(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        corner = RW.cardCorner,
+                        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .background(
-                                    if (connected) LevelColors.GREEN else LevelColors.ORANGE,
-                                    CircleShape
-                                )
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = when {
-                                !connected -> "No SABRE plugin connected — reports will be refused"
-                                location == null -> "Connected to ${activePlugin?.name} · waiting for GPS"
-                                else -> "${activePlugin?.name} · " +
-                                    String.format(Locale.ROOT, "%.5f, %.5f", location.lat, location.lon)
-                            },
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .background(
+                                        if (connected) LevelColors.GREEN else LevelColors.ORANGE,
+                                        CircleShape
+                                    )
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = when {
+                                    !connected -> "No SABRE plugin connected — reports will be refused"
+                                    location == null -> "Connected to ${activePlugin?.name} · waiting for GPS"
+                                    else -> "${activePlugin?.name} · " +
+                                        String.format(Locale.ROOT, "%.5f, %.5f", location.lat, location.lon)
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
+                // Quick toggles.
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
+                        TogglePill(
+                            label = "Opposite way",
                             selected = opposite,
-                            onClick = { opposite = !opposite },
-                            label = { Text("Opposite way") }
+                            onClick = { opposite = !opposite }
                         )
-                        FilterChip(
+                        TogglePill(
+                            label = "Test (dry run)",
                             selected = testMode,
-                            onClick = { testMode = !testMode },
-                            label = { Text("Test (dry run)") }
+                            onClick = { testMode = !testMode }
                         )
                     }
                 }
@@ -234,15 +236,66 @@ fun ReportScreen(
                     }
                 }
 
-                // Report buttons: one tap sends.
-                items(types, key = { it.code }) { type ->
-                    ReportButton(
-                        type = type,
-                        enabled = canReport,
-                        onClick = { report(type) }
-                    )
+                // Report buttons: one tap sends, grouped by category.
+                types.groupBy { it.category }.forEach { (category, categoryTypes) ->
+                    item(
+                        key = "header_${category.name}",
+                        span = { GridItemSpan(maxLineSpan) }
+                    ) {
+                        Text(
+                            text = category.label.uppercase(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(categoryTypes, key = { it.code }) { type ->
+                        ReportButton(
+                            type = type,
+                            enabled = canReport,
+                            onClick = { report(type) }
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+/** Pill toggle ("Opposite way", "Test (dry run)"). */
+@Composable
+private fun TogglePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RW.pillCorner
+    Surface(
+        modifier = modifier
+            .height(34.dp)
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        border = if (selected) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            RW.glassBorder
+        }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                modifier = Modifier.padding(horizontal = 14.dp),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -254,11 +307,20 @@ private fun CategoryChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val shape = RW.chipCorner
     Surface(
-        modifier = modifier.height(34.dp).clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+        modifier = modifier
+            .height(34.dp)
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        border = if (selected) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            RW.glassBorder
+        }
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -275,48 +337,40 @@ private fun CategoryChip(
 @Composable
 private fun ReportButton(type: AlertType, enabled: Boolean, onClick: () -> Unit) {
     val accent = Color(categoryAccent(type.category))
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(74.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth().height(94.dp),
+        corner = RW.panelCorner,
+        onClick = onClick,
+        padding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .background(accent.copy(alpha = if (enabled) 0.22f else 0.08f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 IncidentIcon(
                     type = type,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = type.label,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = type.code,
-                    fontSize = 9.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = type.label,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -330,4 +384,3 @@ private fun categoryAccent(category: AlertCategory): Long = when (category) {
     AlertCategory.TRAFFIC -> 0xFFF9A825
     AlertCategory.OTHER -> 0xFF757575
 }
-

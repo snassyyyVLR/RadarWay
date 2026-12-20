@@ -50,7 +50,13 @@ private val maneuverCache = HashMap<Int, ImageVector>()
 /** Material Symbols vector for a Valhalla manoeuvre type (falls back to "straight"). */
 fun maneuverImageVector(type: Int): ImageVector = synchronized(maneuverCache) {
     maneuverCache.getOrPut(type) {
-        val paths = ManeuverIconPaths.BY_TYPE[type]
+        // Valhalla "depart" types (1..3: start / start right / start left) share the ring glyph
+        // which reads as an empty disc in the banner: show the straight arrow instead.
+        val glyphType = when (type) {
+            ManeuverType.START, ManeuverType.START_RIGHT, ManeuverType.START_LEFT -> ManeuverType.NONE
+            else -> type
+        }
+        val paths = ManeuverIconPaths.BY_TYPE[glyphType]
             ?: ManeuverIconPaths.BY_TYPE[ManeuverType.CONTINUE]
             ?: emptyList()
         buildIconVector("maneuver_$type", paths)

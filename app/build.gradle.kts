@@ -15,8 +15,8 @@ android {
         applicationId = "com.radarway.app"
         minSdk = 23
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.8-hotfix-1"
+        versionCode = 10
+        versionName = "0.9"
     }
 
     buildTypes {

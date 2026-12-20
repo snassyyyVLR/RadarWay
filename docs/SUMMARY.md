@@ -1,4 +1,30 @@
-# RadarWay — prototype summary (run 2, v0.8)
+# RadarWay — reskin fork summary (v0.9, Waze × Google Maps UI)
+
+**Artifact (this fork, 0.9):** [`dist/RadarWay-dev-0.9.apk`](../dist/RadarWay-dev-0.9.apk)
+`com.radarway.app.dev` · versionName `0.9-dev` · versionCode 10 · minSdk 23 · targetSdk/compileSdk 36 · debug-signed · SHA-256 `FDA6D6A1FD0980464868592CF017E6B32F45E365ED12E1127D98684EB52DA366`. See `RELEASES.md`.
+
+## v0.9 additions — UI redesign (Waze × Google Maps)
+
+- **Design system** (`ui/Design.kt`): `GlassPanel`, `RoundGlyphButton`, `RWChip`, `RWSectionLabel`,
+  `RWPrimaryButton`, `TripFieldRow` + `RW` tokens (22 dp cards, 16 dp panels, pill buttons). All
+  colours come from `MaterialTheme.colorScheme`, so day and night themes both work.
+- **Planner** (`ui/NavigationScreen.kt`): the trip editor is one glass card with tappable FROM /
+  STOP / TO rows (tap a row → search that field; the separate search bar is gone), "+ Add stop" /
+  "Use my location" at its foot; Drive/Walk segmented pill; Avoid tolls / Lowest risk chips;
+  **auto-routing** (250 ms debounce, generation counter drops stale answers, GPS drift < 50 m does
+  not re-route) plus a manual Find/Refresh button; Google-Maps-style route cards (big duration,
+  distance, "via …", kind chip, toll chip via `TollMath`, risk chip, accent border when selected);
+  collapsible steps; full-width pill "Start navigation".
+- **Map HUD** (`MainActivity.kt`): "Where to?" search pill at the top (replaced the bottom
+  Navigate button), Waze-style nav banner (56 dp manoeuvre badge, 26 sp distance, instruction,
+  THEN row, duration/dist/ETA row, Stop pill, OFF ROUTE chip), glass status chips for SABRE / risk /
+  permissions / mock, round recenter/report/settings buttons, Google-Maps-like speed cluster
+  (speed + road name + speed-limit sign, red when overspeeding), restyled nearby-alerts card and
+  hazard banner.
+- **Manoeuvre glyph**: Valhalla start types 1–3 draw the straight arrow instead of the ring glyph
+  (looked like an empty circle in the banner).
+- **Settings + Quick report reskinned**: glass category cards with rotating chevrons, chips and
+  pill steppers, report type tiles — every callback and string unchanged.
 
 ## v0.8 additions (from on-road testing)
 

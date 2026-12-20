@@ -41,3 +41,20 @@ Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
   `data/RoadGeometry.kt` (OSM `maxspeed` tags first; French class defaults — 50 in built-up areas
   vs 80 outside for primary→unclassified — only when untagged).
 - `docs/SUMMARY.md` is the running changelog / state of the prototype: update it with every build.
+
+## Building this fork from the DSH Windows sandbox
+
+The sandbox only lets the Gradle daemon write inside the main workspace
+(`..\RadarWay`), not into this sibling folder: running `gradlew` here fails with
+"Cannot create directory ...\.gradle\..." / "Access is denied". Build through a mirror instead:
+
+```powershell
+$fork = 'C:\Users\Laptop\Desktop\Projects\Deepseek Harness\RadarWay-Reskin'
+$mirror = 'C:\Users\Laptop\Desktop\Projects\Deepseek Harness\RadarWay\.toolchain\fork-build'
+robocopy $fork $mirror /E /XD .git .gradle .toolchain build dist /XF local.properties *.log
+Copy-Item "$fork\local.properties" "$mirror\local.properties" -Force
+# then run the normal build block above from $mirror with JAVA_HOME etc. pointing at ..\RadarWay\.toolchain
+```
+
+and copy `$mirror\dist\RadarWay-dev-<versionName>.apk` back into this fork's `dist\`.
+The `.toolchain` junction here points at the base workspace toolchain (it is git-ignored).

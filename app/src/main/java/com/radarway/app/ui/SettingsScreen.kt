@@ -1,7 +1,9 @@
 package com.radarway.app.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,24 +15,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,8 +45,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -57,13 +55,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.radarway.app.core.AlertCategory
@@ -138,156 +139,219 @@ fun SettingsScreen(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Each category is a collapsible card with its own icon so Settings stays tidy.
-            item(key = "h_alerts") {
-                SettingsCategoryHeader(
-                    title = "Alerts & beeps",
-                    subtitle = "Beeper, levels, test beep",
-                    glyph = "BELL",
-                    expanded = expanded["alerts"] == true,
-                    onClick = { toggle("alerts") }
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                TopAppBar(
+                    title = { Text("Settings", fontWeight = FontWeight.SemiBold) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                    )
                 )
             }
-            if (expanded["alerts"] == true) {
-                item(key = "c_alerts") {
-                    SettingsCategoryBody {
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Each category is one collapsible glass card: header row + expanded body.
+                item(key = "alerts") {
+                    SettingsCategoryCard(
+                        title = "Alerts & beeps",
+                        subtitle = "Beeper, levels, test beep",
+                        glyph = "BELL",
+                        expanded = expanded["alerts"] == true,
+                        onToggle = { toggle("alerts") }
+                    ) {
                         BeeperSection(settings, onSetting, onTestBeep)
                         ProximitySection(settings, onSetting)
                     }
                 }
-            }
 
-            item(key = "h_driving") {
-                SettingsCategoryHeader(
-                    title = "Driving aids",
-                    subtitle = "Speed limits, overspeed alert",
-                    glyph = "GAUGE",
-                    expanded = expanded["driving"] == true,
-                    onClick = { toggle("driving") }
-                )
-            }
-            if (expanded["driving"] == true) {
-                item(key = "c_driving") { SettingsCategoryBody { DrivingSection(settings, onSetting) } }
-            }
+                item(key = "driving") {
+                    SettingsCategoryCard(
+                        title = "Driving aids",
+                        subtitle = "Speed limits, overspeed alert",
+                        glyph = "GAUGE",
+                        expanded = expanded["driving"] == true,
+                        onToggle = { toggle("driving") }
+                    ) {
+                        DrivingSection(settings, onSetting)
+                    }
+                }
 
-            item(key = "h_nav") {
-                SettingsCategoryHeader(
-                    title = "Navigation",
-                    subtitle = "Tolls, risk-aware route",
-                    glyph = "ROUTE",
-                    expanded = expanded["nav"] == true,
-                    onClick = { toggle("nav") }
-                )
-            }
-            if (expanded["nav"] == true) {
-                item(key = "c_nav") { SettingsCategoryBody { NavigationSection(settings, onSetting) } }
-            }
+                item(key = "nav") {
+                    SettingsCategoryCard(
+                        title = "Navigation",
+                        subtitle = "Tolls, risk-aware route",
+                        glyph = "ROUTE",
+                        expanded = expanded["nav"] == true,
+                        onToggle = { toggle("nav") }
+                    ) {
+                        NavigationSection(settings, onSetting)
+                    }
+                }
 
-            item(key = "h_location") {
-                SettingsCategoryHeader(
-                    title = "Location",
-                    subtitle = if (fusedLocationAvailable) {
-                        "Google Play Services location available"
-                    } else {
-                        "Platform GPS (no Play Services on this device)"
-                    },
-                    glyph = "RECENTER",
-                    expanded = expanded["location"] == true,
-                    onClick = { toggle("location") }
-                )
-            }
-            if (expanded["location"] == true) {
-                item(key = "c_location") {
-                    SettingsCategoryBody {
+                item(key = "location") {
+                    SettingsCategoryCard(
+                        title = "Location",
+                        subtitle = if (fusedLocationAvailable) {
+                            "Google Play Services location available"
+                        } else {
+                            "Platform GPS (no Play Services on this device)"
+                        },
+                        glyph = "RECENTER",
+                        expanded = expanded["location"] == true,
+                        onToggle = { toggle("location") }
+                    ) {
                         LocationSection(settings, onSetting, fusedLocationAvailable)
                     }
                 }
-            }
 
-            item(key = "h_map") {
-                SettingsCategoryHeader(
-                    title = "Map & display",
-                    subtitle = "Theme, follow, rings, buildings, radars",
-                    glyph = "MAP",
-                    expanded = expanded["map"] == true,
-                    onClick = { toggle("map") }
-                )
-            }
-            if (expanded["map"] == true) {
-                item(key = "c_map") { SettingsCategoryBody { MapSection(settings, onSetting) } }
-            }
+                item(key = "map") {
+                    SettingsCategoryCard(
+                        title = "Map & display",
+                        subtitle = "Theme, follow, rings, buildings, radars",
+                        glyph = "MAP",
+                        expanded = expanded["map"] == true,
+                        onToggle = { toggle("map") }
+                    ) {
+                        MapSection(settings, onSetting)
+                    }
+                }
 
-            item(key = "h_sabre") {
-                SettingsCategoryHeader(
-                    title = "SABRE plugins",
-                    subtitle = sabreSubtitle(sabreStatus, plugins.size),
-                    glyph = "SIREN",
-                    expanded = expanded["sabre"] == true,
-                    onClick = { toggle("sabre") }
-                )
-            }
-            if (expanded["sabre"] == true) {
-                item(key = "c_sabre") {
-                    SettingsCategoryBody {
+                item(key = "sabre") {
+                    SettingsCategoryCard(
+                        title = "SABRE plugins",
+                        subtitle = sabreSubtitle(sabreStatus, plugins.size),
+                        glyph = "SIREN",
+                        expanded = expanded["sabre"] == true,
+                        onToggle = { toggle("sabre") }
+                    ) {
                         SabreSection(
                             settings, sabreStatus, plugins, activePlugin,
                             onSetting, onSelectPlugin, onRefreshPlugins, onConnectPlugin
                         )
                     }
                 }
-            }
 
-            item(key = "h_per_alert") {
-                SettingsCategoryHeader(
-                    title = "Per-alert behaviour",
-                    subtitle = "Beep switch and sound for each of the ${alertsByCategory.sumOf { it.second.size }} alert types",
-                    glyph = "SLIDERS",
-                    expanded = expanded["perAlert"] == true,
-                    onClick = { toggle("perAlert") }
-                )
-            }
-            if (expanded["perAlert"] == true) {
-                alertsByCategory.forEach { (category, types) ->
-                    item(key = "category_${category.name}") { CategoryHeader(category, types.size) }
-                    items(types, key = { type -> "alert_${type.code}" }) { type ->
-                        AlertBehaviorRow(type, settings, onSetting, onTestBeep)
+                item(key = "perAlert") {
+                    SettingsCategoryCard(
+                        title = "Per-alert behaviour",
+                        subtitle = "Beep switch and sound for each of the ${alertsByCategory.sumOf { it.second.size }} alert types",
+                        glyph = "SLIDERS",
+                        expanded = expanded["perAlert"] == true,
+                        onToggle = { toggle("perAlert") }
+                    ) {
+                        alertsByCategory.forEach { (category, types) ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                CategoryHeader(category, types.size)
+                                types.forEach { type ->
+                                    AlertBehaviorRow(type, settings, onSetting, onTestBeep)
+                                }
+                            }
+                        }
                     }
                 }
-            }
 
-            item(key = "h_about") {
-                SettingsCategoryHeader(
-                    title = "About & licences",
-                    subtitle = "Version $appVersion, radar dataset, attributions",
-                    glyph = "INFO",
-                    expanded = expanded["about"] == true,
-                    onClick = { toggle("about") }
-                )
-            }
-            if (expanded["about"] == true) {
-                item(key = "c_about") {
-                    SettingsCategoryBody { AboutSection(appVersion, datasetLabel, datasetLastUpdate) }
+                item(key = "about") {
+                    SettingsCategoryCard(
+                        title = "About & licences",
+                        subtitle = "Version $appVersion, radar dataset, attributions",
+                        glyph = "INFO",
+                        expanded = expanded["about"] == true,
+                        onToggle = { toggle("about") }
+                    ) {
+                        AboutSection(appVersion, datasetLabel, datasetLastUpdate)
+                    }
                 }
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Category card
+// ---------------------------------------------------------------------------------------------
+
+/** Collapsible category card: header row with glyph badge + chevron, body inside the same card. */
+@Composable
+private fun SettingsCategoryCard(
+    title: String,
+    subtitle: String,
+    glyph: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    GlassPanel(modifier = Modifier.fillMaxWidth(), corner = RW.cardCorner) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                AppGlyph(
+                    name = glyph,
+                    modifier = Modifier.size(21.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                label = "categoryChevron"
+            )
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                modifier = Modifier.size(24.dp).rotate(chevronRotation),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (expanded) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                content = content
+            )
+        }
     }
 }
 
@@ -297,42 +361,38 @@ fun SettingsScreen(
 
 @Composable
 private fun AboutSection(appVersion: String, datasetLabel: String, datasetLastUpdate: String) {
-    Column(Modifier.fillMaxWidth()) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Column {
-                SectionCaption("Version")
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SectionCaption("Version")
+            Text(
+                text = "RadarWay $appVersion",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = datasetLabel.ifBlank { "No radar dataset" },
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Last updated: $datasetLastUpdate",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionCaption("Attributions & licences")
+            for (line in ATTRIBUTION_LINES) {
                 Text(
-                    text = "RadarWay $appVersion",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            Column {
-                Text(
-                    text = datasetLabel.ifBlank { "No radar dataset" },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Last updated: $datasetLastUpdate",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = line,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            Column {
-                SectionCaption("Attributions & licences")
-                for (line in ATTRIBUTION_LINES) {
-                    Text(
-                        text = line,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
     }
@@ -357,10 +417,18 @@ private fun BeeperSection(
     Section(title = "Beeper") {
         SwitchRow("Proximity beeping", settings.beepEnabled) { onSetting(settings.copy(beepEnabled = it)) }
         SwitchRow("Vibrate", settings.vibrationEnabled) { onSetting(settings.copy(vibrationEnabled = it)) }
-        OutlinedButton(onClick = { onTestBeep(AlertSound.CLASSIC_BEEP) }) {
-            Icon(Icons.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Test beep")
+        OutlinedButton(
+            onClick = { onTestBeep(AlertSound.CLASSIC_BEEP) },
+            shape = RW.pillCorner,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+        ) {
+            AppGlyph(
+                name = "BELL",
+                modifier = Modifier.size(15.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("Test beep", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         StepperRow(
             label = "Beep distance",
@@ -429,17 +497,11 @@ private fun ProximitySection(settings: AppSettings, onSetting: (AppSettings) -> 
                 modifier = Modifier.weight(1f)
             )
         }
-        Text(
-            text = "An alert is RED at ≤ ${settings.redDistanceMeters} m, ORANGE at ≤ ${settings.orangeDistanceMeters} m, " +
-                "YELLOW at ≤ ${settings.yellowDistanceMeters} m, GREEN at ≤ ${settings.greenDistanceMeters} m.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        HintText(
+            "An alert is RED at ≤ ${settings.redDistanceMeters} m, ORANGE at ≤ ${settings.orangeDistanceMeters} m, " +
+                "YELLOW at ≤ ${settings.yellowDistanceMeters} m, GREEN at ≤ ${settings.greenDistanceMeters} m."
         )
-        Text(
-            text = "Red must stay below orange, orange below yellow and yellow below green.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        HintText("Red must stay below orange, orange below yellow and yellow below green.")
     }
 }
 
@@ -462,14 +524,20 @@ private fun SabreSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(onClick = onRefreshPlugins) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Refresh plugins")
-            }
-            OutlinedButton(onClick = onConnectPlugin) {
-                Text("Start / connect")
-            }
+            PillActionButton(
+                text = "Refresh plugins",
+                glyph = "REFRESH",
+                filled = false,
+                onClick = onRefreshPlugins,
+                modifier = Modifier.weight(1f)
+            )
+            PillActionButton(
+                text = "Start / connect",
+                glyph = "SIREN",
+                filled = true,
+                onClick = onConnectPlugin,
+                modifier = Modifier.weight(1f)
+            )
         }
         SectionCaption("Plugin")
         RadioOptionRow("None", selected = settings.sabrePluginPackage == null, onClick = { onSelectPlugin(null) })
@@ -484,11 +552,7 @@ private fun SabreSection(
             )
         }
         if (plugins.isEmpty()) {
-            Text(
-                text = "No SABRE plugins found on this device.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            HintText("No SABRE plugins found on this device.")
         }
         if (activePlugin != null && activePlugin.supportedSources.isNotEmpty()) {
             SectionCaption("Alert sources (${activePlugin.name})")
@@ -546,7 +610,7 @@ private fun LocationSection(
             checked = settings.useFusedLocation && fusedAvailable,
             onCheckedChange = { onSetting(settings.copy(useFusedLocation = it)) }
         )
-        SectionCaption(
+        HintText(
             if (fusedAvailable) {
                 "Uses GPS, Wi-Fi and motion sensors together: smoother fixes at walking pace. " +
                     "Turn off to use only the system GPS."
@@ -650,15 +714,14 @@ private fun NavigationSection(settings: AppSettings, onSetting: (AppSettings) ->
 
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionCaption(title.uppercase())
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            content()
-        }
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            content = content
+        )
     }
 }
 
@@ -674,96 +737,40 @@ private fun sabreSubtitle(status: SabreStatus, pluginCount: Int): String = when 
     }
 }
 
-/** Collapsible category header with an icon (Lucide glyph) and a chevron. */
-@Composable
-private fun SettingsCategoryHeader(
-    title: String,
-    subtitle: String,
-    glyph: String,
-    expanded: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                AppGlyph(
-                    name = glyph,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = subtitle,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            AppGlyph(
-                name = "CHEVRON",
-                modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-/** Card body under a [SettingsCategoryHeader]. */
-@Composable
-private fun SettingsCategoryBody(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
-    ) {
-        Column(modifier = Modifier.fillMaxWidth(), content = content)
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String) {
-    Column(Modifier.fillMaxWidth()) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
-        )
-    }
-}
-
 @Composable
 private fun SectionCaption(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        text = text,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.1.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun HintText(text: String) {
+    Text(
+        text = text,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable
 private fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.padding(vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RW.panelCorner)
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyLarge,
+            fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f).padding(end = 12.dp)
         )
@@ -781,28 +788,141 @@ private fun StepperRow(
     onIncrement: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyLarge,
+            fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
         )
-        IconButton(onClick = onDecrement, enabled = canDecrement) {
-            Icon(Icons.Filled.Remove, contentDescription = "Decrease $label")
-        }
-        Text(
+        RoundStepButton(
+            icon = Icons.Filled.Remove,
+            contentDescription = "Decrease $label",
+            enabled = canDecrement,
+            onClick = onDecrement
+        )
+        Spacer(Modifier.width(6.dp))
+        RWChip(
             text = valueText,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.widthIn(min = 76.dp)
+            container = MaterialTheme.colorScheme.primaryContainer,
+            content = MaterialTheme.colorScheme.onPrimaryContainer,
+            emphasised = true
         )
-        IconButton(onClick = onIncrement, enabled = canIncrement) {
-            Icon(Icons.Filled.Add, contentDescription = "Increase $label")
+        Spacer(Modifier.width(6.dp))
+        RoundStepButton(
+            icon = Icons.Filled.Add,
+            contentDescription = "Increase $label",
+            enabled = canIncrement,
+            onClick = onIncrement
+        )
+    }
+}
+
+/** Small round −/+ button for a [StepperRow]. */
+@Composable
+private fun RoundStepButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val tint = if (enabled) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    }
+    val fill = if (enabled) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    Surface(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        shape = CircleShape,
+        color = fill,
+        contentColor = tint
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(18.dp),
+                tint = tint
+            )
+        }
+    }
+}
+
+/** Small circular glyph action (per-alert sound preview). */
+@Composable
+private fun SmallGlyphButton(
+    glyph: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 32.dp
+) {
+    Surface(
+        modifier = modifier.size(size).clip(CircleShape).clickable(onClick = onClick),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            AppGlyph(
+                name = glyph,
+                modifier = Modifier.size(size * 0.5f),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                contentDescription = contentDescription
+            )
+        }
+    }
+}
+
+/** Compact pill action ("Refresh plugins", "Start / connect"). */
+@Composable
+private fun PillActionButton(
+    text: String,
+    glyph: String?,
+    filled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val container = if (filled) MaterialTheme.colorScheme.primary else Color.Transparent
+    val contentColor = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
+    val border = if (filled) {
+        null
+    } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+    }
+    Surface(
+        modifier = modifier.height(40.dp).clip(RW.pillCorner).clickable(onClick = onClick),
+        shape = RW.pillCorner,
+        color = container,
+        contentColor = contentColor,
+        border = border
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (glyph != null) {
+                AppGlyph(name = glyph, modifier = Modifier.size(15.dp), tint = contentColor)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -860,6 +980,7 @@ private fun DistanceField(
         label = { Text(label) },
         singleLine = true,
         isError = belowMin,
+        shape = RW.chipCorner,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -876,16 +997,16 @@ private fun DistanceField(
 @Composable
 private fun CategoryHeader(category: AlertCategory, count: Int) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = category.label.uppercase(),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.secondary
-        )
+        SectionCaption(category.label.uppercase())
         Spacer(Modifier.width(8.dp))
-        Text("$count", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        RWChip(
+            text = "$count",
+            container = MaterialTheme.colorScheme.secondaryContainer,
+            content = MaterialTheme.colorScheme.onSecondaryContainer
+        )
     }
 }
 
@@ -899,32 +1020,55 @@ private fun AlertBehaviorRow(
     var soundMenuOpen by remember { mutableStateOf(false) }
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(type.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = type.label,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
             Text(
                 text = type.code,
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Box {
-                    TextButton(onClick = { soundMenuOpen = true }) {
-                        Text(
-                            text = settings.soundFor(type).label,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.ArrowDropDown,
-                            contentDescription = "Choose sound for ${type.label}",
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Surface(
+                        modifier = Modifier.clip(RW.chipCorner).clickable { soundMenuOpen = true },
+                        shape = RW.chipCorner,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = settings.soundFor(type).label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.ArrowDropDown,
+                                contentDescription = "Choose sound for ${type.label}",
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     DropdownMenu(expanded = soundMenuOpen, onDismissRequest = { soundMenuOpen = false }) {
                         AlertSound.entries.forEach { option ->
@@ -950,16 +1094,12 @@ private fun AlertBehaviorRow(
                     }
                 }
                 // Test button sits beside the picker (never on top of it).
-                IconButton(
+                SmallGlyphButton(
+                    glyph = "SOUND",
+                    contentDescription = "Test sound for ${type.label}",
                     onClick = { onTestBeep(settings.soundFor(type)) },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.VolumeUp,
-                        contentDescription = "Test sound for ${type.label}",
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                    size = 30.dp
+                )
             }
         }
         Switch(
@@ -986,15 +1126,19 @@ private fun RadioOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RW.panelCorner)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
-            .padding(vertical = 2.dp),
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent
+            )
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RadioButton(selected = selected, onClick = null)
-        Column(Modifier.padding(start = 8.dp)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Column(Modifier.padding(start = 6.dp)) {
+            Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
             if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -1009,7 +1153,19 @@ private fun SabreStatusLine(sabreStatus: SabreStatus) {
             "Connected: ${sabreStatus.plugin.name} (${sabreStatus.plugin.packageName})" to LevelColors.GREEN
         is SabreStatus.Error -> "Error: ${sabreStatus.message}" to MaterialTheme.colorScheme.error
     }
-    Text(text = text, style = MaterialTheme.typography.bodyMedium, color = color)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.size(8.dp).background(color, CircleShape))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            color = color,
+            modifier = Modifier.weight(1f)
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
