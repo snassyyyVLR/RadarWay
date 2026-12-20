@@ -1,0 +1,26 @@
+# Gradle / Kotlin build state
+.gradle/
+.kotlin/
+build/
+app/build/
+**/build/
+
+# Local offline toolchain (JDK, Android SDK, Gradle home) — machine-specific, never committed
+.toolchain/
+
+# Machine-specific SDK location
+local.properties
+
+# Scratch
+tools/tmp/
+*.log
+
+# Published APK artifacts (kept in dist/, documented in docs/SUMMARY.md + RELEASES.md)
+dist/
+*.apk
+*.aab
+
+# IDE
+.idea/
+*.iml
+.DS_Store

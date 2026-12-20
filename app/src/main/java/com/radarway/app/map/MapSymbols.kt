@@ -1,0 +1,524 @@
+package com.radarway.app.map
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import androidx.core.graphics.PathParser
+import com.radarway.app.core.AlertCategory
+import com.radarway.app.core.AlertType
+import com.radarway.app.core.ProximityLevel
+import com.radarway.app.core.RadarKind
+import com.radarway.app.ui.IconPath
+import com.radarway.app.ui.IncidentIconPaths
+import org.maplibre.android.maps.Style
+
+/**
+ * Hand-drawn marker bitmaps for the map layers.
+ *
+ * All icons are 96×96 ARGB bitmaps drawn with plain `android.graphics` so the app has no image
+ * assets to ship and every marker stays in sync with the alert colour scheme. The layers scale them
+ * down with `iconSize` (see [SymbolSizes]), which keeps one crisp source bitmap per id.
+ *
+ * The icons are deterministic functions of their arguments — no static caches — so calling a
+ * factory twice is cheap enough (they are only built when images are registered, once per style
+ * load).
+ *
+ * This file touches `android.graphics`, which returns default values on the JVM unit-test runtime,
+ * so it is intentionally kept out of the unit tests; only the pure id helpers in `MapMarkers.kt`
+ * are tested.
+ */
+object MapSymbols {
+    /** Side length in pixels of every marker bitmap. */
+    const val SIZE: Int = 96
+
+    // Category fill colours.
+    const val COLOR_POLICE: Int = 0xFF1E6BFF.toInt()
+    const val COLOR_CAMERA: Int = 0xFF8E24AA.toInt()
+    const val COLOR_ACCIDENT: Int = 0xFFE53935.toInt()
+    const val COLOR_ROAD_HAZARD: Int = 0xFFFB8C00.toInt()
+    const val COLOR_WEATHER: Int = 0xFF00ACC1.toInt()
+    const val COLOR_TRAFFIC: Int = 0xFFF9A825.toInt()
+    const val COLOR_OTHER: Int = 0xFF757575.toInt()
+
+    // Proximity ring colours.
+    const val COLOR_LEVEL_RED: Int = 0xFFFF1744.toInt()
+    const val COLOR_LEVEL_ORANGE: Int = 0xFFFF9100.toInt()
+    const val COLOR_LEVEL_YELLOW: Int = 0xFFFFD600.toInt()
+    const val COLOR_LEVEL_GREEN: Int = 0xFF00E676.toInt()
+
+    // Cursor.
+    const val COLOR_CURSOR: Int = 0xFF00B0FF.toInt()
+    const val COLOR_CURSOR_GLOW: Int = 0xFF00B0FF.toInt()
+
+    // Radar badge colours by kind code.
+    const val COLOR_RADAR_ETF: Int = 0xFF1565C0.toInt()
+    const val COLOR_RADAR_ETD: Int = 0xFF283593.toInt()
+    const val COLOR_RADAR_ETT: Int = 0xFF00838F.toInt()
+    const val COLOR_RADAR_ETU: Int = 0xFF2E7D32.toInt()
+    const val COLOR_RADAR_ETVM: Int = 0xFFEF6C00.toInt()
+    const val COLOR_RADAR_ETFR: Int = 0xFFC62828.toInt()
+    const val COLOR_RADAR_ETPN: Int = 0xFF5D4037.toInt()
+    const val COLOR_RADAR_OTHER: Int = 0xFF616161.toInt()
+
+    const val WHITE: Int = 0xFFFFFFFF.toInt()
+
+    /** Fill colour for an alert category. */
+    fun categoryColor(category: AlertCategory): Int = when (category) {
+        AlertCategory.POLICE -> COLOR_POLICE
+        AlertCategory.CAMERA -> COLOR_CAMERA
+        AlertCategory.ACCIDENT -> COLOR_ACCIDENT
+        AlertCategory.ROAD_HAZARD -> COLOR_ROAD_HAZARD
+        AlertCategory.WEATHER -> COLOR_WEATHER
+        AlertCategory.TRAFFIC -> COLOR_TRAFFIC
+        AlertCategory.OTHER -> COLOR_OTHER
+    }
+
+    /** Ring colour for a proximity level, or null when no ring should be drawn. */
+    fun levelColor(level: ProximityLevel?): Int? = when (level) {
+        ProximityLevel.RED -> COLOR_LEVEL_RED
+        ProximityLevel.ORANGE -> COLOR_LEVEL_ORANGE
+        ProximityLevel.YELLOW -> COLOR_LEVEL_YELLOW
+        ProximityLevel.GREEN -> COLOR_LEVEL_GREEN
+        null -> null
+    }
+
+    /** Single glyph drawn on the alert disc. */
+    fun glyphFor(category: AlertCategory): String = when (category) {
+        AlertCategory.POLICE -> "P"
+        AlertCategory.CAMERA -> "C"
+        AlertCategory.ACCIDENT -> "!"
+        AlertCategory.ROAD_HAZARD -> "H"
+        AlertCategory.WEATHER -> "W"
+        AlertCategory.TRAFFIC -> "T"
+        AlertCategory.OTHER -> "?"
+    }
+
+    /** Badge colour for an official radar kind. */
+    fun radarColor(kind: RadarKind): Int = when (kind) {
+        RadarKind.ETF -> COLOR_RADAR_ETF
+        RadarKind.ETD -> COLOR_RADAR_ETD
+        RadarKind.ETT -> COLOR_RADAR_ETT
+        RadarKind.ETU -> COLOR_RADAR_ETU
+        RadarKind.ETVM -> COLOR_RADAR_ETVM
+        RadarKind.ETFR -> COLOR_RADAR_ETFR
+        RadarKind.ETPN -> COLOR_RADAR_ETPN
+        RadarKind.OTHER -> COLOR_RADAR_OTHER
+    }
+
+    /** Badge colour looked up from a raw kind code (case-insensitive); unknown codes are grey. */
+    fun radarColorForCode(kindCode: String?): Int = when (kindCode?.trim()?.uppercase().orEmpty()) {
+        "ETF" -> COLOR_RADAR_ETF
+        "ETD" -> COLOR_RADAR_ETD
+        "ETT" -> COLOR_RADAR_ETT
+        "ETU" -> COLOR_RADAR_ETU
+        "ETVM" -> COLOR_RADAR_ETVM
+        "ETFR" -> COLOR_RADAR_ETFR
+        "ETPN" -> COLOR_RADAR_ETPN
+        else -> COLOR_RADAR_OTHER
+    }
+
+    // --- factories -------------------------------------------------------------------------
+
+    /**
+     * Circular alert marker: category fill, white inner ring, and — when the alert has a proximity
+     * level — an outer ring in the level colour (red/orange/yellow/green).
+     *
+     * [type] selects the category (and therefore the glyph and colour); [level] may be null.
+     * [context] is accepted for API stability (density could later be used to pick a bitmap size).
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun createMarkerIcon(context: android.content.Context, type: AlertType, level: ProximityLevel?): Bitmap =
+        createIncidentMarkerIcon(type, level)
+
+    /**
+     * Marker for one incident type: category-coloured disc, white outline, optional proximity-level
+     * ring, and the type's Lucide icon drawn in white on top (no more generic "C", "P", "H"…).
+     */
+    fun createIncidentMarkerIcon(type: AlertType, level: ProximityLevel?): Bitmap {
+        val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = SIZE / 2f
+        val cy = SIZE / 2f
+        val ringColor = levelColor(level)
+        drawMarkerDisc(canvas, categoryColor(type.category), ringColor, cx, cy)
+        val paths = IncidentIconPaths.BY_TYPE[type] ?: IncidentIconPaths.BY_TYPE.getValue(AlertType.UNKNOWN)
+        drawIconGlyph(canvas, paths, WHITE, cx, cy, if (ringColor != null) 34f else 40f)
+        return bitmap
+    }
+
+    /** Category letter marker, kept for the generic `rw_alert_<category>` fallback images. */
+    fun createCategoryMarkerIcon(category: AlertCategory, level: ProximityLevel?): Bitmap {
+        val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = SIZE / 2f
+        val cy = SIZE / 2f
+        val ringColor = levelColor(level)
+        drawMarkerDisc(canvas, categoryColor(category), ringColor, cx, cy)
+
+        // Glyph.
+        val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            setColor(WHITE)
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = if (ringColor != null) 46f else 54f
+        }
+        val glyph = glyphFor(category)
+        val baseline = cy - (glyphPaint.descent() + glyphPaint.ascent()) / 2f
+        canvas.drawText(glyph, cx, baseline, glyphPaint)
+        return bitmap
+    }
+
+    /** Disc + outline + proximity ring shared by the alert markers. */
+    private fun drawMarkerDisc(canvas: Canvas, fill: Int, ringColor: Int?, cx: Float, cy: Float) {
+        if (ringColor != null) {
+            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                setColor(ringColor)
+            }
+            canvas.drawCircle(cx, cy, 46f, ringPaint)
+        }
+        val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(fill)
+        }
+        val discRadius = if (ringColor != null) 38f else 44f
+        canvas.drawCircle(cx, cy, discRadius, discPaint)
+        val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(WHITE)
+            strokeWidth = 4f
+        }
+        canvas.drawCircle(cx, cy, discRadius - 2f, outlinePaint)
+    }
+
+    /**
+     * Draws icon paths (24×24 viewport) centred on ([centerX], [centerY]) scaled into a [box]-sized
+     * square. Stroke paths are drawn with a 2-unit round-capped stroke, filled paths filled.
+     */
+    internal fun drawIconGlyph(
+        canvas: Canvas,
+        paths: List<IconPath>,
+        color: Int,
+        centerX: Float,
+        centerY: Float,
+        box: Float
+    ) {
+        val scale = box / 24f
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(color)
+            strokeWidth = 2f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(color)
+        }
+        canvas.save()
+        canvas.translate(centerX - box / 2f, centerY - box / 2f)
+        canvas.scale(scale, scale)
+        for (iconPath in paths) {
+            val path = try {
+                PathParser.createPathFromPathData(iconPath.data)
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            canvas.drawPath(path, if (iconPath.filled) fillPaint else strokePaint)
+        }
+        canvas.restore()
+    }
+
+    /**
+     * Driver cursor: the Lucide "navigation" arrow (ISC licence), filled in [COLOR_CURSOR] with a
+     * white edge, rotated so its tip points up (heading 0 = north; the map layer rotates it to the
+     * driver's heading).
+     */
+    fun createCursorIcon(): Bitmap {
+        val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paths = com.radarway.app.ui.AppGlyphPaths.BY_NAME["NAVIGATE"]
+        if (paths.isNullOrEmpty()) return bitmap
+        val box = 60f
+        val scale = box / 24f
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(COLOR_CURSOR)
+        }
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(WHITE)
+            strokeWidth = 2.2f
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.save()
+        canvas.translate(SIZE / 2f, SIZE / 2f)
+        // Lucide "navigation" points up-right; bring the tip to the top (north).
+        canvas.rotate(-45f)
+        canvas.translate(-box / 2f, -box / 2f)
+        canvas.scale(scale, scale)
+        for (iconPath in paths) {
+            val path = try {
+                PathParser.createPathFromPathData(iconPath.data)
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            canvas.drawPath(path, fill)
+            canvas.drawPath(path, stroke)
+        }
+        canvas.restore()
+        return bitmap
+    }
+
+    /**
+     * Rounded-square radar badge with a camera glyph, coloured by kind code. Unknown codes get the
+     * grey "other" badge with a question-mark camera.
+     */
+    fun createRadarIcon(kindCode: String?): Bitmap {
+        val code = kindCode?.trim()?.uppercase().orEmpty()
+        val color = radarColorForCode(code)
+        return createRadarIconWithLabel(code.ifEmpty { "?" }, color)
+    }
+
+    /** Rounded badge with arbitrary label text and fill colour; used for the radar markers. */
+    fun createRadarIconWithLabel(text: String, color: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val rect = RectF(14f, 14f, SIZE - 14f, SIZE - 14f)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(color)
+        }
+        canvas.drawRoundRect(rect, 18f, 18f, fill)
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(WHITE)
+            strokeWidth = 4f
+        }
+        canvas.drawRoundRect(rect, 18f, 18f, border)
+
+        // Camera glyph (body + lens) in the upper half.
+        // Camera glyph (Lucide "cctv") in the upper half instead of the old hand-drawn box.
+        drawIconGlyph(
+            canvas,
+            IncidentIconPaths.BY_TYPE[AlertType.FIXED_CAMERA] ?: emptyList(),
+            WHITE,
+            centerX = 48f,
+            centerY = 38f,
+            box = 36f
+        )
+
+        // Kind label underneath.
+        val label = text.uppercase().take(4)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = if (label.length <= 2) 26f else 18f
+        }
+        canvas.drawText(label, 48f, 72f, textPaint)
+        return bitmap
+    }
+
+    /** Destination pin used while navigating: cyan disc with a white ring and a white flag glyph. */
+    fun createDestinationIcon(): Bitmap {
+        val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(COLOR_CURSOR)
+        }
+        canvas.drawCircle(48f, 82f, 12f, fill)
+        val pin = Path().apply {
+            moveTo(48f, 8f)
+            cubicTo(66f, 8f, 78f, 22f, 78f, 40f)
+            cubicTo(78f, 58f, 62f, 72f, 48f, 90f)
+            cubicTo(34f, 72f, 18f, 58f, 18f, 40f)
+            cubicTo(18f, 22f, 30f, 8f, 48f, 8f)
+            close()
+        }
+        canvas.drawPath(pin, fill)
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(WHITE)
+            strokeWidth = 5f
+            strokeJoin = Paint.Join.ROUND
+        }
+        canvas.drawPath(pin, outline)
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(WHITE)
+        }
+        canvas.drawCircle(48f, 40f, 11f, dot)
+        return bitmap
+    }
+
+    /** Generic fallback alert marker (grey disc with "?"). */
+    fun createFallbackAlertIcon(): Bitmap {
+        val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(COLOR_OTHER)
+        }
+        canvas.drawCircle(48f, 48f, 42f, fill)
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(WHITE)
+            strokeWidth = 4f
+        }
+        canvas.drawCircle(48f, 48f, 40f, ring)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            setColor(WHITE)
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = 54f
+        }
+        val baseline = 48f - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText("?", 48f, baseline, textPaint)
+        return bitmap
+    }
+
+    // --- registration ----------------------------------------------------------------------
+
+    /**
+     * Registers every marker image id in [MarkerImages.ALL_IDS] on [style].
+     *
+     * Safe to call more than once: a failed `addImage` for an id that already exists is ignored so
+     * a style reload can never crash the map.
+     */
+    fun registerMarkerImages(style: Style) {
+        for (id in MarkerImages.ALL_IDS) {
+            val bitmap = bitmapForId(id) ?: continue
+            try {
+                style.addImage(id, bitmap)
+            } catch (t: Throwable) {
+                // Duplicate id or a style that went away mid-registration: not fatal.
+            }
+        }
+    }
+
+    /** Builds the bitmap backing [id], or null when the id is not a known marker image. */
+    fun bitmapForId(id: String): Bitmap? {
+        if (id == MarkerImages.CURSOR) return createCursorIcon()
+        if (id == MarkerImages.DESTINATION) return createDestinationIcon()
+        if (id == MarkerImages.ALERT_FALLBACK) return createFallbackAlertIcon()
+        if (id.startsWith(MarkerImages.TYPE_PREFIX)) {
+            return typeBitmapForId(id)
+        }
+        if (id.startsWith(MarkerImages.ALERT_PREFIX)) {
+            return alertBitmapForId(id)
+        }
+        if (id.startsWith(MarkerImages.RADAR_PREFIX)) {
+            val code = id.removePrefix(MarkerImages.RADAR_PREFIX)
+            return createRadarIcon(code)
+        }
+        return null
+    }
+
+    /** `rw_type_<alert type code>[_<level>]` → incident marker with the type's icon. */
+    private fun typeBitmapForId(id: String): Bitmap? {
+        val rest = id.removePrefix(MarkerImages.TYPE_PREFIX)
+        var code = rest
+        var level: ProximityLevel? = null
+        for (candidate in ProximityLevel.entries) {
+            val suffix = "_" + candidate.name.lowercase()
+            if (rest.endsWith(suffix)) {
+                code = rest.removeSuffix(suffix)
+                level = candidate
+                break
+            }
+        }
+        val type = AlertType.entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: return null
+        return createIncidentMarkerIcon(type, level)
+    }
+
+    private fun alertBitmapForId(id: String): Bitmap? {
+        val rest = id.removePrefix(MarkerImages.ALERT_PREFIX) // e.g. "road_hazard_orange"
+        // Strip the optional trailing level suffix.
+        var categoryName = rest
+        var level: ProximityLevel? = null
+        for (candidate in ProximityLevel.entries) {
+            val suffix = "_" + candidate.name.lowercase()
+            if (rest.endsWith(suffix)) {
+                categoryName = rest.removeSuffix(suffix)
+                level = candidate
+                break
+            }
+        }
+        val category = AlertCategory.entries.firstOrNull { it.name.lowercase() == categoryName }
+            ?: return null
+        return createCategoryMarkerIcon(category, level)
+    }
+}
+
+/**
+ * Image ids registered by [MapSymbols.registerMarkerImages].
+ *
+ * Alert ids: `rw_alert_<category>` and `rw_alert_<category>_<level>` for all 7 categories
+ * (`police`, `camera`, `accident`, `road_hazard`, `weather`, `traffic`, `other`) × 5 level states
+ * (no suffix, `_green`, `_yellow`, `_orange`, `_red`). Radar ids: `rw_radar_<kindcode>` for the 7
+ * coded kinds plus `rw_radar_other`. Plus `rw_cursor` and the generic `rw_alert` fallback.
+ */
+object MarkerImages {
+    const val CURSOR: String = "rw_cursor"
+    const val DESTINATION: String = "rw_dest"
+    const val ALERT_PREFIX: String = "rw_alert_"
+    const val ALERT_FALLBACK: String = "rw_alert"
+    /** Per-incident-type markers: `rw_type_<type code>[_<level>]` (icon = Lucide incident glyph). */
+    const val TYPE_PREFIX: String = "rw_type_"
+    const val RADAR_PREFIX: String = "rw_radar_"
+    const val RADAR_FALLBACK: String = "rw_radar_other"
+
+    /** `rw_type_<code>[_<level>]` for every [AlertType] × level combination (31 types + UNKNOWN). */
+    val TYPE_IDS: List<String> = buildList {
+        for (type in AlertType.entries) {
+            val code = type.code.lowercase()
+            add(TYPE_PREFIX + code)
+            for (level in ProximityLevel.entries) {
+                add(TYPE_PREFIX + code + "_" + level.name.lowercase())
+            }
+        }
+    }
+
+    /** `rw_alert_<category>[_<level>]` for every category × level combination. */
+    val ALERT_IDS: List<String> = buildList {
+        for (category in AlertCategory.entries) {
+            val name = category.name.lowercase()
+            add(ALERT_PREFIX + name)
+            for (level in ProximityLevel.entries) {
+                add(ALERT_PREFIX + name + "_" + level.name.lowercase())
+            }
+        }
+    }
+
+    /** `rw_radar_<kindcode>` for every coded kind plus `rw_radar_other`. */
+    val RADAR_IDS: List<String> = buildList {
+        for (kind in RadarKind.entries) {
+            val code = kind.code.trim().lowercase()
+            add(if (code.isEmpty()) RADAR_FALLBACK else RADAR_PREFIX + code)
+        }
+        add(RADAR_FALLBACK) // dedupe below
+    }.distinct()
+
+    /** Every id registered by [MapSymbols.registerMarkerImages], in registration order. */
+    val ALL_IDS: List<String> = buildList {
+        add(CURSOR)
+        add(DESTINATION)
+        addAll(TYPE_IDS)
+        addAll(ALERT_IDS)
+        add(ALERT_FALLBACK)
+        addAll(RADAR_IDS)
+    }.distinct()
+}
+
+/** `iconSize` values used by the RadarWayMap layers for the 96 px marker bitmaps. */
+object SymbolSizes {
+    const val CURSOR: Float = 0.46f
+    const val ALERT: Float = 0.42f
+    const val RADAR: Float = 0.36f
+}

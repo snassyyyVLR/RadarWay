@@ -1,0 +1,291 @@
+package com.radarway.app.nav
+
+import com.radarway.app.core.LatLon
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/** Thrown when a route request is invalid or the routing back-end yields no usable candidate. */
+class RouteException(message: String) : Exception(message)
+
+/**
+ * Client for a Valhalla `/route` endpoint (POST JSON).
+ *
+ * [route] issues the primary request and, for driving trips that yielded fewer than four distinct
+ * candidates, one extra request tuned for shorter / less-motorway routes. The [post] lambda is
+ * injectable so unit tests never touch the network.
+ */
+class ValhallaRouter(
+    private val post: suspend (url: String, body: String) -> String = { url, body ->
+        withContext(Dispatchers.IO) {
+            Http.post(
+                url,
+                body,
+                mapOf(
+                    "Content-Type" to "application/json",
+                    "User-Agent" to "RadarWay/0.7 (Android prototype)"
+                )
+            )
+        }
+    },
+    private val endpoint: String = "https://valhalla1.openstreetmap.de/route"
+) {
+
+    /**
+     * Requests routes for [query] and returns every distinct candidate: the primary trip first,
+     * then its alternates, then the candidates of one extra "shortest" request when this is a
+     * [TravelMode.DRIVING] trip with fewer than four distinct candidates (deduplicated by
+     * [RouteCandidate.signature]).
+     *
+     * The public Valhalla server occasionally answers 5xx/429; the primary request is retried
+     * once, and when `avoidTolls` is set a final retry drops the `exclude_tolls` costing option
+     * (older Valhalla builds reject unknown costing options with HTTP 400) and keeps the soft
+     * `use_tolls = 0` preference. [RouteException] messages carry the underlying cause.
+     *
+     * @throws RouteException with message `"Invalid route request"` when `stops` is empty or a
+     *   coordinate is not finite, `"Routing service unreachable"` when the primary request fails
+     *   with an [IOException], or `"No route found"` when the primary response has no candidate.
+     *   A failing extra request is ignored: the primary candidates are returned.
+     */
+    suspend fun route(query: RouteQuery): List<RouteCandidate> {
+        if (query.stops.isEmpty() || !query.origin.isUsable() || query.stops.any { !it.isUsable() }) {
+            throw RouteException("Invalid route request")
+        }
+        val primaryBody = buildRequestJson(query, shortest = false, useHighways = null)
+        var primaryResponse: String? = null
+        var lastError: IOException? = null
+        for (attempt in 0 until 2) {
+            try {
+                primaryResponse = post(endpoint, primaryBody)
+                lastError = null
+                break
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt == 0) delay(600)
+            }
+        }
+        if (primaryResponse == null && query.avoidTolls) {
+            // Drop the hard `exclude_tolls` option and keep only `use_tolls = 0`.
+            val softBody = buildRequestJson(
+                query,
+                shortest = false,
+                useHighways = null,
+                language = "en-US",
+                hardExcludeTolls = false
+            )
+            try {
+                primaryResponse = post(endpoint, softBody)
+                lastError = null
+            } catch (e: IOException) {
+                lastError = e
+            }
+        }
+        if (primaryResponse == null) {
+            throw RouteException("Routing service unreachable (${lastError?.message?.take(140) ?: "network error"})")
+        }
+        val primary = parseRouteResponse(primaryResponse)
+        if (primary.isEmpty()) throw RouteException("No route found")
+
+        val merged = ArrayList<RouteCandidate>()
+        val seen = HashSet<String>()
+        fun add(candidates: List<RouteCandidate>) {
+            for (candidate in candidates) {
+                if (candidate.geometry.size < 2) continue
+                if (seen.add(candidate.signature())) merged += candidate
+            }
+        }
+        add(primary)
+        if (merged.isEmpty()) throw RouteException("No route found")
+
+        if (query.mode == TravelMode.DRIVING && merged.size < 4) {
+            val extraBody = buildRequestJson(query, shortest = true, useHighways = 0.35)
+            val extra = try {
+                parseRouteResponse(post(endpoint, extraBody))
+            } catch (e: IOException) {
+                emptyList()
+            }
+            add(extra)
+        }
+        return merged
+    }
+
+    /** One request body for [query]; [shortest]/[useHighways] only apply to [TravelMode.DRIVING]. */
+    internal fun buildRequestJson(query: RouteQuery, shortest: Boolean, useHighways: Double?): String =
+        buildRequestJson(query, shortest, useHighways, "en-US")
+
+    /** Variant of [buildRequestJson] with an explicit Valhalla `directions_options.language`. */
+    internal fun buildRequestJson(
+        query: RouteQuery,
+        shortest: Boolean,
+        useHighways: Double?,
+        language: String,
+        hardExcludeTolls: Boolean = true
+    ): String {
+        val locations = JSONArray()
+        val points = listOf(query.origin) + query.stops
+        for (i in points.indices) {
+            val location = JSONObject()
+            location.put("lat", points[i].lat)
+            location.put("lon", points[i].lon)
+            // "break" (pass through the point) for every point but the destination.
+            if (i < points.lastIndex) location.put("type", "break")
+            locations.put(location)
+        }
+
+        val driving = query.mode == TravelMode.DRIVING
+        val root = JSONObject()
+        root.put("locations", locations)
+        root.put("costing", if (driving) "auto" else "pedestrian")
+
+        val directions = JSONObject()
+        directions.put("units", "kilometers")
+        directions.put("language", language)
+        root.put("directions_options", directions)
+
+        if (driving) {
+            if (query.alternatives > 0) root.put("alternates", query.alternatives)
+            val auto = JSONObject()
+            if (query.avoidTolls) {
+                auto.put("use_tolls", 0.0)
+                // Hard exclusion keeps toll roads out entirely; some Valhalla deployments reject
+                // the option, so the caller can retry with only the soft preference.
+                if (hardExcludeTolls) auto.put("exclude_tolls", true)
+            }
+            if (shortest) auto.put("shortest", true)
+            if (useHighways != null) auto.put("use_highways", useHighways)
+            if (auto.length() > 0) {
+                val costingOptions = JSONObject()
+                costingOptions.put("auto", auto)
+                root.put("costing_options", costingOptions)
+            }
+        }
+        return root.toString()
+    }
+
+    internal companion object {
+        const val DEFAULT_ENDPOINT = "https://valhalla1.openstreetmap.de/route"
+
+        /**
+         * Parses a Valhalla `/route` response body into candidates: the primary trip first, then
+         * every alternate (`alternates[i].trip`), skipping candidates with fewer than two
+         * geometry vertices. Returns an empty list for an error body (`"error"` / `"error_code"`)
+         * or garbage. Never throws.
+         */
+        fun parseRouteResponse(json: String): List<RouteCandidate> {
+            if (json.isBlank()) return emptyList()
+            val root = try {
+                JSONObject(json)
+            } catch (e: JSONException) {
+                return emptyList()
+            }
+            if (root.has("error") || root.has("error_code")) return emptyList()
+            val candidates = ArrayList<RouteCandidate>()
+            root.optJSONObject("trip")?.let { trip ->
+                parseTrip(trip)?.let { candidates += it }
+            }
+            val alternates = root.optJSONArray("alternates")
+            if (alternates != null) {
+                for (i in 0 until alternates.length()) {
+                    val trip = alternates.optJSONObject(i)?.optJSONObject("trip") ?: continue
+                    parseTrip(trip)?.let { candidates += it.copy(label = "alternate") }
+                }
+            }
+            return candidates
+        }
+
+        /**
+         * Parses one Valhalla `trip` object into a candidate labelled `"primary"`.
+         *
+         * Every leg's `shape` is decoded at precision 6 and the leg geometries are concatenated;
+         * each maneuver's `begin_shape_index` is offset by the vertex count of the preceding legs
+         * so [RouteStep.beginIndex] indexes the combined geometry. Distance comes from
+         * `summary.length` (km), falling back to the sum of leg summaries, then to the sum of step
+         * lengths; duration comes from `summary.time`, falling back to the sum of leg / step
+         * times. Returns null when the trip has no usable geometry or a non-zero `status`.
+         */
+        fun parseTrip(trip: JSONObject): RouteCandidate? {
+            if (trip.optInt("status", 0) != 0) return null
+            val legs = trip.optJSONArray("legs") ?: return null
+
+            val geometry = ArrayList<LatLon>()
+            val steps = ArrayList<RouteStep>()
+            var legsKm = 0.0
+            var legsSeconds = 0.0
+            var stepsMeters = 0.0
+            var stepsSeconds = 0.0
+
+            for (i in 0 until legs.length()) {
+                val leg = legs.optJSONObject(i) ?: continue
+                val offset = geometry.size
+                geometry += PolylineDecoder.decode(leg.optString("shape", ""), 6)
+
+                val legSummary = leg.optJSONObject("summary")
+                legSummary?.finiteDouble("length")?.let { legsKm += it }
+                legSummary?.finiteDouble("time")?.let { legsSeconds += it }
+
+                val maneuvers = leg.optJSONArray("maneuvers") ?: continue
+                for (j in 0 until maneuvers.length()) {
+                    val maneuver = maneuvers.optJSONObject(j) ?: continue
+                    val meters = (maneuver.finiteDouble("length") ?: 0.0) * 1000.0
+                    val seconds = maneuver.finiteDouble("time") ?: 0.0
+                    val names = maneuver.optJSONArray("street_names")
+                    val name = if (names != null && names.length() > 0) names.optString(0, "") else ""
+                    val toll = maneuver.optBoolean("toll", false)
+                    steps += RouteStep(
+                        instruction = maneuver.optString("instruction", ""),
+                        name = name,
+                        distanceMeters = meters,
+                        durationSeconds = seconds,
+                        beginIndex = offset + maneuver.optInt("begin_shape_index", 0),
+                        type = maneuver.optInt("type", 0),
+                        verbalInstruction = maneuver.optString("verbal_post_transition_instruction", ""),
+                        toll = toll
+                    )
+                    stepsMeters += meters
+                    stepsSeconds += seconds
+                }
+            }
+            if (geometry.size < 2) return null
+
+            val summary = trip.optJSONObject("summary")
+            val summaryKm = summary?.finiteDouble("length")
+            val summarySeconds = summary?.finiteDouble("time")
+            val distanceKm = when {
+                summaryKm != null && summaryKm > 0.0 -> summaryKm
+                legsKm > 0.0 -> legsKm
+                else -> stepsMeters / 1000.0
+            }
+            val durationSeconds = when {
+                summarySeconds != null -> summarySeconds
+                legsSeconds > 0.0 -> legsSeconds
+                else -> stepsSeconds
+            }
+            // Toll distance comes from the manoeuvres only (see TollMath): approach/exit manoeuvres
+            // and fragments shorter than MIN_TOLL_SECTION_M are not toll journeys. `summary.has_toll`
+            // is only a fallback for a payload without a single `toll` manoeuvre flag.
+            val tollMeters = TollMath.tollMeters(steps)
+            val summaryHasToll = summary?.optBoolean("has_toll", false) ?: false
+            val hasTolls = tollMeters > 0.0 || (summaryHasToll && steps.none { it.toll })
+            return RouteCandidate(
+                distanceMeters = distanceKm * 1000.0,
+                durationSeconds = durationSeconds,
+                geometry = geometry,
+                steps = steps,
+                hasTolls = hasTolls,
+                label = "primary",
+                tollMeters = tollMeters
+            )
+        }
+    }
+}
+
+private fun LatLon.isUsable(): Boolean = lat.isFinite() && lon.isFinite()
+
+private fun JSONObject.finiteDouble(name: String): Double? {
+    val value = optDouble(name, Double.NaN)
+    return if (value.isFinite()) value else null
+}

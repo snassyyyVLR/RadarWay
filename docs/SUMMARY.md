@@ -1,0 +1,289 @@
+# RadarWay — prototype summary (run 2, v0.8)
+
+## v0.8 additions (from on-road testing)
+
+- **Toll estimate rewritten** (`nav/TollMath.kt`): a toll section is measured on its *named* toll
+  road (Valhalla also flags the roundabout/slip manoeuvre that enters it — excluded), sections
+  under 500 m are ignored (that stray flag was the false "Tolls ≈ 1 €"), price = max(0.20 €,
+  km × 0.096 €/km) from the APRR 2026-02 tariff grid on data.gouv.fr (median class-1 rate
+  0.093–0.105 €/km; p10–p90 0.085–0.14 → still an "≈" estimate). No badge for toll-free routes,
+  plain "Tolls · 13 km" below 1 km of toll road. `summary.has_toll` only as a fallback when no
+  manoeuvre carries the flag.
+- **Alert relevance filter** (`core/AlertRelevance.kt`): while navigating only alerts within 55 m
+  of the active route (plus 180 m near a turn vertex) and not behind the driver are evaluated; free
+  driving keeps alerts within 55 m of the current OSM road or in a ±45° / 400 m forward cone. A
+  hazard 500 m away on another road no longer produces a panel entry or a beep.
+- **Per-alert mute**: the one-tap mute now silences that single alert until it leaves the
+  proximity list (then it unmutes). The per-type switches in Settings stay as they were.
+- **Grouping**: alerts of the same `AlertType` within 75 m are merged into the nearest one with a
+  "×N" count (no transitive chaining).
+- **Accelerating beeps** (`BeeperPolicy.repeatIntervalMs`): the repeat interval shrinks
+  quadratically with distance — 10 s at the edge of the 500 m beep zone, ≈2 s at 300 m, 0.2 s
+  inside 150 m. Proximity tick is now 100 ms (risk snapshot still every 500 ms).
+- **Beep volume**: MEDIA stream is raised to max while a beep/ringtone plays and restored ~2.5 s
+  later (the user's volume is never left at max).
+- **Walking navigation**: rotation-vector compass (`core/CompassMath.kt`,
+  `location/DeviceHeadingSensor.kt`) with declination correction drives the bearing-up map and
+  cursor arrow while walking; GPS speed/heading still used for driving.
+- **Google Play Services fused location**: new Settings › Location toggle (default on, silently
+  falls back to `android.location` when Play Services is absent) — `play-services-location 21.4.0`.
+- **Cursor smoothing**: `DriverCursorAnimator` now glides at constant velocity over the observed
+  fix cadence and dead-reckons (speed × time, tapered, max 2.5 s) between fixes instead of
+  stop-start smoothstep; no wiggle on stationary jitter.
+- **Speed limits**: `SpeedLimitProvider` keeps a 64-cell LRU of OSM ways with geometry, resolves
+  the limit by distance to the road polyline (≤35 m, explicit `maxspeed` beats implicit), falls
+  back to French implicit defaults per class (130/110/80/50/20/30) so untagged D-roads are no
+  longer "unknown", tries two Overpass mirrors then the OSM API, and `prefetch(points)` warms the
+  cells 1.5 km ahead of the driver (route while navigating, heading otherwise) every 5 s.
+- **Day/night theme**: Settings › Map & display: Automatic (system) / Day / Night — light Compose
+  palette (`Theme.kt`) + Liberty's own daylight colours with the same geometry fixes
+  (`NightStyle.buildDayStyleJson`), switchable at runtime (`RadarWayMapController.setNightMode`).
+
+**Artifact (hotfix):** [`dist/RadarWay-dev-0.8-hotfix-1.apk`](../dist/RadarWay-dev-0.8-hotfix-1.apk)
+`com.radarway.app.dev` · versionName `0.8-hotfix-1-dev` · versionCode 9 · minSdk 23 · targetSdk/compileSdk 36 · debug-signed · SHA-256 `8E1417DD9F66DDB2D9DBDE93E0642C1F81359073FC466FFC9E4207BC2800D418`.
+Hotfix over the 0.8 build (`dist/RadarWay-dev-0.8.1.apk`, versionCode 8): same code, renamed
+build — the new version string follows the versioning rule in `AGENTS.md` (hotfix = `-hotfix-N`).
+
+- **Built-up speed default**: the Overpass request also fetches `landuse` polygons and `place`
+  nodes; untagged primary/secondary/tertiary/unclassified roads inside a built-up area default to
+  50 km/h (80 outside), explicit `maxspeed` tags always win.
+- **Waze-style rotation**: the map is bearing-up whenever a heading exists (not only while
+  navigating); the camera bearing chases the heading with ~180 ms lag so the arrow leads slightly.
+  Settings › Map & display › "Rotate map with heading" can turn it off.
+
+## v0.7 additions (icon set, POIs, search, location, routing)
+
+### Icon set (open licences, generated from the web)
+- **Incident icons**: one Lucide icon (ISC) per `AlertType` (siren, binoculars, car-front, circle-alert,
+  triangle-alert, traffic-cone, cloud-alert, package, circle-dashed, rabbit, car, truck, paw-print,
+  signpost, cloud-fog/hail/rain/snow/drizzle, waves, cloud-rain-wind, tornado, thermometer-sun, wind,
+  ban, droplet, snowflake, construction, cctv, camera, list-end, circle-help). SVG sources in
+  `design/incident-icons/`, generated Kotlin table `ui/IncidentIconPaths.kt`.
+- **UI glyphs** (Lucide): navigate, settings, recenter, report, bell, gauge, route, map, siren, info,
+  sliders, chevron, check, x, plus, minus, refresh, volume, mute.
+- **Manoeuvre arrows**: Material Symbols Outlined (Apache-2.0) — turn left/right/slight/sharp,
+  U-turns, roundabouts, ramps, merge, straight, start, flag. `design/maneuver-icons/`, `ui/ManeuverIconPaths.kt`.
+- **Map markers**: alerts now use per-type markers `rw_type_<code>[_<level>]` (type icon on a
+  category-coloured disc + level ring) instead of letter glyphs; official radar badges use the
+  Lucide **cctv** icon + kind code; the driver cursor is the Lucide **navigation** arrow (rotated to
+  heading); map buttons use Lucide glyphs. Generator: `tools/icons/fetch-icons.mjs`.
+
+### Map
+- **POI layers restored** (parking, fuel, post office, shops…) and recoloured for the dark base.
+- **Attributions removed from the visible UI** (map strip, planner footer) and collected in
+  **Settings → About & licences** (ODbL / Licence Ouverte / Lucide ISC / Material Symbols Apache-2.0 /
+  Valhalla / Photon / Nominatim / SABRE).
+- Street names keep white text + dark halo; 2D-building maxzoom lift unchanged.
+
+### Search & planner (now Waze-style)
+- Primary search is **Photon** (komoot, keyless: addresses + POIs), Nominatim fallback (Photon is
+  known to be thin on POIs — to revisit). Debounced 300 ms, 5 s hard timeout, `searching` always
+  cleared in `finally`.
+- **Full-screen search mode**: tapping the search bar (or Change / Edit / + Add a stop) switches the
+  planner to a search-only list with From / Stop / To target chips, a status line
+  (“Searching… / Nothing found / Closest first · N results”) and results directly under the field;
+  Done/Back returns. `windowSoftInputMode=adjustResize` + `imePadding` keep results above the keyboard.
+- **FROM defaults to “Your location”**, can be changed to any address; **stops** reachable again
+  (up to 2, removable); results are distance-badged from the trip start and sorted closest-first.
+- **Loading card** (“Looking for the best routes…”) while routing; HTTP + JSON + risk scoring run on
+  `Dispatchers.Default`/`IO`; `RiskModel.routeRiskPer100Km` now uses a spatial grid (3×3 sampling
+  cells) instead of checking every radar × every sample — long routes no longer freeze the UI.
+- **Avoid tolls**: `use_tolls=0` + `exclude_tolls=true`, and any tolled candidate is dropped from
+  the options when a toll-free candidate exists (Valhalla used to leak toll routes through its
+  alternates). **Toll price estimate** (“Tolls ≈ 12 €”) from Valhalla’s per-manoeuvre `toll` flags
+  × 0.095 €/km average. **Fuel-saving stays**, no litres shown anymore (unitless `fuelUseIndex`).
+- **Routing failures**: primary request retried once, then a final retry without `exclude_tolls`
+  (older Valhalla builds reject unknown costing options); error text now includes the cause and
+  HTTP status. Verified on device: routes compute again after reinstall.
+
+### Location / cursor (root cause of “cursor doesn’t move, speed 0, no rotation”)
+- The provider registered only **one** provider (GPS, or network when GPS was missing). If the app
+  only had **Approximate location** (coarse) permission, only cell/Wi-Fi network fixes arrived:
+  static position, speed 0, no bearing.
+- Now **GPS + network are both registered**; speed is derived from displacement when the provider
+  reports 0; heading is derived from movement; **Approximate location only → tap to enable Precise
+  location** status chip opens the system app settings page (Precise location is required for GPS
+  movement/heading). Returning to the app re-registers providers (permission upgrade picked up).
+
+### Alerts, beeps, settings
+- **Here / Not here** are clean tonal buttons with ✓ / ✕ glyphs (banner and nearby list) plus
+  answered states; **one-tap mute** per alert type (mute glyph on the banner and each nearby row,
+  “(muted)” label, message points to Settings → Per-alert behaviour).
+- **Beeps audible in vibrate-only mode**: tones use `STREAM_MUSIC`; system ringtones are routed
+  with `USAGE_MEDIA` audio attributes.
+- **Test-sound button** sits beside the sound picker (no longer overlapping); Settings has
+  **collapsible icon categories** (Alerts & beeps, Driving aids, Navigation, Map & display, SABRE
+  plugins, Per-alert behaviour, About & licences) with proper top spacing.
+- Pluralised “1 alert”; restoration of accessibility descriptions on map buttons (Lucide glyphs).
+
+### Known gaps after v0.7
+- POI coverage with Photon is thin (user feedback) — next: Overpass when healthy / mirror, or another source.
+- Toll price is a coarse estimate; no live traffic (dropped, no reliable keyless source).
+- ETA calibration still the single 0.72 driving factor; not verified while driving.
+## v0.5 additions
+
+### "Here" / "Not Here" (SABRE confirm / discard)
+- The **hazard banner** (police / speed camera inside the rings) and every row of the
+  **Nearby alerts** panel now carry **Here** and **Not Here** answers for SABRE-origin alerts
+  (`SabreHost.confirm` / `SabreHost.discard` → `confirm_action` / `discard_action` with the alert id
+  and the live position). Official CSV radars and alerts the plugin marked
+  `is_response_accepted: false` do not get the buttons.
+- After answering, the buttons are replaced by "✓ Marked as here" / "✗ Marked as not there" and a
+  short banner confirms the action; failures (no plugin, no GPS, plugin without confirm/discard
+  action) are reported in the same banner.
+
+### Planner trip model (stops and a manual departure address)
+- **FROM defaults to "Your location"** (labelled as such, with the GPS position as a faint caption
+  instead of raw coordinates in the title). **Change** turns the search box into a departure-address
+  search; **Use my location** restores GPS.
+- **Stops are reachable again**: the 0.4 layout hid the search block once a destination was picked,
+  taking the "Add a stop" button with it. The planner now always shows the search box with
+  **From / Stop / To** target chips, an always-visible **+ Add a stop** button (up to 2 stops), and
+  each stop can be removed from the trip card.
+- Search results (addresses + POIs) are sorted and distance-badged relative to the trip **start**
+  (manual departure address when set, else GPS), and the same start is sent to Valhalla.
+## What changed in run 2
+
+### Map & style
+- **Night navigation style built from the bundled Liberty JSON** (`map/NightStyle.kt`, asset
+  `assets/style/liberty.json`): dark ground/water/land cover, vivid tier-coloured roads with dark
+  casings and RadarWay's widened zoom-interpolated widths, light labels with dark halos, white
+  street names with a 1.8 px halo (readable on bright roads), POI clutter and the paper-looking
+  low-zoom raster removed.
+- **Buildings**: moved *below* the road network in the layer order so they never cover roads or
+  markers; **2D mode** hides the extrusion and lifts Liberty's flat `building` layer `maxzoom`
+  (14 → 24) so footprints stay visible at every driving zoom; **3D mode** keeps extrusions below
+  the roads. Toggle: *Settings → Map → Always use 2D buildings*.
+- **Every RadarWay layer now sits on top of the style** (rings fill/line, route alt/casing/line,
+  destination pin, driver whisker, alerts, radars, cursor) — nothing can draw over the cursor or
+  the markers any more. MapLibre's compass and attribution widgets are disabled (the HUD's own
+  attribution strip carries the credits) so nothing overlaps the buttons.
+- **Cursor**: real arrow icon (was hidden under buildings and tiny) at 1.0–1.7× zoom-scaled size,
+  short 45 m heading whisker, heading rotated on the map plane.
+- **Icons rescaled**: radar badges 0.9→1.55×, alerts 0.8→1.4×, destination pin added.
+- **Proximity rings**: RED/ORANGE/YELLOW/GREEN rings drawn around the driver (polygons, colour by
+  level, 72 points, rebuilt only when the centre moves ≥ 1.5 m or radii change), toggle
+  *Settings → Map → Show proximity rings*.
+- **Snap to road** (*Settings → Map → Snap to road (driving)*, default on): cursor + heading are
+  projected onto the nearest drivable OSM road (from the same OSM lookup used for speed limits,
+  ≤ 30 m, footways/cycleways excluded) while free-driving, or onto the active route while driving
+  navigation; never while walking.
+
+### SABRE — now actually working with WzSabre 2.3 (verified on device)
+- Reply receivers were registered `RECEIVER_NOT_EXPORTED` → Android 13+ drops the plugin's reply.
+  Now `RECEIVER_EXPORTED` (body-validated by `package_name` + sender check on API 34+).
+- Handshake now uses `app.sabre.<plugin>.HANDSHAKE` first (WzSabre 2.3 only declares the prefixed
+  actions), then the generic action; sends `host_package`/`host_name` and a `response_action` extra.
+- Discovery probes the generic action, the `app.sabre.wzsabre.HANDSHAKE` action and the known
+  `app.sabre.wzsabre` package (manifest `<queries>` updated).
+- **Auto-start**: when the first handshake times out, the app launches `<pkg>.AltStartupActivity`
+  (with `callback_app`/`callback_component`) or the plugin's launcher activity, waits 1.6 s and
+  retries; *Settings → SABRE → Start / connect* retries manually.
+- **Fetch parse fix**: `error_message: null` was read via `optString` as the string `"null"` and
+  rejected every valid batch. Now parsed as a nullable string. Verified live: **WzSabre · 24 alerts**.
+- Fetch timeout raised to 35 s (WzSabre's first Waze fetch routinely takes 15–30 s).
+
+### Driving aids
+- **Speed limit** from OpenStreetMap: Overpass first (`out tags center geom`), automatic fallback to
+  the OSM API `map` call for a ~150 m box when Overpass is down (it answered 502/timeout during
+  testing). Failed lookups are no longer cached. Verified live: **50 · Rue des Treilles**.
+- **Speed HUD**: big current speed, round speed-limit sign (red ring, "?" when unknown), road name
+  only (no "Limit from OSM" hint).
+- **Overspeed**: brightness to max + N screen flashes (default 3, 1–6 in Settings), tolerance
+  configurable (default 5 km/h), once per overspeed event (`OverspeedGuard`), brightness restored.
+- **Speed cameras only beep while speeding** (`cameraBeepOnlyWhenSpeeding`, default on): camera
+  alerts are muted unless the driver is over the limit (`BeeperPolicy.onTick(..., cameraBeepAllowed)`).
+- **Test beep buttons**: *Settings → Beeper → Test beep* and a speaker button on every per-alert row.
+- **Hazard banner**: full-width coloured banner when a police report or a speed camera is inside the
+  proximity rings (type, street, distance).
+- **Risk counter** (HUD, *Show risk counter* toggle): nearby radars ×5 (cap 40), police alerts ×12
+  (cap 36), police encounters ×6 (cap 18), camera passes ×4 (cap 12), +15 while speeding → 0–100
+  with Low / Moderate / High / Very high; route risk: radars ×8, police ×15 per 100 km.
+- **HUD cleanup**: top strip shows only SABRE status + Risk (GPS appears only when there is a
+  problem); 3 round buttons (recenter, report, settings) and a full-width **Navigate** button.
+
+### Navigation
+- **Planner redesign** (`ui/NavigationScreen.kt`): Drive/Walk chips, trip card with FROM / stops /
+  TO, Waze-style search-as-you-type (350 ms debounce), **POI search via Overpass** (`nav/PoiSearch.kt`)
+  merged with Nominatim, closest results first, **distance shown on every result**, clean addresses
+  ("14 Rue Henri Faure" / "89140 Évry", "Bakery · Rue des Treilles · Sergines").
+- **Four options** (fastest, shortest, fuel saving, lowest police/radar risk — toggleable), multiple
+  stops (up to 2), avoid tolls, full step list with **manoeuvre glyphs** (custom Canvas-drawn turn
+  icons for all Valhalla manoeuvre types), selectable route cards.
+- **Time estimates calibrated**: Valhalla's `auto` costing estimates ~36 km/h on un-tagged French
+  D-roads (16.4 min vs 12/11 min real on Sergines → Évry); driving durations and steps are scaled by
+  `RouteMath.DRIVING_TIME_FACTOR = 0.72` (walking untouched). Fuel-saving and lowest-risk options are
+  capped at 1.35× the fastest duration so they can no longer offer a 49-minute "saving" on a
+  12-minute trip.
+- **Navigation HUD**: manoeuvre glyph + distance + instruction, "THEN …" preview, clean
+  `11 min · 4.2 km · ETA 14:32` row, Stop; bearing-up camera, off-route reroute after 4 s, arrival
+  detection, route drawn with casing + alternatives + destination pin; snap to route while driving.
+
+### Quick reporting
+- `ui/ReportScreen.kt` rebuilt Waze-style: **one tap sends** (no confirmation dialog), compact
+  "Opposite way" / "Test (dry run)" chips, category filter, every reportable SABRE type as a
+  one-tap tile with category icon, live "N sent" badge and snackbar feedback.
+
+## Dataset
+- `assets/data/radars-fixes-france.csv` — "Liste des radars fixes en France", Ministère de
+  l'Intérieur, Licence Ouverte 2.0, **latest official publication (2025-12-30)**; the data.gouv.fr
+  API was re-checked today and has no newer CSV (annual release), 3 309 rows.
+
+## Verification
+| Check | Result |
+|---|---|
+| `.\gradlew.bat testDebugUnitTest` | BUILD SUCCESSFUL — **225 tests, 0 failures** (incl. NightStyleTest 11, NavMathTest 10, RouteMathTest 10, RiskModelTest 15, OverspeedGuardTest 15, SpeedLimitProviderTest 25, SabreFetchReplyTest 6, PoiSearchTest 8, CameraBeepGateTest 4, ValhallaRouterTest 20, GeocodingClientTest 11, SabreHostTest 10, …) |
+| `.\gradlew.bat packageDevApk` | `dist/RadarWay-dev-0.4.apk` |
+| Device (Motorola, Android 16, ADB) | installed and exercised: SABRE handshake + fetch → **WzSabre · 24 alerts** (was 0 / "Plugin not responding"); speed limit **50 · Rue des Treilles** via OSM API fallback; night style with 2D buildings; proximity rings; snapped cursor arrow; HUD with plugin + risk only; no compass/attribution overlap |
+| Screenshots reviewed | map HUD, nav planner, quick report |
+
+## What was dropped, and why (honest note)
+- **Live traffic** was prototyped (Waze live-map source, map colour layer, delay maths, reroute,
+  GitHub Action to pre-fetch tiles, in-app relay) and then **removed**: the Waze live-map endpoint
+  returned 403 from every network I could test, the community repo suggested (JMoore335) is a
+  2016 scraping script around an unmaintained `waze-server.jar`, and you asked not to ship a
+  feature that doesn't work. No keyless, reliable traffic source is available; Waze-type alerts
+  (stopped vehicles, hazards) continue to arrive through WzSabre and feed the map, the risk model
+  and the banners. Re-adding traffic later is a `TrafficProvider` + one map layer + delay applied
+  to `RouteCandidate.durationSeconds` — all noted in the code history options below.
+
+## Remaining limitations
+- Navigation ETA is calibrated free-flow (no live traffic); `0.72` is a single calibration point.
+- Not verified: end-to-end navigation on a moving vehicle (device is stationary), report sending to
+  Waze via WzSabre (needs a real report — UI was exercised), walking navigation UI.
+- Location updates stop in background (no foreground service).
+- No offline maps (tiles streamed from OpenFreeMap).
+- Radar CSV refresh (`refreshFromNetwork`) exists but has no Settings button.
+- SABRE confirm/discard have no UI yet; reports are fire-and-forget.
+
+## Backlog for the next session (from device testing, v0.7)
+
+1. **False "Tolls ≈ 1 €" badge on toll-free routes**: a 39.5 km route around Sergines with no toll
+   road still shows `Tolls ≈ 1 €`. `hasTolls = summary.has_toll || tollMeters > 0` (ValhallaRouter:274)
+   and the badge shows whenever `hasTolls` is true (NavigationScreen:955). ≈ 1 € means ~10 km of
+   manoeuvres came back with `"toll": true` — either Valhalla flags a short toll-booth approach, or the
+   flag is spurious. Fix: require a real minimum (`tollMeters ≥ 1000 m`) and/or `summary.has_toll`,
+   hide the badge when the estimate is 0 €, and mirror the stricter flag in
+   `RouteModels:193` (ETA calibration picks the first toll-free route and is skewed too). Add tests in
+   `RouteMathTest`.
+2. **POI search coverage**: Photon is thin on POIs ("proxy", "magasin", "épicerie de minuit"…).
+   Investigate alternatives: Overpass (when not 502 — retry/mirror list), Pelias, OSM POI name
+   search via Nominatim with `amenity`/`shop` filters, or combining the vector-tile POI layer.
+3. **Location permission upgrade**: verify on device that "Approximate location only" chip appears
+   when only coarse is granted and that granting Precise location makes the cursor move with speed
+   and heading (GPS + network now both registered, speed/heading derived from displacement).
+4. **Toll price accuracy**: 0.095 €/km estimate; consider per-motorway pricing or hiding the price
+   and showing only "Tolls".
+5. **ETA calibration**: re-check the 0.72 driving factor on 2–3 reference trips.
+6. Verify Here / Not here and one-tap mute against WzSabre live; confirm beeps now play in
+   vibrate-only mode.
+
+## Suggested next steps (run 3)
+1. Drive-test navigation: camera bearing-up, reroute, ETA calibration with two or three reference
+   trips (adjust `DRIVING_TIME_FACTOR` per road class if needed).
+2. Foreground service for background operation; notification with next instruction.
+3. SABRE: confirm/discard on alert tap, detail sheet, WzSabre live report test.
+4. Traffic via a licensed API behind a small user-owned backend if wanted (tile/JSON contract
+   already designed).
+5. Offline maps (OpenFreeMap offline regions or PMTiles per skin), ABI splits + R8 for a smaller
+   release APK, release signing.

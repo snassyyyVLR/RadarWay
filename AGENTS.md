@@ -1,0 +1,43 @@
+# RadarWay — working conventions
+
+## Versioning (user rule, 2026-12-20)
+
+Bump `versionCode` by 1 for every APK that is published to `dist/`, so Android always installs it
+as an upgrade.
+
+- **Feature update**: `versionName = "0.9"` → `dist/RadarWay-dev-0.9.apk`, and a new
+  `## v0.9 additions` section in `docs/SUMMARY.md`.
+- **Hotfix on the current version** (bug fix / tweak after a build was already delivered, no new
+  feature): keep the base version and append `-hotfix-N`:
+  `versionName = "0.9-hotfix-1"`, `0.9-hotfix-2`, … → `dist/RadarWay-dev-0.9-hotfix-1.apk`.
+  Mention in the summary that it is a hotfix and what it fixes.
+- Never reuse the same `versionName` for two different APKs: a rebuilt artifact with the same
+  version string is exactly the confusion this rule prevents. Delete the superseded APK from
+  `dist/` once the replacement is delivered (or say explicitly that it is still valid).
+
+## Build & test (offline toolchain, no system JDK/SDK)
+
+```powershell
+$root = (Get-Location).Path
+$env:JAVA_HOME            = Join-Path $root '.toolchain\jdk\jdk-17.0.21.1+2'
+$env:GRADLE_USER_HOME     = Join-Path $root '.toolchain\gradle-home'
+$env:ANDROID_HOME         = Join-Path $root '.toolchain\android-sdk'
+$env:ANDROID_SDK_ROOT     = $env:ANDROID_HOME
+$env:ANDROID_USER_HOME    = Join-Path $root '.toolchain\android-home'
+$env:TMP = Join-Path $root '.toolchain\tmp'; $env:TEMP = $env:TMP
+& .\gradlew.bat testDebugUnitTest packageDevApk --console=plain
+```
+
+`packageDevApk` copies the debug APK to `dist/RadarWay-dev-<versionName>.apk`.
+Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
+
+## Architecture notes
+
+- Pure (JVM-testable) logic lives in `core/`, `nav/RouteMath|TollMath`, `audio/ProximityEngine`,
+  `map/DriverCursorAnimator|NightStyle`, `data/*Codec|RoadGeometry`. Android glue is in
+  `MainActivity.kt`, `location/`, `map/RadarWayMapController`.
+- Limits: `nav/TollMath.kt` (toll distance = named toll manoeuvres only, ≥ 500 m; price =
+  max(0.20 €, km × 0.096 €/km) from the APRR 2026-02 grid), `data/SpeedLimitProvider.kt` +
+  `data/RoadGeometry.kt` (OSM `maxspeed` tags first; French class defaults — 50 in built-up areas
+  vs 80 outside for primary→unclassified — only when untagged).
+- `docs/SUMMARY.md` is the running changelog / state of the prototype: update it with every build.

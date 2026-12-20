@@ -1,0 +1,109 @@
+package com.radarway.app.nav
+
+import com.radarway.app.core.LatLon
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PhotonClientTest {
+
+    private val near = LatLon(48.3417, 3.2613)
+
+    private val fixture = """
+        {
+          "type": "FeatureCollection",
+          "features": [
+            {
+              "type": "Feature",
+              "geometry": {"type": "Point", "coordinates": [3.2641, 48.3411]},
+              "properties": {"osm_key": "shop", "osm_value": "bakery", "name": "Boulangerie Marie",
+                             "housenumber": "12", "street": "Rue des Treilles", "postcode": "89140", "city": "Sergines", "country": "France"}
+            },
+            {
+              "type": "Feature",
+              "geometry": {"type": "Point", "coordinates": [3.2601, 48.3402]},
+              "properties": {"osm_key": "highway", "osm_value": "residential", "name": "",
+                             "housenumber": "14", "street": "Rue Henri Faure", "postcode": "89140", "city": "Évry", "country": "France"}
+            },
+            {
+              "type": "Feature",
+              "geometry": {"type": "Point", "coordinates": [3.2700, 48.3500]},
+              "properties": {"osm_key": "place", "osm_value": "village", "name": "Sergines",
+                             "postcode": "89140", "city": "Sergines", "country": "France"}
+            },
+            {
+              "type": "Feature",
+              "geometry": {"type": "Point", "coordinates": ["bad", "coords"]},
+              "properties": {"name": "Broken"}
+            }
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun buildUrl_containsQueryLimitLanguageAndPositionBias() {
+        val url = PhotonClient().buildUrl("boulangerie", near, 10)
+        assertTrue(url.startsWith("https://photon.komoot.io/api/?"))
+        assertTrue(url.contains("q=boulangerie"))
+        assertTrue(url.contains("limit=10"))
+        assertTrue(url.contains("lang=fr"))
+        assertTrue(url.contains("lat=48.34170"))
+        assertTrue(url.contains("lon=3.26130"))
+    }
+
+    @Test
+    fun buildUrl_withoutPositionOmitsLatLon() {
+        val url = PhotonClient().buildUrl("Sergines", null, 5)
+        assertTrue(!url.contains("lat="))
+        assertTrue(url.contains("q=Sergines"))
+    }
+
+    @Test
+    fun parseResponse_mapsPoisAddressesAndTownsToCleanPlaces() {
+        val places = PhotonClient.parseResponse(fixture)
+        assertEquals(3, places.size)
+
+        // Named POI: name kept, subtitle "street · postcode city".
+        assertEquals("Boulangerie Marie", places[0].name)
+        assertEquals("12 Rue des Treilles · 89140 Sergines", places[0].displayName)
+        assertEquals(48.3411, places[0].lat, 1e-9)
+        assertEquals(3.2641, places[0].lon, 1e-9)
+
+        // Address without a name: title is "housenumber street".
+        assertEquals("14 Rue Henri Faure", places[1].name)
+        assertEquals("89140 Évry", places[1].displayName)
+
+        // Town: name kept, subtitle is "postcode city".
+        assertEquals("Sergines", places[2].name)
+        assertEquals("89140 Sergines", places[2].displayName)
+    }
+
+    @Test
+    fun parseResponse_garbage_returnsEmpty() {
+        assertTrue(PhotonClient.parseResponse("").isEmpty())
+        assertTrue(PhotonClient.parseResponse("<html>403</html>").isEmpty())
+        assertTrue(PhotonClient.parseResponse("{\"features\":[]}").isEmpty())
+    }
+
+    @Test
+    fun search_shortQuery_returnsEmptyWithoutFetching() = kotlinx.coroutines.runBlocking {
+        var calls = 0
+        val client = PhotonClient(get = { calls++; fixture })
+        assertTrue(client.search("a", near).isEmpty())
+        assertTrue(client.search("   ", near).isEmpty())
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun search_success_returnsPlacesUpToLimit() = kotlinx.coroutines.runBlocking {
+        val client = PhotonClient(get = { fixture })
+        val places = client.search("sergines", near, limit = 2)
+        assertEquals(2, places.size)
+    }
+
+    @Test
+    fun search_networkFailure_returnsEmptyAndNeverThrows() = kotlinx.coroutines.runBlocking {
+        val client = PhotonClient(get = { throw java.io.IOException("offline") })
+        assertTrue(client.search("boulangerie", near).isEmpty())
+    }
+}

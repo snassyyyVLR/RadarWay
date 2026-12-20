@@ -1,0 +1,17 @@
+{
+  "source": "data.gouv.fr",
+  "dataset": "liste-des-radars-fixes-en-france",
+  "datasetUrl": "https://www.data.gouv.fr/fr/datasets/liste-des-radars-fixes-en-france/",
+  "organization": "Ministère de l'intérieur",
+  "title": "Liste des radars fixes en France",
+  "license": "lov2",
+  "frequency": "annual",
+  "datasetLastUpdate": "2025-12-30T13:51:11.725000+00:00",
+  "resourceTitle": "jeu-de-donnees-liste-des-radars-fixes-en-france-12-2025.csv",
+  "resourceUrl": "https://static.data.gouv.fr/resources/liste-des-radars-fixes-en-france/20251230-134204/jeu-de-donnees-liste-des-radars-fixes-en-france-12-2025.csv",
+  "resourceUpdatedAt": "2025-12-30T13:42:47.222000+00:00",
+  "bytes": 169819,
+  "sha256": "7ba0b36d002d6910fd6f9ba8e83379d5ea57b046366658be703bd1f074ee4803",
+  "fetchedAt": "2026-12-19T21:21:04.931Z",
+  "attribution": "Source : Ministère de l’Intérieur / data.gouv.fr — Licence Ouverte 2.0"
+}

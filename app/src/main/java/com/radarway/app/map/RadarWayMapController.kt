@@ -1,0 +1,578 @@
+package com.radarway.app.map
+
+import android.view.Gravity
+import com.radarway.app.core.AppSettings
+import com.radarway.app.core.Geo
+import com.radarway.app.core.LatLon
+import com.radarway.app.core.Radar
+import com.radarway.app.core.SabreAlert
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+
+/**
+ * Owns everything that touches the MapLibre map: the style (built from the bundled Liberty asset
+ * by [NightStyle]), the marker images, the GeoJSON sources/layers and the camera.
+ *
+ * Layer order, bottom to top: proximity rings (fill, line), alternative routes, route casing,
+ * route, destination pin, driver heading whisker, alert markers, radar badges, driver cursor.
+ * Every RadarWay layer is appended on top of the whole base style (`style.addLayer`), so nothing
+ * in the base map — in particular buildings and labels — can draw over the roads' markers, the
+ * cursor or the route. Buildings themselves are moved below the roads by [NightStyle].
+ *
+ * Threading: every public method must be called on the main thread. The class never blocks.
+ */
+class RadarWayMapController {
+
+    companion object {
+        const val SOURCE_RINGS = "rw-rings-src"
+        const val SOURCE_ROUTE = "rw-route-src"
+        const val SOURCE_ROUTE_ALT = "rw-route-alt-src"
+        const val SOURCE_DEST = "rw-dest-src"
+        const val SOURCE_ALERTS = "rw-alerts-src"
+        const val SOURCE_RADARS = "rw-radars-src"
+        const val SOURCE_CURSOR = "rw-cursor-src"
+        const val SOURCE_LINE = "rw-driver-line-src"
+
+        const val LAYER_RINGS_FILL = "rw-rings-fill"
+        const val LAYER_RINGS_LINE = "rw-rings"
+        const val LAYER_ROUTE_ALT = "rw-route-alt"
+        const val LAYER_ROUTE_CASING = "rw-route-casing"
+        const val LAYER_ROUTE = "rw-route"
+        const val LAYER_DEST = "rw-dest"
+        const val LAYER_LINE = "rw-driver-line"
+        const val LAYER_ALERTS = "rw-alerts"
+        const val LAYER_RADARS = "rw-radars"
+        const val LAYER_CURSOR = "rw-cursor"
+
+        /** France-wide default view, used until the first GPS fix arrives. */
+        const val DEFAULT_LAT = 46.6
+        const val DEFAULT_LON = 2.4
+        const val DEFAULT_ZOOM = 5.2
+
+        /** Zoom used when the camera first locks onto the driver. */
+        const val DRIVER_ZOOM = 15.5
+        /** Zoom used while navigating. */
+        const val NAVIGATION_ZOOM = 16.5
+
+        const val MIN_ZOOM = 2.5
+        const val MAX_ZOOM = 20.0
+
+        /** Ring radius change (metres) below which the ring polygons are not rebuilt. */
+        const val RING_REBUILD_METERS = 1.5
+
+        /**
+         * Fraction of the remaining angle the camera closes per frame toward the heading (about
+         * 0.18 at 30 Hz ≈ 180 ms lag): the map follows the arrow without being glued to it.
+         */
+        const val BEARING_FOLLOW_ALPHA = 0.18
+    }
+
+    private var map: MapLibreMap? = null
+    private var libertyJson: String = ""
+    private var buildings2dApplied: Boolean = true
+    private var nightApplied: Boolean = true
+    private var styleReady = false
+    private var centeredOnDriver = false
+    private var navigationBearing = false
+
+    private var lastRingsJson: String? = null
+    private var lastRouteJson: String? = null
+    private var lastRouteAltJson: String? = null
+    private var lastDestJson: String? = null
+    private var lastAlertsJson: String? = null
+    private var lastRadarsJson: String? = null
+    private var lastCursorJson: String? = null
+    private var lastLineJson: String? = null
+    private var lastRingCenter: LatLon? = null
+    private var lastRingSignature: String = ""
+
+    /** True when the map is attached. */
+    val isAttached: Boolean get() = map != null
+
+    /** True once the style finished loading and the RadarWay sources/layers exist. */
+    val isStyleReady: Boolean get() = styleReady
+
+    /**
+     * True while the user has panned away from the driver and the camera should not snap back.
+     * Cleared by [recenter] or by toggling follow-driver off and on again.
+     */
+    var userPanned: Boolean = false
+        private set
+
+    // -----------------------------------------------------------------------------------------
+    // Attach / style
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Attaches the map and loads RadarWay's style built from [libertyStyleJson] (the bundled
+     * OpenFreeMap Liberty style JSON): the night style when [night] is true, the day style
+     * otherwise.
+     *
+     * @param buildings2d initial value of the "2D buildings" setting.
+     * @param night initial value of the night/day setting (resolved from [AppSettings.themeMode]).
+     */
+    fun attach(
+        mapLibreMap: MapLibreMap,
+        libertyStyleJson: String,
+        buildings2d: Boolean,
+        night: Boolean = true
+    ) {
+        if (map != null) return
+        map = mapLibreMap
+        libertyJson = libertyStyleJson
+        configureUi(mapLibreMap)
+        mapLibreMap.addOnCameraMoveStartedListener { reason ->
+            // REASON_API_GESTURE: the user dragged/pinched the map. Developer animations
+            // (our own follow/recenter calls) must never latch the "user panned" flag.
+            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                userPanned = true
+            }
+        }
+        applyStyle(mapLibreMap, buildings2d, night)
+    }
+
+    /**
+     * Switches between 2D footprints and 3D extrusions. Rebuilds and reapplies the style only when
+     * the value actually changed; all data pushed so far is replayed once the new style is ready.
+     */
+    fun setBuildings2d(buildings2d: Boolean) {
+        if (buildings2d == buildings2dApplied) return
+        val currentMap = map ?: run {
+            buildings2dApplied = buildings2d
+            return
+        }
+        applyStyle(currentMap, buildings2d, nightApplied)
+    }
+
+    /**
+     * Switches between the night style and the day style (Liberty's own colours). Rebuilds and
+     * reapplies the style only when the value actually changed; all data pushed so far is replayed
+     * once the new style is ready. Safe to call before [attach] (the value is kept for it).
+     */
+    fun setNightMode(night: Boolean) {
+        if (night == nightApplied) return
+        nightApplied = night
+        val currentMap = map ?: return
+        applyStyle(currentMap, buildings2dApplied, night)
+    }
+
+    private fun applyStyle(mapLibreMap: MapLibreMap, buildings2d: Boolean, night: Boolean) {
+        buildings2dApplied = buildings2d
+        nightApplied = night
+        styleReady = false
+        val json = try {
+            if (night) {
+                NightStyle.buildNightStyleJson(libertyJson, buildings2d)
+            } else {
+                NightStyle.buildDayStyleJson(libertyJson, buildings2d)
+            }
+        } catch (_: Throwable) {
+            libertyJson
+        }
+        if (json.isBlank()) return
+        try {
+            mapLibreMap.setStyle(Style.Builder().fromJson(json)) { loaded -> onStyleLoaded(loaded) }
+        } catch (_: Throwable) {
+            // A style that cannot be applied leaves the map blank; the UI keeps working.
+        }
+    }
+
+    private fun configureUi(map: MapLibreMap) {
+        map.setMinZoomPreference(MIN_ZOOM)
+        map.setMaxZoomPreference(MAX_ZOOM)
+        map.cameraPosition = CameraPosition.Builder()
+            .target(LatLng(DEFAULT_LAT, DEFAULT_LON))
+            .zoom(DEFAULT_ZOOM)
+            .bearing(0.0)
+            .tilt(0.0)
+            .build()
+        val ui = map.uiSettings
+        // No MapLibre compass: the HUD owns the top corners, and the only camera rotation happens
+        // while navigating (bearing-up), where the Stop action resets north-up.
+        ui.setCompassEnabled(false)
+        // Our own attribution strip at the bottom of the HUD carries the OSM / OpenFreeMap /
+        // data.gouv.fr credits, so MapLibre's floating (i) widget is disabled to stop it
+        // overlapping the strip.
+        ui.setAttributionEnabled(false)
+        ui.setAttributionGravity(Gravity.BOTTOM or Gravity.START)
+        ui.setAttributionMargins(24, 24, 24, 24)
+        ui.setAttributionTintColor(0xFFB8C4D9.toInt())
+        ui.setLogoEnabled(false)
+        ui.setRotateGesturesEnabled(true)
+        ui.setTiltGesturesEnabled(true)
+        ui.setZoomGesturesEnabled(true)
+        ui.setDoubleTapGesturesEnabled(true)
+        ui.setQuickZoomGesturesEnabled(true)
+        ui.setScrollGesturesEnabled(true)
+        ui.setHorizontalScrollGesturesEnabled(true)
+        ui.setZoomRate(1.0f)
+    }
+
+    private fun onStyleLoaded(loaded: Style) {
+        // Register every marker bitmap before any layer references it.
+        try {
+            MapSymbols.registerMarkerImages(loaded)
+        } catch (_: Throwable) {
+        }
+        installSources(loaded)
+        installLayers(loaded)
+        styleReady = true
+        // Replay everything that was pushed before the style finished loading.
+        lastRingsJson?.let { setJson(SOURCE_RINGS, it) }
+        lastRouteAltJson?.let { setJson(SOURCE_ROUTE_ALT, it) }
+        lastRouteJson?.let { setJson(SOURCE_ROUTE, it) }
+        lastDestJson?.let { setJson(SOURCE_DEST, it) }
+        lastLineJson?.let { setJson(SOURCE_LINE, it) }
+        lastAlertsJson?.let { setJson(SOURCE_ALERTS, it) }
+        lastRadarsJson?.let { setJson(SOURCE_RADARS, it) }
+        lastCursorJson?.let { setJson(SOURCE_CURSOR, it) }
+    }
+
+    private fun installSources(style: Style) {
+        for (id in listOf(
+            SOURCE_RINGS, SOURCE_ROUTE_ALT, SOURCE_ROUTE, SOURCE_DEST,
+            SOURCE_LINE, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
+        )) {
+            if (style.getSource(id) != null) continue
+            try {
+                style.addSource(GeoJsonSource(id, emptyFeatureCollection()))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** Appends every RadarWay layer on top of the base style (see the class KDoc for the order). */
+    private fun installLayers(style: Style) {
+        addLayer(style, LAYER_RINGS_FILL) {
+            FillLayer(LAYER_RINGS_FILL, SOURCE_RINGS).withProperties(
+                PropertyFactory.fillColor(Expression.toColor(Expression.get("color"))),
+                PropertyFactory.fillOpacity(0.03f)
+            )
+        }
+        addLayer(style, LAYER_RINGS_LINE) {
+            LineLayer(LAYER_RINGS_LINE, SOURCE_RINGS).withProperties(
+                PropertyFactory.lineColor(Expression.toColor(Expression.get("color"))),
+                PropertyFactory.lineWidth(2.0f),
+                PropertyFactory.lineOpacity(0.95f)
+            )
+        }
+        addLayer(style, LAYER_ROUTE_ALT) {
+            LineLayer(LAYER_ROUTE_ALT, SOURCE_ROUTE_ALT).withProperties(
+                PropertyFactory.lineColor("#4A5B7A"),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 5f, 15.0, 9f, 18.0, 13f)),
+                PropertyFactory.lineOpacity(0.9f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        }
+        addLayer(style, LAYER_ROUTE_CASING) {
+            LineLayer(LAYER_ROUTE_CASING, SOURCE_ROUTE).withProperties(
+                PropertyFactory.lineColor("#04202E"),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 8f, 15.0, 14f, 18.0, 20f)),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        }
+        addLayer(style, LAYER_ROUTE) {
+            LineLayer(LAYER_ROUTE, SOURCE_ROUTE).withProperties(
+                PropertyFactory.lineColor("#00D1FF"),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 4.5f, 15.0, 8.5f, 18.0, 12f)),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        }
+        addLayer(style, LAYER_DEST) {
+            SymbolLayer(LAYER_DEST, SOURCE_DEST).withProperties(
+                PropertyFactory.iconImage(Expression.get("icon")),
+                PropertyFactory.iconSize(zoomWidth(8.0, 0.75f, 13.0, 1.0f, 17.0, 1.2f)),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM)
+            )
+        }
+        addLayer(style, LAYER_LINE) {
+            LineLayer(LAYER_LINE, SOURCE_LINE).withProperties(
+                PropertyFactory.lineColor(MapSymbols.COLOR_CURSOR),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 2.5f, 15.0, 4f, 18.0, 6f)),
+                PropertyFactory.lineOpacity(0.55f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        }
+        addLayer(style, LAYER_ALERTS) {
+            SymbolLayer(LAYER_ALERTS, SOURCE_ALERTS).withProperties(
+                PropertyFactory.iconImage(Expression.get("icon")),
+                PropertyFactory.iconSize(zoomWidth(9.0, 0.8f, 13.0, 1.0f, 16.0, 1.2f, 19.0, 1.4f)),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
+            )
+        }
+        addLayer(style, LAYER_RADARS) {
+            SymbolLayer(LAYER_RADARS, SOURCE_RADARS).withProperties(
+                PropertyFactory.iconImage(Expression.get("icon")),
+                PropertyFactory.iconSize(zoomWidth(9.0, 0.9f, 13.0, 1.1f, 16.0, 1.3f, 19.0, 1.55f)),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
+            )
+        }
+        addLayer(style, LAYER_CURSOR) {
+            SymbolLayer(LAYER_CURSOR, SOURCE_CURSOR).withProperties(
+                PropertyFactory.iconImage(MarkerImages.CURSOR),
+                PropertyFactory.iconSize(zoomWidth(9.0, 1.0f, 13.0, 1.2f, 16.0, 1.45f, 19.0, 1.7f)),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+                PropertyFactory.iconRotate(Expression.get("heading")),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP)
+            )
+        }
+    }
+
+    private fun addLayer(
+        style: Style,
+        id: String,
+        factory: () -> org.maplibre.android.style.layers.Layer
+    ) {
+        if (style.getLayer(id) != null) return
+        try {
+            style.addLayer(factory())
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun zoomWidth(vararg stops: Any): Expression {
+        val pairs = ArrayList<Expression.Stop>()
+        var i = 0
+        while (i + 1 < stops.size) {
+            val zoom = (stops[i] as Number).toDouble()
+            val value = (stops[i + 1] as Number).toFloat()
+            pairs += Expression.stop(zoom, value)
+            i += 2
+        }
+        return Expression.interpolate(Expression.linear(), Expression.zoom(), *pairs.toTypedArray())
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Data updates
+    // -----------------------------------------------------------------------------------------
+
+    /** Renders the official fixed radars (or clears them when [radars] is empty). */
+    fun showRadars(radars: List<Radar>) {
+        val json = buildRadarFeatureCollection(radars)
+        lastRadarsJson = json
+        setJson(SOURCE_RADARS, json)
+    }
+
+    /** Renders the SABRE alerts with their proximity level rings. */
+    fun showAlerts(alerts: List<SabreAlert>, driver: LatLon?, settings: AppSettings) {
+        val json = buildAlertFeatureCollection(alerts, driver, settings)
+        lastAlertsJson = json
+        setJson(SOURCE_ALERTS, json)
+    }
+
+    /**
+     * Draws the RED/ORANGE/YELLOW/GREEN proximity rings around [center], or clears them when
+     * [settings.showProximityRings] is off. Rebuilds the polygons only when the centre moved more
+     * than [RING_REBUILD_METERS] or the radii/visibility changed.
+     */
+    fun showRings(center: LatLon?, settings: AppSettings) {
+        if (center == null || !settings.showProximityRings) {
+            if (lastRingsJson == null) return
+            lastRingsJson = null
+            lastRingCenter = null
+            lastRingSignature = ""
+            setJson(SOURCE_RINGS, emptyFeatureCollection())
+            return
+        }
+        val signature = "${settings.redDistanceMeters}|${settings.orangeDistanceMeters}|" +
+            "${settings.yellowDistanceMeters}|${settings.greenDistanceMeters}"
+        val last = lastRingCenter
+        val moved = last == null || Geo.distanceMeters(last, center) >= RING_REBUILD_METERS
+        if (!moved && signature == lastRingSignature) return
+        lastRingCenter = center
+        lastRingSignature = signature
+        val json = buildRingFeatureCollection(center, settings)
+        lastRingsJson = json
+        setJson(SOURCE_RINGS, json)
+    }
+
+    /** Draws the active route, the alternative routes (dimmed) and the destination pin. */
+    fun showRoute(
+        selected: List<LatLon>,
+        alternates: List<List<LatLon>> = emptyList(),
+        destination: LatLon? = null
+    ) {
+        val routeJson = if (selected.size >= 2) buildLineFeatureCollection(listOf(selected)) else null
+        val altJson = if (alternates.isNotEmpty()) buildLineFeatureCollection(alternates) else null
+        val destJson = destination?.let { buildDestinationFeatureCollection(it) }
+        lastRouteJson = routeJson
+        lastRouteAltJson = altJson
+        lastDestJson = destJson
+        setJson(SOURCE_ROUTE_ALT, altJson ?: emptyFeatureCollection())
+        setJson(SOURCE_ROUTE, routeJson ?: emptyFeatureCollection())
+        setJson(SOURCE_DEST, destJson ?: emptyFeatureCollection())
+    }
+
+    /** Removes the route, the alternative routes and the destination pin. */
+    fun clearRoute() {
+        lastRouteJson = null
+        lastRouteAltJson = null
+        lastDestJson = null
+        setJson(SOURCE_ROUTE_ALT, emptyFeatureCollection())
+        setJson(SOURCE_ROUTE, emptyFeatureCollection())
+        setJson(SOURCE_DEST, emptyFeatureCollection())
+    }
+
+    /**
+     * Moves the driver cursor. [focus] asks the camera to follow [point] (the caller decides
+     * whether following is currently allowed); the cursor arrow is rotated to [headingDeg].
+     *
+     * @param bearingUp when true (navigation) the camera is rotated so the driver's heading points
+     *   up; the cursor arrow keeps pointing up with it because it rotates with the map.
+     * @param zoom when non-null and larger than the current zoom, used as the followed zoom.
+     */
+    fun showCursor(
+        point: LatLon,
+        headingDeg: Double?,
+        focus: Boolean,
+        bearingUp: Boolean = false,
+        zoom: Double? = null
+    ) {
+        val heading = headingDeg?.takeIf { it.isFinite() }
+        val cursorJson = buildCursorFeatureCollection(point, heading)
+        val lineJson = if (heading != null) buildDriverPolyline(point, heading, lengthM = 45.0) else emptyFeatureCollection()
+        lastCursorJson = cursorJson
+        lastLineJson = lineJson
+        setJson(SOURCE_CURSOR, cursorJson)
+        setJson(SOURCE_LINE, lineJson)
+        if (focus) followCamera(point, heading, bearingUp, zoom)
+    }
+
+    /** Clears the cursor (used when the position is lost). */
+    fun clearCursor() {
+        lastCursorJson = null
+        lastLineJson = null
+        setJson(SOURCE_CURSOR, emptyFeatureCollection())
+        setJson(SOURCE_LINE, emptyFeatureCollection())
+    }
+
+    private fun setJson(sourceId: String, json: String) {
+        if (!styleReady) return
+        val source = style?.getSourceAs<GeoJsonSource>(sourceId) ?: return
+        try {
+            source.setGeoJson(json)
+        } catch (_: Throwable) {
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Camera
+    // -----------------------------------------------------------------------------------------
+
+    /** Follows the cursor: keeps the current zoom, moves the target each frame. */
+    private fun followCamera(point: LatLon, heading: Double?, bearingUp: Boolean, zoomOverride: Double?) {
+        val currentMap = map ?: return
+        try {
+            val current = currentMap.cameraPosition
+            var zoom = if (!centeredOnDriver) maxOf(current.zoom, zoomOverride ?: DRIVER_ZOOM) else current.zoom
+            if (zoomOverride != null && centeredOnDriver) zoom = maxOf(zoom, zoomOverride)
+            centeredOnDriver = true
+            // Waze-style rotation: the camera bearing chases the heading with a short lag instead
+            // of snapping to it. The cursor arrow is drawn at the true heading, so the arrow and
+            // the map turn together while staying slightly desynchronised (the arrow leads).
+            val desiredBearing = if (bearingUp && heading != null) {
+                Geo.lerpAngle(current.bearing, heading, BEARING_FOLLOW_ALPHA)
+            } else {
+                current.bearing
+            }
+            navigationBearing = bearingUp
+            val target = CameraPosition.Builder(current)
+                .target(LatLng(point.lat, point.lon))
+                .zoom(zoom)
+                .bearing(desiredBearing)
+                .build()
+            currentMap.moveCamera(CameraUpdateFactory.newCameraPosition(target))
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Switches the camera to north-up again (called when navigation ends). */
+    fun resetBearing() {
+        navigationBearing = false
+        val currentMap = map ?: return
+        try {
+            val current = currentMap.cameraPosition
+            if (current.bearing == 0.0) return
+            val target = CameraPosition.Builder(current).bearing(0.0).build()
+            currentMap.animateCamera(CameraUpdateFactory.newCameraPosition(target), 250)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Centres the camera on [point] (and starts following it again). */
+    fun recenter(point: LatLon, zoom: Double? = null) {
+        userPanned = false
+        val currentMap = map ?: return
+        try {
+            val current = currentMap.cameraPosition
+            val targetZoom = maxOf(current.zoom, zoom ?: NAVIGATION_ZOOM.takeIf { navigationBearing } ?: DRIVER_ZOOM)
+            val target = CameraPosition.Builder(current)
+                .target(LatLng(point.lat, point.lon))
+                .zoom(targetZoom)
+                .bearing(current.bearing)
+                .build()
+            centeredOnDriver = true
+            currentMap.animateCamera(CameraUpdateFactory.newCameraPosition(target), 280)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Resets the "user panned away" latch, e.g. when follow-driver is toggled on again. */
+    fun resetPanLatch() {
+        userPanned = false
+    }
+
+    /** Jumps the camera to [point] at [zoom] without animation (route overview, first fix). */
+    fun overview(point: LatLon, zoom: Double) {
+        val currentMap = map ?: return
+        try {
+            val current = currentMap.cameraPosition
+            val target = CameraPosition.Builder(current)
+                .target(LatLng(point.lat, point.lon))
+                .zoom(zoom)
+                .bearing(0.0)
+                .build()
+            currentMap.moveCamera(CameraUpdateFactory.newCameraPosition(target))
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Current map camera target, or null before the map is attached. */
+    fun cameraTarget(): LatLon? {
+        val position = map?.cameraPosition ?: return null
+        val target = position.target ?: return null
+        if (!target.latitude.isFinite() || !target.longitude.isFinite()) return null
+        return LatLon(target.latitude, target.longitude)
+    }
+
+    /** Current map zoom, or 0 before the map is attached. */
+    fun cameraZoom(): Double = map?.cameraPosition?.zoom ?: 0.0
+
+    private val style: Style?
+        get() = map?.style
+}

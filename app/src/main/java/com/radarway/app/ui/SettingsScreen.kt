@@ -1,0 +1,1042 @@
+package com.radarway.app.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.radarway.app.core.AlertCategory
+import com.radarway.app.core.AlertSound
+import com.radarway.app.core.AlertType
+import com.radarway.app.core.AppSettings
+import com.radarway.app.core.ProximityLevel
+import com.radarway.app.sabre.InstalledPlugin
+import com.radarway.app.sabre.PluginInfo
+import com.radarway.app.sabre.SabreStatus
+
+private const val MIN_BEEP_DISTANCE_M = 50
+private const val MAX_BEEP_DISTANCE_M = 5000
+private const val BEEP_DISTANCE_STEP_M = 50
+private const val MIN_BEEP_REPEAT_S = 2
+private const val MAX_BEEP_REPEAT_S = 60
+private const val MIN_FETCH_INTERVAL_S = 5
+private const val MAX_FETCH_INTERVAL_S = 300
+private const val FETCH_INTERVAL_STEP_S = 5
+private const val MIN_RED_M = 1
+private const val MAX_GREEN_M = 10_000
+private const val MAX_DISTANCE_DIGITS = 5
+private const val MIN_FLASH_COUNT = 1
+private const val MAX_FLASH_COUNT = 6
+private const val MIN_TOLERANCE_KMH = 0
+private const val MAX_TOLERANCE_KMH = 40
+private const val TOLERANCE_STEP_KMH = 5
+
+/**
+ * RadarWay settings screen.
+ *
+ * Business data is read only from the parameters; every change is reported through [onSetting],
+ * [onSelectPlugin] or [onRefreshPlugins]. The only local state is the text being edited in the
+ * proximity distance fields, keyed on the incoming setting so external changes always win.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    settings: AppSettings,
+    appVersion: String,
+    sabreStatus: SabreStatus,
+    plugins: List<InstalledPlugin>,
+    activePlugin: PluginInfo?,
+    datasetLabel: String,
+    datasetLastUpdate: String,
+    onSetting: (AppSettings) -> Unit,
+    onSelectPlugin: (String?) -> Unit,
+    onRefreshPlugins: () -> Unit,
+    onConnectPlugin: () -> Unit,
+    onTestBeep: (AlertSound) -> Unit,
+    onBack: () -> Unit,
+    fusedLocationAvailable: Boolean = false
+) {
+    val alertsByCategory = remember { reportableByCategory() }
+    val expanded = remember {
+        mutableStateMapOf(
+            "alerts" to false,
+            "driving" to false,
+            "nav" to false,
+            "location" to false,
+            "map" to false,
+            "sabre" to false,
+            "perAlert" to false,
+            "about" to true
+        )
+    }
+    fun toggle(key: String) {
+        expanded[key] = !(expanded[key] ?: false)
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Each category is a collapsible card with its own icon so Settings stays tidy.
+            item(key = "h_alerts") {
+                SettingsCategoryHeader(
+                    title = "Alerts & beeps",
+                    subtitle = "Beeper, levels, test beep",
+                    glyph = "BELL",
+                    expanded = expanded["alerts"] == true,
+                    onClick = { toggle("alerts") }
+                )
+            }
+            if (expanded["alerts"] == true) {
+                item(key = "c_alerts") {
+                    SettingsCategoryBody {
+                        BeeperSection(settings, onSetting, onTestBeep)
+                        ProximitySection(settings, onSetting)
+                    }
+                }
+            }
+
+            item(key = "h_driving") {
+                SettingsCategoryHeader(
+                    title = "Driving aids",
+                    subtitle = "Speed limits, overspeed alert",
+                    glyph = "GAUGE",
+                    expanded = expanded["driving"] == true,
+                    onClick = { toggle("driving") }
+                )
+            }
+            if (expanded["driving"] == true) {
+                item(key = "c_driving") { SettingsCategoryBody { DrivingSection(settings, onSetting) } }
+            }
+
+            item(key = "h_nav") {
+                SettingsCategoryHeader(
+                    title = "Navigation",
+                    subtitle = "Tolls, risk-aware route",
+                    glyph = "ROUTE",
+                    expanded = expanded["nav"] == true,
+                    onClick = { toggle("nav") }
+                )
+            }
+            if (expanded["nav"] == true) {
+                item(key = "c_nav") { SettingsCategoryBody { NavigationSection(settings, onSetting) } }
+            }
+
+            item(key = "h_location") {
+                SettingsCategoryHeader(
+                    title = "Location",
+                    subtitle = if (fusedLocationAvailable) {
+                        "Google Play Services location available"
+                    } else {
+                        "Platform GPS (no Play Services on this device)"
+                    },
+                    glyph = "RECENTER",
+                    expanded = expanded["location"] == true,
+                    onClick = { toggle("location") }
+                )
+            }
+            if (expanded["location"] == true) {
+                item(key = "c_location") {
+                    SettingsCategoryBody {
+                        LocationSection(settings, onSetting, fusedLocationAvailable)
+                    }
+                }
+            }
+
+            item(key = "h_map") {
+                SettingsCategoryHeader(
+                    title = "Map & display",
+                    subtitle = "Theme, follow, rings, buildings, radars",
+                    glyph = "MAP",
+                    expanded = expanded["map"] == true,
+                    onClick = { toggle("map") }
+                )
+            }
+            if (expanded["map"] == true) {
+                item(key = "c_map") { SettingsCategoryBody { MapSection(settings, onSetting) } }
+            }
+
+            item(key = "h_sabre") {
+                SettingsCategoryHeader(
+                    title = "SABRE plugins",
+                    subtitle = sabreSubtitle(sabreStatus, plugins.size),
+                    glyph = "SIREN",
+                    expanded = expanded["sabre"] == true,
+                    onClick = { toggle("sabre") }
+                )
+            }
+            if (expanded["sabre"] == true) {
+                item(key = "c_sabre") {
+                    SettingsCategoryBody {
+                        SabreSection(
+                            settings, sabreStatus, plugins, activePlugin,
+                            onSetting, onSelectPlugin, onRefreshPlugins, onConnectPlugin
+                        )
+                    }
+                }
+            }
+
+            item(key = "h_per_alert") {
+                SettingsCategoryHeader(
+                    title = "Per-alert behaviour",
+                    subtitle = "Beep switch and sound for each of the ${alertsByCategory.sumOf { it.second.size }} alert types",
+                    glyph = "SLIDERS",
+                    expanded = expanded["perAlert"] == true,
+                    onClick = { toggle("perAlert") }
+                )
+            }
+            if (expanded["perAlert"] == true) {
+                alertsByCategory.forEach { (category, types) ->
+                    item(key = "category_${category.name}") { CategoryHeader(category, types.size) }
+                    items(types, key = { type -> "alert_${type.code}" }) { type ->
+                        AlertBehaviorRow(type, settings, onSetting, onTestBeep)
+                    }
+                }
+            }
+
+            item(key = "h_about") {
+                SettingsCategoryHeader(
+                    title = "About & licences",
+                    subtitle = "Version $appVersion, radar dataset, attributions",
+                    glyph = "INFO",
+                    expanded = expanded["about"] == true,
+                    onClick = { toggle("about") }
+                )
+            }
+            if (expanded["about"] == true) {
+                item(key = "c_about") {
+                    SettingsCategoryBody { AboutSection(appVersion, datasetLabel, datasetLastUpdate) }
+                }
+            }
+        }
+    }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sections
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun AboutSection(appVersion: String, datasetLabel: String, datasetLastUpdate: String) {
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column {
+                SectionCaption("Version")
+                Text(
+                    text = "RadarWay $appVersion",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Column {
+                Text(
+                    text = datasetLabel.ifBlank { "No radar dataset" },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Last updated: $datasetLastUpdate",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column {
+                SectionCaption("Attributions & licences")
+                for (line in ATTRIBUTION_LINES) {
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Legal credits — kept off the map/navigation UI and shown here instead. */
+private val ATTRIBUTION_LINES = listOf(
+    "Map data © OpenStreetMap contributors (ODbL)",
+    "Vector tiles: OpenFreeMap / OpenMapTiles © OpenStreetMap contributors",
+    "Radar dataset: Ministère de l'Intérieur / data.gouv.fr — Licence Ouverte 2.0",
+    "Icons: Lucide (ISC licence) · Material Symbols (Apache-2.0)",
+    "Routing: Valhalla · Search: Photon (komoot), Nominatim · OSM data",
+    "Crowd alerts via SABRE plugins (e.g. WzSabre, Waze source)"
+)
+
+@Composable
+private fun BeeperSection(
+    settings: AppSettings,
+    onSetting: (AppSettings) -> Unit,
+    onTestBeep: (AlertSound) -> Unit
+) {
+    Section(title = "Beeper") {
+        SwitchRow("Proximity beeping", settings.beepEnabled) { onSetting(settings.copy(beepEnabled = it)) }
+        SwitchRow("Vibrate", settings.vibrationEnabled) { onSetting(settings.copy(vibrationEnabled = it)) }
+        OutlinedButton(onClick = { onTestBeep(AlertSound.CLASSIC_BEEP) }) {
+            Icon(Icons.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Test beep")
+        }
+        StepperRow(
+            label = "Beep distance",
+            valueText = "${settings.beepDistanceMeters} m",
+            canDecrement = settings.beepDistanceMeters > MIN_BEEP_DISTANCE_M,
+            canIncrement = settings.beepDistanceMeters < MAX_BEEP_DISTANCE_M,
+            onDecrement = {
+                val next = (settings.beepDistanceMeters - BEEP_DISTANCE_STEP_M).coerceAtLeast(MIN_BEEP_DISTANCE_M)
+                onSetting(settings.copy(beepDistanceMeters = next))
+            },
+            onIncrement = {
+                val next = (settings.beepDistanceMeters + BEEP_DISTANCE_STEP_M).coerceAtMost(MAX_BEEP_DISTANCE_M)
+                onSetting(settings.copy(beepDistanceMeters = next))
+            }
+        )
+        StepperRow(
+            label = "Repeat interval",
+            valueText = "${settings.beepRepeatSeconds} s",
+            canDecrement = settings.beepRepeatSeconds > MIN_BEEP_REPEAT_S,
+            canIncrement = settings.beepRepeatSeconds < MAX_BEEP_REPEAT_S,
+            onDecrement = {
+                val next = (settings.beepRepeatSeconds - 1).coerceAtLeast(MIN_BEEP_REPEAT_S)
+                onSetting(settings.copy(beepRepeatSeconds = next))
+            },
+            onIncrement = {
+                val next = (settings.beepRepeatSeconds + 1).coerceAtMost(MAX_BEEP_REPEAT_S)
+                onSetting(settings.copy(beepRepeatSeconds = next))
+            }
+        )
+    }
+}
+
+@Composable
+private fun ProximitySection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+    val redMin = MIN_RED_M
+    val redMax = (settings.orangeDistanceMeters - 1).coerceAtLeast(redMin)
+    val orangeMin = settings.redDistanceMeters + 1
+    val orangeMax = (settings.yellowDistanceMeters - 1).coerceAtLeast(orangeMin)
+    val yellowMin = settings.orangeDistanceMeters + 1
+    val yellowMax = (settings.greenDistanceMeters - 1).coerceAtLeast(yellowMin)
+    val greenMin = settings.yellowDistanceMeters + 1
+    val greenMax = MAX_GREEN_M.coerceAtLeast(greenMin)
+
+    Section(title = "Proximity levels") {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DistanceField(
+                "Red (m)", ProximityLevel.RED, settings.redDistanceMeters, redMin, redMax,
+                onCommit = { onSetting(settings.copy(redDistanceMeters = it)) },
+                modifier = Modifier.weight(1f)
+            )
+            DistanceField(
+                "Orange (m)", ProximityLevel.ORANGE, settings.orangeDistanceMeters, orangeMin, orangeMax,
+                onCommit = { onSetting(settings.copy(orangeDistanceMeters = it)) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DistanceField(
+                "Yellow (m)", ProximityLevel.YELLOW, settings.yellowDistanceMeters, yellowMin, yellowMax,
+                onCommit = { onSetting(settings.copy(yellowDistanceMeters = it)) },
+                modifier = Modifier.weight(1f)
+            )
+            DistanceField(
+                "Green (m)", ProximityLevel.GREEN, settings.greenDistanceMeters, greenMin, greenMax,
+                onCommit = { onSetting(settings.copy(greenDistanceMeters = it)) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Text(
+            text = "An alert is RED at ≤ ${settings.redDistanceMeters} m, ORANGE at ≤ ${settings.orangeDistanceMeters} m, " +
+                "YELLOW at ≤ ${settings.yellowDistanceMeters} m, GREEN at ≤ ${settings.greenDistanceMeters} m.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = "Red must stay below orange, orange below yellow and yellow below green.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SabreSection(
+    settings: AppSettings,
+    sabreStatus: SabreStatus,
+    plugins: List<InstalledPlugin>,
+    activePlugin: PluginInfo?,
+    onSetting: (AppSettings) -> Unit,
+    onSelectPlugin: (String?) -> Unit,
+    onRefreshPlugins: () -> Unit,
+    onConnectPlugin: () -> Unit
+) {
+    Section(title = "SABRE") {
+        SwitchRow("SABRE integration", settings.sabreEnabled) { onSetting(settings.copy(sabreEnabled = it)) }
+        SabreStatusLine(sabreStatus)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(onClick = onRefreshPlugins) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Refresh plugins")
+            }
+            OutlinedButton(onClick = onConnectPlugin) {
+                Text("Start / connect")
+            }
+        }
+        SectionCaption("Plugin")
+        RadioOptionRow("None", selected = settings.sabrePluginPackage == null, onClick = { onSelectPlugin(null) })
+        plugins.forEach { plugin ->
+            val version = plugin.versionName?.takeIf { it.isNotBlank() }
+            val subtitle = if (version != null) "${plugin.packageName} · $version" else plugin.packageName
+            RadioOptionRow(
+                label = plugin.label,
+                selected = settings.sabrePluginPackage == plugin.packageName,
+                onClick = { onSelectPlugin(plugin.packageName) },
+                subtitle = subtitle
+            )
+        }
+        if (plugins.isEmpty()) {
+            Text(
+                text = "No SABRE plugins found on this device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (activePlugin != null && activePlugin.supportedSources.isNotEmpty()) {
+            SectionCaption("Alert sources (${activePlugin.name})")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                activePlugin.supportedSources.forEach { source ->
+                    FilterChip(
+                        selected = settings.isSabreSourceEnabled(source),
+                        onClick = {
+                            val updated = toggledSources(
+                                settings.sabreEnabledSources,
+                                activePlugin.supportedSources,
+                                source
+                            )
+                            onSetting(settings.copy(sabreEnabledSources = updated))
+                        },
+                        label = { Text(source) }
+                    )
+                }
+            }
+        }
+        StepperRow(
+            label = "Fetch every",
+            valueText = "${settings.fetchIntervalSeconds} s",
+            canDecrement = settings.fetchIntervalSeconds > MIN_FETCH_INTERVAL_S,
+            canIncrement = settings.fetchIntervalSeconds < MAX_FETCH_INTERVAL_S,
+            onDecrement = {
+                val next = (settings.fetchIntervalSeconds - FETCH_INTERVAL_STEP_S).coerceAtLeast(MIN_FETCH_INTERVAL_S)
+                onSetting(settings.copy(fetchIntervalSeconds = next))
+            },
+            onIncrement = {
+                val next = (settings.fetchIntervalSeconds + FETCH_INTERVAL_STEP_S).coerceAtMost(MAX_FETCH_INTERVAL_S)
+                onSetting(settings.copy(fetchIntervalSeconds = next))
+            }
+        )
+    }
+}
+
+/**
+ * Location backend: the Google Play Services fused provider (GPS + Wi-Fi + sensors, the one that
+ * keeps a walking fix alive) versus the plain platform LocationManager. The switch has no effect
+ * on devices without Play Services — the provider then falls back to the platform GPS silently.
+ */
+@Composable
+private fun LocationSection(
+    settings: AppSettings,
+    onSetting: (AppSettings) -> Unit,
+    fusedAvailable: Boolean
+) {
+    Section(title = "Location") {
+        SwitchRow(
+            title = "Google Play Services location (fused)",
+            checked = settings.useFusedLocation && fusedAvailable,
+            onCheckedChange = { onSetting(settings.copy(useFusedLocation = it)) }
+        )
+        SectionCaption(
+            if (fusedAvailable) {
+                "Uses GPS, Wi-Fi and motion sensors together: smoother fixes at walking pace. " +
+                    "Turn off to use only the system GPS."
+            } else {
+                "Google Play Services is not installed on this device: the system GPS is used."
+            }
+        )
+    }
+}
+
+@Composable
+private fun MapSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+    Section(title = "Map") {
+        StepperRow(
+            label = "Day / night theme",
+            valueText = settings.themeMode.label,
+            canDecrement = true,
+            canIncrement = true,
+            onDecrement = { onSetting(settings.copy(themeMode = settings.themeMode.previous())) },
+            onIncrement = { onSetting(settings.copy(themeMode = settings.themeMode.next())) }
+        )
+        SwitchRow("Follow driver", settings.followDriver) { onSetting(settings.copy(followDriver = it)) }
+        SwitchRow("Rotate map with heading (Waze-style)", settings.rotateMapWithHeading) {
+            onSetting(settings.copy(rotateMapWithHeading = it))
+        }
+        SwitchRow("Show proximity rings", settings.showProximityRings) {
+            onSetting(settings.copy(showProximityRings = it))
+        }
+        SwitchRow("Always use 2D buildings", settings.buildings2d) {
+            onSetting(settings.copy(buildings2d = it))
+        }
+        SwitchRow("Snap to road (driving)", settings.snapToRoad) {
+            onSetting(settings.copy(snapToRoad = it))
+        }
+        SwitchRow("Show risk counter", settings.showRiskCounter) {
+            onSetting(settings.copy(showRiskCounter = it))
+        }
+        SwitchRow("Show official radars", settings.showOfficialRadars) {
+            onSetting(settings.copy(showOfficialRadars = it))
+        }
+        SwitchRow("Show SABRE alerts", settings.showSabreAlerts) {
+            onSetting(settings.copy(showSabreAlerts = it))
+        }
+    }
+}
+
+/** Speed-limit lookup, camera beeping rule and the overspeed screen flash. */
+@Composable
+private fun DrivingSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+    Section(title = "Driving aids") {
+        SwitchRow("Speed-limit lookup (OpenStreetMap)", settings.speedLimitLookupEnabled) {
+            onSetting(settings.copy(speedLimitLookupEnabled = it))
+        }
+        SwitchRow("Cameras beep only when speeding", settings.cameraBeepOnlyWhenSpeeding) {
+            onSetting(settings.copy(cameraBeepOnlyWhenSpeeding = it))
+        }
+        SwitchRow("Overspeed: max brightness + screen flash", settings.overspeedFlashEnabled) {
+            onSetting(settings.copy(overspeedFlashEnabled = it))
+        }
+        StepperRow(
+            label = "Overspeed flashes",
+            valueText = "${settings.overspeedFlashCount}×",
+            canDecrement = settings.overspeedFlashCount > MIN_FLASH_COUNT,
+            canIncrement = settings.overspeedFlashCount < MAX_FLASH_COUNT,
+            onDecrement = {
+                onSetting(settings.copy(overspeedFlashCount = (settings.overspeedFlashCount - 1).coerceAtLeast(MIN_FLASH_COUNT)))
+            },
+            onIncrement = {
+                onSetting(settings.copy(overspeedFlashCount = (settings.overspeedFlashCount + 1).coerceAtMost(MAX_FLASH_COUNT)))
+            }
+        )
+        StepperRow(
+            label = "Overspeed tolerance",
+            valueText = "${settings.overspeedToleranceKmh} km/h",
+            canDecrement = settings.overspeedToleranceKmh > MIN_TOLERANCE_KMH,
+            canIncrement = settings.overspeedToleranceKmh < MAX_TOLERANCE_KMH,
+            onDecrement = {
+                onSetting(settings.copy(overspeedToleranceKmh = (settings.overspeedToleranceKmh - TOLERANCE_STEP_KMH).coerceAtLeast(MIN_TOLERANCE_KMH)))
+            },
+            onIncrement = {
+                onSetting(settings.copy(overspeedToleranceKmh = (settings.overspeedToleranceKmh + TOLERANCE_STEP_KMH).coerceAtMost(MAX_TOLERANCE_KMH)))
+            }
+        )
+    }
+}
+
+/** Route-planning defaults also editable from the Navigate screen. */
+@Composable
+private fun NavigationSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+    Section(title = "Navigation") {
+        SwitchRow("Avoid tolls", settings.avoidTolls) { onSetting(settings.copy(avoidTolls = it)) }
+        SwitchRow("Lowest police/radar risk route", settings.showRiskRoute) {
+            onSetting(settings.copy(showRiskRoute = it))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Building blocks
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            content()
+        }
+    }
+}
+
+/** One-line SABRE status for the collapsed "SABRE plugins" header. */
+private fun sabreSubtitle(status: SabreStatus, pluginCount: Int): String = when (status) {
+    is SabreStatus.Ready -> "Connected · ${status.plugin.name}"
+    is SabreStatus.Handshaking -> "Connecting…"
+    is SabreStatus.Error -> "Not connected — open to see the error"
+    SabreStatus.Idle -> if (pluginCount > 0) {
+        "$pluginCount plugin${if (pluginCount == 1) "" else "s"} installed"
+    } else {
+        "No plugin connected"
+    }
+}
+
+/** Collapsible category header with an icon (Lucide glyph) and a chevron. */
+@Composable
+private fun SettingsCategoryHeader(
+    title: String,
+    subtitle: String,
+    glyph: String,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                AppGlyph(
+                    name = glyph,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            AppGlyph(
+                name = "CHEVRON",
+                modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Card body under a [SettingsCategoryHeader]. */
+@Composable
+private fun SettingsCategoryBody(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun SectionCaption(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(end = 12.dp)
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun StepperRow(
+    label: String,
+    valueText: String,
+    canDecrement: Boolean,
+    canIncrement: Boolean,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onDecrement, enabled = canDecrement) {
+            Icon(Icons.Filled.Remove, contentDescription = "Decrease $label")
+        }
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.widthIn(min = 76.dp)
+        )
+        IconButton(onClick = onIncrement, enabled = canIncrement) {
+            Icon(Icons.Filled.Add, contentDescription = "Increase $label")
+        }
+    }
+}
+
+/**
+ * Numeric threshold field for one proximity level.
+ *
+ * Only digits are accepted. An in-range value is committed on every change; a value above the next
+ * level's threshold is clamped and committed; a value below the previous level's threshold stays
+ * visible (flagged with [OutlinedTextField.isError]) while the user is typing and reverts to the
+ * stored value on focus loss. The text is keyed on [value], so external changes always win.
+ */
+@Composable
+private fun DistanceField(
+    label: String,
+    level: ProximityLevel,
+    value: Int,
+    minValue: Int,
+    maxValue: Int,
+    onCommit: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = LevelColors.color(level)
+    var text by remember(value) { mutableStateOf(value.toString()) }
+    val typed = text.toIntOrNull()
+    val belowMin = typed != null && typed < minValue
+
+    OutlinedTextField(
+        value = text,
+        onValueChange = { raw ->
+            val digits = raw.filter { it in '0'..'9' }.take(MAX_DISTANCE_DIGITS)
+            if (digits.isEmpty()) {
+                text = ""
+                return@OutlinedTextField
+            }
+            val parsed = digits.toIntOrNull() ?: return@OutlinedTextField
+            when {
+                parsed > maxValue -> {
+                    val clamped = if (maxValue >= minValue) maxValue else minValue
+                    text = clamped.toString()
+                    if (clamped != value) onCommit(clamped)
+                }
+                parsed < minValue -> text = parsed.toString()
+                else -> {
+                    text = parsed.toString()
+                    if (parsed != value) onCommit(parsed)
+                }
+            }
+        },
+        modifier = modifier.onFocusChanged { focusState ->
+            if (!focusState.isFocused && text.toIntOrNull() != value) {
+                text = value.toString()
+            }
+        },
+        label = { Text(label) },
+        singleLine = true,
+        isError = belowMin,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            focusedBorderColor = accent,
+            unfocusedBorderColor = accent,
+            focusedLabelColor = accent,
+            unfocusedLabelColor = accent,
+            cursorColor = accent
+        )
+    )
+}
+
+@Composable
+private fun CategoryHeader(category: AlertCategory, count: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = category.label.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.secondary
+        )
+        Spacer(Modifier.width(8.dp))
+        Text("$count", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun AlertBehaviorRow(
+    type: AlertType,
+    settings: AppSettings,
+    onSetting: (AppSettings) -> Unit,
+    onTestBeep: (AlertSound) -> Unit
+) {
+    var soundMenuOpen by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(type.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                text = type.code,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    TextButton(onClick = { soundMenuOpen = true }) {
+                        Text(
+                            text = settings.soundFor(type).label,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDropDown,
+                            contentDescription = "Choose sound for ${type.label}",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    DropdownMenu(expanded = soundMenuOpen, onDismissRequest = { soundMenuOpen = false }) {
+                        AlertSound.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            text = option.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    soundMenuOpen = false
+                                    onSetting(
+                                        settings.copy(perAlertSound = settings.perAlertSound + (type.code to option))
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+                // Test button sits beside the picker (never on top of it).
+                IconButton(
+                    onClick = { onTestBeep(settings.soundFor(type)) },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VolumeUp,
+                        contentDescription = "Test sound for ${type.label}",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+        Switch(
+            checked = settings.isBeepEnabledFor(type),
+            onCheckedChange = { enabled ->
+                val updated = if (enabled) {
+                    settings.perAlertBeep - type.code
+                } else {
+                    settings.perAlertBeep + (type.code to false)
+                }
+                onSetting(settings.copy(perAlertBeep = updated))
+            }
+        )
+    }
+}
+
+@Composable
+private fun RadioOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    subtitle: String? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SabreStatusLine(sabreStatus: SabreStatus) {
+    val (text, color) = when (sabreStatus) {
+        SabreStatus.Idle -> "Not connected" to MaterialTheme.colorScheme.onSurfaceVariant
+        is SabreStatus.Handshaking -> "Connecting…" to LevelColors.YELLOW
+        is SabreStatus.Ready ->
+            "Connected: ${sabreStatus.plugin.name} (${sabreStatus.plugin.packageName})" to LevelColors.GREEN
+        is SabreStatus.Error -> "Error: ${sabreStatus.message}" to MaterialTheme.colorScheme.error
+    }
+    Text(text = text, style = MaterialTheme.typography.bodyMedium, color = color)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pure helpers
+// ---------------------------------------------------------------------------------------------
+
+/** Reportable alert types grouped by category, in enum order; empty categories are omitted. */
+private fun reportableByCategory(): List<Pair<AlertCategory, List<AlertType>>> {
+    val grouped = AlertType.reportableTypes.groupBy { it.category }
+    return AlertCategory.entries.mapNotNull { category ->
+        val types = grouped[category].orEmpty()
+        if (types.isEmpty()) null else category to types
+    }
+}
+
+/**
+ * Toggles [tapped] in the enabled-source set. An empty stored set means "all sources enabled", so
+ * the effective set starts from all of [allSources]; when the result covers every source it is
+ * normalised back to an empty set.
+ */
+private fun toggledSources(
+    current: Set<String>,
+    allSources: List<String>,
+    tapped: String
+): Set<String> {
+    val all = allSources.toSet()
+    val effective = if (current.isEmpty()) all else current
+    val updated = if (tapped in effective) effective - tapped else effective + tapped
+    return if (updated == all) emptySet() else updated
+}
