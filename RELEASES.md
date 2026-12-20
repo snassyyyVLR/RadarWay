@@ -4,6 +4,22 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.9-hotfix-1 — 2026-12-21 (hotfix on 0.9)
+
+| | |
+|---|---|
+| APK | [`dist/RadarWay-dev-0.9-hotfix-1.apk`](dist/RadarWay-dev-0.9-hotfix-1.apk) |
+| Size | 71 631 039 bytes |
+| SHA-256 | `FCEF9E6E5096FB6797E9EC8857674D18B1F4C386D6107D445097A6CAD1F23DE5` |
+| Package | `com.radarway.app.dev` · versionName `0.9-hotfix-1-dev` · versionCode 11 · minSdk 23 · targetSdk/compileSdk 36 |
+| Signing | debug-signed |
+| Tests | 324 unit tests, 0 failed |
+
+Hotfix: the redesigned trip card in the route planner looked cluttered. Restored the 0.8 trip
+card visuals (solid 18 dp surface, 14 dp padding, 10 dp dots, "Change / Edit" text buttons, thin
+dividers, "+ Add a stop" / "Use my location" outlined buttons) while keeping the 0.9 interaction:
+the whole FROM / STOP / TO row is still tappable and opens the search for that field.
+The rest of the planner (route cards, mode pill, auto-routing) is unchanged.
 ## 0.9 — 2026-12-20 (reskin, first release of this fork)
 
 | | |

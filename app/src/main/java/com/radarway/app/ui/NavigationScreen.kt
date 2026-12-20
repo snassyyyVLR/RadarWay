@@ -476,93 +476,99 @@ fun NavigationScreen(
                         }
                     }
                 } else {
-                    // ---- trip editor: FROM / stops / TO — tapping a row opens the search ------
+                    // ---- trip editor: FROM / stops / TO — the whole row opens the search ------
                     item(key = "trip") {
-                        GlassPanel(
+                        Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            padding = PaddingValues(vertical = 6.dp)
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
                         ) {
-                            TripFieldRow(
-                                markerColor = MaterialTheme.colorScheme.primary,
-                                caption = "FROM",
-                                title = startLabel,
-                                subtitle = startSubtitle,
-                                titleColor = if (startLatLon == null) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                trailing = { FieldChevron() },
-                                onClick = { openSearch(SearchTarget.FROM) }
-                            )
-                            TripDivider()
-                            viaStops.forEachIndexed { index, stop ->
-                                TripFieldRow(
-                                    markerColor = LevelColors.YELLOW,
-                                    caption = "STOP ${index + 1}",
-                                    title = stop.name,
-                                    subtitle = stop.displayName,
+                            Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                                TripRow(
+                                    markerColor = LevelColors.GREEN,
+                                    caption = "FROM",
+                                    title = startLabel,
+                                    subtitle = startSubtitle,
+                                    titleColor = if (startLatLon == null) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                                     trailing = {
-                                        IconButton(
-                                            onClick = {
-                                                viaStops = viaStops.filterIndexed { i, _ -> i != index }
-                                                onTripEdited()
-                                            },
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Close,
-                                                contentDescription = "Remove stop ${index + 1}",
-                                                modifier = Modifier.size(18.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                        TextButton(onClick = { openSearch(SearchTarget.FROM) }) {
+                                            Text(if (startPlace == null) "Change" else "Edit")
                                         }
                                     },
-                                    onClick = { openSearch(SearchTarget.STOP, stopIndex = index) }
+                                    onClick = { openSearch(SearchTarget.FROM) }
                                 )
-                                TripDivider()
-                            }
-                            TripFieldRow(
-                                markerColor = LevelColors.RED,
-                                caption = "TO",
-                                title = destination?.name ?: "Where to?",
-                                subtitle = destination?.displayName,
-                                titleColor = if (destination == null) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                marker = {
-                                    Icon(
-                                        Icons.Filled.LocationOn,
-                                        contentDescription = null,
-                                        tint = LevelColors.RED,
-                                        modifier = Modifier.size(18.dp)
+                                viaStops.forEachIndexed { index, stop ->
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant
                                     )
-                                },
-                                trailing = { FieldChevron() },
-                                onClick = { openSearch(SearchTarget.TO) }
-                            )
-                            TripDivider()
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                TextButton(
-                                    onClick = { openSearch(SearchTarget.STOP) },
-                                    enabled = viaStops.size < MAX_STOPS
-                                ) {
-                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Add stop")
+                                    TripRow(
+                                        markerColor = LevelColors.YELLOW,
+                                        caption = "STOP ${index + 1}",
+                                        title = stop.name,
+                                        subtitle = stop.displayName,
+                                        trailing = {
+                                            IconButton(
+                                                onClick = {
+                                                    viaStops = viaStops.filterIndexed { i, _ -> i != index }
+                                                    onTripEdited()
+                                                }
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Close,
+                                                    contentDescription = "Remove stop ${index + 1}",
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        },
+                                        onClick = { openSearch(SearchTarget.STOP, stopIndex = index) }
+                                    )
                                 }
-                                if (startPlace != null) {
-                                    TextButton(onClick = {
-                                        startPlace = null
-                                        onTripEdited()
-                                    }) {
-                                        Text("Use my location")
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant
+                                )
+                                TripRow(
+                                    markerColor = MaterialTheme.colorScheme.primary,
+                                    caption = "TO",
+                                    title = destination?.name ?: "Where to?",
+                                    subtitle = destination?.displayName,
+                                    titleColor = if (destination == null) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    trailing = {
+                                        if (destination != null) {
+                                            TextButton(onClick = { openSearch(SearchTarget.TO) }) { Text("Edit") }
+                                        }
+                                    },
+                                    onClick = { openSearch(SearchTarget.TO) }
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { openSearch(SearchTarget.STOP) },
+                                        enabled = viaStops.size < MAX_STOPS
+                                    ) {
+                                        Text(if (viaStops.size >= MAX_STOPS) "Stop limit ($MAX_STOPS)" else "+ Add a stop")
+                                    }
+                                    if (startPlace != null) {
+                                        OutlinedButton(onClick = {
+                                            startPlace = null
+                                            onTripEdited()
+                                        }) {
+                                            Text("Use my location")
+                                        }
                                     }
                                 }
                             }
@@ -794,22 +800,63 @@ private const val AUTO_ROUTE_DEBOUNCE_MS = 250L
 private const val AUTO_ROUTE_GPS_TOLERANCE_M = 50.0
 private const val VIA_MAX_LENGTH = 32
 
+/**
+ * The pre-reskin trip row look (10 dp coloured dot, tiny caption, 15 sp title, 11 sp subtitle),
+ * now clickable as a whole so tapping FROM / a stop / TO opens the search for that field.
+ */
 @Composable
-private fun TripDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 12.dp),
-        color = MaterialTheme.colorScheme.outlineVariant
-    )
-}
-
-@Composable
-private fun FieldChevron() {
-    Icon(
-        Icons.Filled.ChevronRight,
-        contentDescription = null,
-        modifier = Modifier.size(20.dp),
-        tint = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+private fun TripRow(
+    markerColor: Color,
+    caption: String,
+    title: String,
+    subtitle: String? = null,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null
+) {
+    val clickable = if (onClick != null) {
+        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().then(clickable),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .background(markerColor, CircleShape)
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = caption,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = titleColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        trailing?.invoke()
+    }
 }
 
 @Composable

@@ -3,6 +3,9 @@
 **Artifact (this fork, 0.9):** [`dist/RadarWay-dev-0.9.apk`](../dist/RadarWay-dev-0.9.apk)
 `com.radarway.app.dev` · versionName `0.9-dev` · versionCode 10 · minSdk 23 · targetSdk/compileSdk 36 · debug-signed · SHA-256 `FDA6D6A1FD0980464868592CF017E6B32F45E365ED12E1127D98684EB52DA366`. See `RELEASES.md`.
 
+**Hotfix 0.9-hotfix-1:** the planned trip card went back to the 0.8 look (solid 18 dp card, dots,
+Change/Edit text buttons, outlined Add a stop / Use my location) — the FROM / STOP / TO rows stay
+tappable. APK `dist/RadarWay-dev-0.9-hotfix-1.apk` (versionCode 11), SHA-256 `FCEF9E6E…F23DE5`.
 ## v0.9 additions — UI redesign (Waze × Google Maps)
 
 - **Design system** (`ui/Design.kt`): `GlassPanel`, `RoundGlyphButton`, `RWChip`, `RWSectionLabel`,
