@@ -1,8 +1,14 @@
-# RadarWay — reskin fork summary (v0.13-hotfix-2)
+# RadarWay — reskin fork summary (v0.14)
 
-**Artifact (this fork, 0.13-hotfix-2):** `dist/RadarWay-0.13-hotfix-2-arm64-v8a.apk` (15.9 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.13-hotfix-2.apk`. `com.radarway.app` ·
-versionName `0.13-hotfix-2` · versionCode 19 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.14):** `dist/RadarWay-0.14-arm64-v8a.apk` (15.9 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.14.apk`. `com.radarway.app` ·
+versionName `0.14` · versionCode 20 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.14 additions
+
+- Music / Now Playing: `media/MediaSessionHub.kt` (MediaSessionManager active-sessions listener, metadata/playback callbacks, transport controls, `bannerToken` on track change, position/duration + extrapolation), `media/MediaListenerService.kt` (Notification access entry, manifest service), `media/NowPlaying.kt` (`NowPlaying`, `TransportActions.fromMask`, `NowPlayingFormat`), `ui/NowPlayingBanner.kt` (`NowPlayingBanner` with timestamps + progress bar + collapse, `NowPlayingHandle` pill above the speed card), setting `nowPlayingBanner` (Settings → Music card with Notification-access status/Allow button).
+- Hazards: `HazardBanner` shows ~6 s on nearest police/camera change (free driving) or when the new `HazardSideChip` is tapped, then collapses to the chip on the left edge; `ProximityPanel` is now a single compact row (nearest alert + count + mute, tap opens the alert info card).
+- 566 unit tests green.
 
 ## v0.13-hotfix-2 — hotfix
 

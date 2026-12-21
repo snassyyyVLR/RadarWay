@@ -106,6 +106,7 @@ import com.radarway.app.drive.DriveEngine
 import com.radarway.app.drive.NavHud
 import com.radarway.app.map.AutoZoom
 import com.radarway.app.map.DriverCursorAnimator
+import com.radarway.app.media.MediaSessionHub
 import com.radarway.app.map.RadarWayMapController
 import com.radarway.app.nav.RouteCandidate
 import com.radarway.app.nav.RouteOption
@@ -121,6 +122,8 @@ import com.radarway.app.ui.IncidentIcon
 import com.radarway.app.ui.LevelColors
 import com.radarway.app.ui.ManeuverGlyph
 import com.radarway.app.ui.NavigationScreen
+import com.radarway.app.ui.NowPlayingBanner
+import com.radarway.app.ui.NowPlayingHandle
 import com.radarway.app.ui.OnboardingScreen
 import com.radarway.app.ui.RW
 import com.radarway.app.ui.RoundGlyphButton
@@ -203,6 +206,11 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         engine.onActivityStarted()
+        // Pick up newly granted (or revoked) Notification access for the Now Playing banner.
+        try {
+            MediaSessionHub.refresh(applicationContext)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onStop() {
@@ -287,6 +295,9 @@ private fun RadarWayApp(
     val updateChecking by engine.updateChecking.collectAsStateWithLifecycle()
     val updateBannerToken by engine.updateBannerToken.collectAsStateWithLifecycle()
 val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
+    val nowPlaying by MediaSessionHub.nowPlaying.collectAsStateWithLifecycle()
+    val nowPlayingToken by MediaSessionHub.bannerToken.collectAsStateWithLifecycle()
+    val notificationAccessGranted by MediaSessionHub.accessGranted.collectAsStateWithLifecycle()
 
     // Night vs day style resolved ONCE from the ThemeMode setting, the collected driver position
     // and the weather: the Compose palette (RadarWayTheme below) and the map style always agree.
@@ -320,6 +331,19 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
     // Map overlays: the "Spoken directions" sheet, and the info card of a tapped alert marker.
     var showVoiceSheet by remember { mutableStateOf(false) }
     var selectedAlertKey by remember { mutableStateOf<String?>(null) }
+    // "Now Playing" toast: shown for a few seconds each time the music track changes, or pinned
+    // open by tapping the small handle above the bottom HUD.
+    var nowPlayingVisible by remember { mutableStateOf(false) }
+    var nowPlayingPinned by remember { mutableStateOf(false) }
+    LaunchedEffect(nowPlayingToken) {
+        if (nowPlayingToken == 0 || !settings.nowPlayingBanner) {
+            nowPlayingVisible = false
+            return@LaunchedEffect
+        }
+        nowPlayingVisible = true
+        delay(5_000L)
+        nowPlayingVisible = false
+    }
 
     val versionName: String = remember {
         try {
@@ -618,6 +642,30 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
     val hazard: ProximityState? = proximityStates.firstOrNull {
         it.alert.category == AlertCategory.POLICE || it.alert.category == AlertCategory.CAMERA
     }
+    // Hazard spotlight: the big banner appears for ~6 s when the nearest hazard changes (free
+    // driving) or when the compact side chip is tapped, then collapses to that chip so hazards
+    // never pile up on screen.
+    val hazardKey = hazard?.alertKey
+    var hazardBannerKey by remember { mutableStateOf<String?>(null) }
+    var hazardChipOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(hazardKey) {
+        if (hazardKey == null) {
+            hazardBannerKey = null
+            hazardChipOpen = false
+            return@LaunchedEffect
+        }
+        hazardChipOpen = false
+        hazardBannerKey = hazardKey
+        delay(6_000L)
+        if (hazardBannerKey == hazardKey) hazardBannerKey = null
+    }
+    LaunchedEffect(hazardChipOpen) {
+        if (!hazardChipOpen) return@LaunchedEffect
+        delay(8_000L)
+        hazardChipOpen = false
+    }
+    val hazardBannerShown = hazard != null &&
+        (hazardChipOpen || (hazardBannerKey == hazardKey && navHud == null))
     val speedKmh: Double? = speedKmhOf(driver?.speedMps)
 
     // "Here" / "Not Here" (SABRE confirm / discard) state: alertKey → true = confirmed here,
@@ -742,7 +790,7 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
             if (navHud == null && navMessage != null) {
                 InfoBanner(text = navMessage.orEmpty())
             }
-            if (hazard != null && navHud == null) {
+            if (hazard != null && hazardBannerShown && !pip) {
                 HazardBanner(
                     state = hazard,
                     response = alertResponses[hazard.alert.dedupeKey()],
@@ -830,6 +878,17 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
             }
         }
 
+        // ---- compact hazard chip on the left edge (shown while the banner is collapsed) ----------
+        if (hazard != null && !hazardBannerShown && overlay == Overlay.NONE && !pip) {
+            HazardSideChip(
+                state = hazard,
+                onClick = { hazardChipOpen = true },
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 8.dp)
+            )
+        }
+
         // ---- bottom HUD ----------------------------------------------------------------------
         Column(
             modifier = Modifier
@@ -842,14 +901,11 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
             if (proximityStates.isNotEmpty() && overlay == Overlay.NONE) {
                 ProximityPanel(
                     states = proximityStates,
-                    responses = alertResponses,
-                    canRespond = canRespondTo,
                     isMuted = { alert ->
                         !settings.isBeepEnabledFor(alert.type) || mutedKeys.contains(alert.dedupeKey())
                     },
-                    onHere = onHere,
-                    onNotHere = onNotHere,
-                    onMute = onMuteAlert
+                    onMute = onMuteAlert,
+                    onOpen = { alert -> selectedAlertKey = alert.dedupeKey() }
                 )
             }
             SpeedHud(
@@ -897,6 +953,16 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                 updateToken = settings.updateCheckToken,
                 onUpdateTokenChange = { token ->
                     onSetting(settings.copy(updateCheckToken = token.trim().takeIf { it.isNotBlank() }))
+                },
+                notificationAccessGranted = notificationAccessGranted,
+                onOpenNotificationAccess = {
+                    try {
+                        context.startActivity(
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: Throwable) {
+                    }
                 }
             )
 
@@ -1002,6 +1068,37 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                     onMute = { onMuteAlert(tappedAlert) }
                 )
             }
+        }
+
+        // ---- Now Playing banner: flashed for a few seconds when the music track changes, or
+        // opened on demand from the small handle above the bottom HUD -----------------------------
+        val playingNow = nowPlaying
+        if ((nowPlayingVisible || nowPlayingPinned) && playingNow != null && settings.nowPlayingBanner && !pip) {
+            NowPlayingBanner(
+                item = playingNow,
+                onPrevious = { MediaSessionHub.previous() },
+                onPlayPause = { MediaSessionHub.playPause() },
+                onNext = { MediaSessionHub.next() },
+                onCollapse = {
+                    nowPlayingPinned = false
+                    nowPlayingVisible = false
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 10.dp, end = 10.dp, bottom = 104.dp)
+            )
+        } else if (playingNow != null && settings.nowPlayingBanner && !pip) {
+            NowPlayingHandle(
+                onClick = {
+                    nowPlayingPinned = true
+                    nowPlayingVisible = true
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 96.dp)
+            )
         }
         } // !pip
     }
@@ -1688,127 +1785,141 @@ private fun SpeedLimitSign(limitKmh: Int?, highlighted: Boolean) {
     }
 }
 
+/**
+ * Compact "Nearby alerts" card above the speed HUD: only the nearest alert (icon, label,
+ * distance, one-tap mute) plus the total count — other alerts no longer pile up here. Tapping the
+ * card opens the full alert info card (with Still there / Not there / Mute actions).
+ */
 @Composable
 private fun ProximityPanel(
     states: List<ProximityState>,
-    responses: Map<String, Boolean>,
-    canRespond: (SabreAlert) -> Boolean,
     isMuted: (SabreAlert) -> Boolean,
-    onHere: (SabreAlert) -> Unit,
-    onNotHere: (SabreAlert) -> Unit,
-    onMute: (SabreAlert) -> Unit
+    onMute: (SabreAlert) -> Unit,
+    onOpen: (SabreAlert) -> Unit
 ) {
+    val nearest = states.firstOrNull() ?: return
+    val alert = nearest.alert
+    val levelColor = LevelColors.color(nearest.level)
+    val muted = isMuted(alert)
+    val total = states.sumOf { it.groupCount }
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         corner = RW.cardCorner,
-        padding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+        onClick = { onOpen(alert) },
+        padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        RWSectionLabel(text = "Nearby alerts (${states.sumOf { it.groupCount }})")
-        Spacer(Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (state in states.take(3)) {
-                val levelColor = LevelColors.color(state.level)
-                val alert = state.alert
-                val response = responses[alert.dedupeKey()]
-                val muted = isMuted(alert)
-                // Close alerts of the same type are merged by ProximityEngine: "×2" says so.
-                val label = alert.type.label + if (state.groupCount > 1) " ×${state.groupCount}" else ""
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RW.panelCorner,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .background(
-                                        if (muted) {
-                                            MaterialTheme.colorScheme.surfaceContainerHighest
-                                        } else {
-                                            levelColor.copy(alpha = 0.18f)
-                                        },
-                                        CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                IncidentIcon(
-                                    type = alert.type,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else levelColor
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = if (muted) "$label (muted)" else label,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = formatDistance(state.distanceMeters),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = levelColor
-                            )
-                            if (!muted) {
-                                Spacer(Modifier.width(8.dp))
-                                MuteAction(
-                                    container = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    content = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    description = "Mute this ${alert.type.label} until passed",
-                                    onClick = { onMute(alert) }
-                                )
-                            }
-                        }
-                        when {
-                            response != null -> Text(
-                                text = if (response) "Marked as here" else "Marked as not there",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (response) LevelColors.GREEN else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 40.dp, top = 4.dp)
-                            )
-                            canRespond(alert) -> Row(
-                                modifier = Modifier.fillMaxWidth().padding(start = 40.dp, top = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                AnswerButton(
-                                    text = "Here",
-                                    glyph = "CHECK",
-                                    container = MaterialTheme.colorScheme.primaryContainer,
-                                    content = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    onClick = { onHere(alert) },
-                                    heightDp = 30,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                AnswerButton(
-                                    text = "Not here",
-                                    glyph = "CLOSE",
-                                    container = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    content = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    onClick = { onNotHere(alert) },
-                                    heightDp = 30,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .background(
+                        if (muted) {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        } else {
+                            levelColor.copy(alpha = 0.18f)
+                        },
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                IncidentIcon(
+                    type = alert.type,
+                    modifier = Modifier.size(18.dp),
+                    tint = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else levelColor
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = alert.type.label +
+                        (if (nearest.groupCount > 1) " ×${nearest.groupCount}" else "") +
+                        (if (muted) " (muted)" else ""),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (muted) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
                     }
-                }
+                )
+                Text(
+                    text = "Nearby alerts ($total)",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = formatDistance(nearest.distanceMeters),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = levelColor
+            )
+            if (!muted) {
+                Spacer(Modifier.width(8.dp))
+                MuteAction(
+                    container = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    content = MaterialTheme.colorScheme.onSurfaceVariant,
+                    description = "Mute this ${alert.type.label} until passed",
+                    onClick = { onMute(alert) }
+                )
             }
         }
     }
 }
 
+/**
+ * Compact hazard chip shown on the left edge once the hazard banner has collapsed: the alert's
+ * icon in its proximity-level colour with the distance (and grouped "×N") beneath it. Tapping it
+ * re-opens the hazard banner for a few seconds.
+ */
+@Composable
+private fun HazardSideChip(
+    state: ProximityState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val color = LevelColors.color(state.level)
+    val ink = Color(0xFF0B1220)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .background(color, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            IncidentIcon(
+                type = state.alert.type,
+                modifier = Modifier.size(26.dp),
+                tint = ink
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Surface(
+            shape = RW.chipCorner,
+            color = Color(0xCC0B1220),
+            contentColor = Color.White
+        ) {
+            Text(
+                text = formatDistance(state.distanceMeters) +
+                    (if (state.groupCount > 1) " ×${state.groupCount}" else ""),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
 // ---------------------------------------------------------------------------------------------
 // Formatting helpers
 // ---------------------------------------------------------------------------------------------

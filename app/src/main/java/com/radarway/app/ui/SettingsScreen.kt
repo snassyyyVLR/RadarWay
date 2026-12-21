@@ -136,7 +136,9 @@ fun SettingsScreen(
     updateInfo: UpdateInfo? = null,
     updateDownload: UpdateDownloadState = UpdateDownloadState.Idle,
     onDownloadUpdate: () -> Unit = {},
-    onInstallUpdate: () -> Unit = {}
+    onInstallUpdate: () -> Unit = {},
+    notificationAccessGranted: Boolean = false,
+    onOpenNotificationAccess: () -> Unit = {}
 ) {
     val alertsByCategory = remember { reportableByCategory() }
     val expanded = remember {
@@ -144,6 +146,7 @@ fun SettingsScreen(
             "alerts" to false,
             "driving" to false,
             "nav" to false,
+            "music" to false,
             "location" to false,
             "map" to false,
             "sabre" to false,
@@ -218,6 +221,18 @@ fun SettingsScreen(
                         NavigationSection(
                             settings, onSetting, voiceOptions, selectedVoice, onSelectVoice, onTestVoice
                         )
+                    }
+                }
+
+                item(key = "music") {
+                    SettingsCategoryCard(
+                        title = "Music",
+                        subtitle = "Now Playing banner & controls",
+                        glyph = "SOUND",
+                        expanded = expanded["music"] == true,
+                        onToggle = { toggle("music") }
+                    ) {
+                        MusicSection(settings, onSetting, notificationAccessGranted, onOpenNotificationAccess)
                     }
                 }
 
@@ -934,6 +949,56 @@ private fun NavigationSection(
 // ---------------------------------------------------------------------------------------------
 // Building blocks
 // ---------------------------------------------------------------------------------------------
+
+/**
+ * Music: the "Now Playing" banner shown over the map whenever the track changes, with
+ * previous / play-pause / next controls. Uses Android's media session, so it works with any music
+ * app; the app must be allowed under Android's "Notification access" settings.
+ */
+@Composable
+private fun MusicSection(
+    settings: AppSettings,
+    onSetting: (AppSettings) -> Unit,
+    notificationAccessGranted: Boolean,
+    onOpenNotificationAccess: () -> Unit
+) {
+    Section(title = "Now Playing") {
+        SwitchRow("Show the Now Playing banner", settings.nowPlayingBanner) {
+            onSetting(settings.copy(nowPlayingBanner = it))
+        }
+        HintText("When the track changes, a small banner shows the title and artist with play/pause, previous and next buttons. It reads Android's media session, so it works with any music app (YouTube Music, YT Music Morphe, Spotify…).")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = if (notificationAccessGranted) {
+                    "Notification access: granted"
+                } else {
+                    "Notification access: required"
+                },
+                fontSize = 12.sp,
+                color = if (notificationAccessGranted) {
+                    LevelColors.GREEN
+                } else {
+                    LevelColors.YELLOW
+                },
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(
+                onClick = onOpenNotificationAccess,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(if (notificationAccessGranted) "Change" else "Allow")
+            }
+        }
+        if (!notificationAccessGranted) {
+            HintText("Android only lets an app see which track is playing once it is enabled under Notification access. Tap Allow and switch RadarWay on in the list.")
+        }
+    }
+}
+
 
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {

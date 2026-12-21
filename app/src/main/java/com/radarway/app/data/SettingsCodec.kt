@@ -69,6 +69,7 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_ALERT_VOICE_ENABLED, alertVoiceEnabled)
     obj.put(KEY_ALERT_VOICE_OUTSIDE_NAV, alertVoiceOutsideNavigation)
     obj.put(KEY_NIGHT_DIMMING_ENABLED, nightDimmingEnabled)
+    obj.put(KEY_NOW_PLAYING_BANNER, nowPlayingBanner)
     obj.put(KEY_VOICE_NAME, voiceName ?: JSONObject.NULL)
     obj.put(KEY_DIRECTIONS_LANGUAGE, directionsLanguage.tag)
     obj.put(KEY_UPDATE_CHECK_URL, updateCheckUrl)
@@ -128,6 +129,7 @@ fun settingsFromJson(json: String?): AppSettings {
         alertVoiceEnabled = obj.bool(KEY_ALERT_VOICE_ENABLED, defaults.alertVoiceEnabled),
         alertVoiceOutsideNavigation = obj.bool(KEY_ALERT_VOICE_OUTSIDE_NAV, defaults.alertVoiceOutsideNavigation),
         nightDimmingEnabled = obj.bool(KEY_NIGHT_DIMMING_ENABLED, defaults.nightDimmingEnabled),
+        nowPlayingBanner = obj.bool(KEY_NOW_PLAYING_BANNER, defaults.nowPlayingBanner),
         voiceName = obj.nullableText(KEY_VOICE_NAME)?.takeIf { it.isNotBlank() },
         directionsLanguage = DirectionsLanguage.fromTag(obj.nullableText(KEY_DIRECTIONS_LANGUAGE)),
         updateCheckUrl = obj.nullableText(KEY_UPDATE_CHECK_URL) ?: defaults.updateCheckUrl,
@@ -184,6 +186,7 @@ private const val KEY_VOICE_LESS_CHATTY = "voiceLessChatty"
 private const val KEY_ALERT_VOICE_ENABLED = "alertVoiceEnabled"
 private const val KEY_ALERT_VOICE_OUTSIDE_NAV = "alertVoiceOutsideNavigation"
 private const val KEY_NIGHT_DIMMING_ENABLED = "nightDimmingEnabled"
+private const val KEY_NOW_PLAYING_BANNER = "nowPlayingBanner"
 private const val KEY_VOICE_NAME = "voiceName"
 private const val KEY_DIRECTIONS_LANGUAGE = "directionsLanguage"
 private const val KEY_UPDATE_CHECK_URL = "updateCheckUrl"

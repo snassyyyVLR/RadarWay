@@ -202,6 +202,12 @@ data class AppSettings(
     val alertVoiceOutsideNavigation: Boolean = false,
     /** Dim the screen at night (when the theme is in night mode) while the app is in front. */
     val nightDimmingEnabled: Boolean = false,
+    /**
+     * Show a short "Now Playing" banner (title, artist, previous / play-pause / next) over the map
+     * whenever the music track changes. Reads Android's media session, so it works with any music
+     * app; needs RadarWay to be allowed under Android's "Notification access" settings.
+     */
+    val nowPlayingBanner: Boolean = true,
     /** Chosen TTS voice id (`android.speech.tts.Voice.name`); null = best French voice automatically. */
     val voiceName: String? = null,
     /** Directions / voice guidance language (routing instructions + TTS); the UI stays English. */

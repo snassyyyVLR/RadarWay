@@ -86,6 +86,19 @@
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
 
+        <!-- Puts RadarWay in Android's "Notification access" list: with that access the
+             MediaSessionHub can read the active media session (any music app) and send
+             play/pause/next/previous for the map's Now Playing banner. The service itself is empty. -->
+        <service
+            android:name=".media.MediaListenerService"
+            android:exported="true"
+            android:label="RadarWay · Now Playing"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Serves the downloaded update APK (cache/updates/) to the system package installer. -->
         <provider
             android:name="androidx.core.content.FileProvider"

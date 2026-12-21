@@ -4,6 +4,35 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.14 — 2026-12-21 (Now Playing banner with timestamps & controls, hazard banner collapses to a side chip, compact nearby-alerts card)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.14-arm64-v8a.apk` (15 867 090 B, SHA-256 `0BFB8937…AA7768A4`) · `-armeabi-v7a.apk` (`C7FB6291…AA3ECD7`) · `-x86_64.apk` (`6334C75F…0BFE50E9`) · `-universal.apk` (`4102E797…B2A427A`) |
+| Debug APK | `dist/RadarWay-dev-0.14.apk` (73 896 784 B, SHA-256 `5B575919…56E4BC03`) |
+| Package | `com.radarway.app` · versionName `0.14` · versionCode 20 · minSdk 23 · target/compileSdk 36 |
+| Tests | 566 unit tests (43 suites), 0 failed |
+
+- **Now Playing banner (music)**: reads Android's media session, so it works with any player —
+  including YT Music Morphe / YouTube Music / Spotify — via a small `MediaListenerService`
+  (Notification access) + `media/MediaSessionHub.kt`. When the track changes a banner flashes
+  over the map for 5 s: music glyph, title, artist, **position / duration ("0:30 / 2:39") with a
+  thin progress bar** (ticks every second while playing), previous / play-pause / next buttons
+  (shown when the session advertises them) and a collapse chevron. A small **♪ + up-arrow handle
+  above the speed card** re-opens the banner on demand (pinned 8 s). Settings → Music: switch
+  "Show the Now Playing banner" (on by default) + "Allow" button that opens Android's Notification
+  access page, with granted/required status.
+- **Hazard banner no longer camps the top of the screen**: the big `HazardBanner` (Here / Not here
+  / Mute) now appears only for ~6 s when the nearest hazard (police / camera) changes while free
+  driving, then collapses into a **compact chip on the left edge** (type icon in its proximity
+  colour + distance, ×N when grouped); tapping the chip re-opens the banner for a few seconds (also
+  during navigation).
+- **Nearby alerts card is compact**: one row (nearest alert: icon, label, distance, mute) plus the
+  total count above the speed card — no more 3 stacked cards with answer buttons; tapping the
+  card opens the full alert info card (with Still there / Not there / Mute).
+- Verified on the device over adb with YT Music Morphe: track change banner, timestamps/progress,
+  collapse to the handle, reopen on tap; the notification listener was granted via
+  `cmd notification allow_listener`.
 ## 0.13-hotfix-2 — 2026-12-21 (turn arrow drawn along the route geometry)
 
 | | |
