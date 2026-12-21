@@ -52,6 +52,7 @@ class RadarWayMapController {
         const val LAYER_ROUTE = "rw-route"
         const val LAYER_DEST = "rw-dest"
         const val LAYER_MANEUVER = "rw-maneuver"
+    const val LAYER_MANEUVER_OUTLINE = "rw-maneuver-outline"
         const val LAYER_LINE = "rw-driver-line"
         const val LAYER_ALERTS = "rw-alerts"
         const val LAYER_RADARS = "rw-radars"
@@ -382,24 +383,21 @@ class RadarWayMapController {
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM)
             )
         }
+        // White turn arrow painted ON the route (a polygon built from the route's own geometry, so
+        // it is always glued to the road whatever the map rotation/zoom): dark outline first, then
+        // the white fill on top.
+        addLayer(style, LAYER_MANEUVER_OUTLINE) {
+            LineLayer(LAYER_MANEUVER_OUTLINE, SOURCE_MANEUVER).withProperties(
+                PropertyFactory.lineColor("#04202E"),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 1.8f, 15.0, 3.0f, 18.0, 4.4f)),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        }
         addLayer(style, LAYER_MANEUVER) {
-            // The white turn arrow is painted over the route at the same width as the route's
-            // cyan line: stroke px (bitmap) × iconSize = route width (dp) × screen density.
-            val arrowScale = screenDensity / MapSymbols.MANEUVER_STROKE_PX
-            SymbolLayer(LAYER_MANEUVER, SOURCE_MANEUVER).withProperties(
-                PropertyFactory.iconImage(Expression.get("icon")),
-                PropertyFactory.iconSize(
-                    zoomWidth(10.0, 4.5f * arrowScale, 15.0, 8.5f * arrowScale, 18.0, 12f * arrowScale)
-                ),
-                PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true),
-                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
-                // White turn arrow painted on the road: rotated to the approach heading (the
-                // `rotation` property, degrees clockwise from north) so the stem follows the road
-                // being driven and the head shows the turn.
-                PropertyFactory.iconRotate(Expression.get("rotation")),
-                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
+            FillLayer(LAYER_MANEUVER, SOURCE_MANEUVER).withProperties(
+                PropertyFactory.fillColor("#FFFFFF"),
+                PropertyFactory.fillOpacity(1.0f)
             )
         }
         addLayer(style, LAYER_LINE) {
@@ -564,24 +562,51 @@ class RadarWayMapController {
     }
 
     /**
-     * Places (or hides with null) the on-road turn arrow at [point], drawn from a maneuver [type]
-     * (Valhalla type: 0 straight, 9/23-24 slight turns, 10-16 turns/U-turns, 18-21 ramps/exits,
-     * 25/37-38 merges, 26-27 roundabout, else straight) and rotated to [rotationDeg] (heading of
-     * the road approached before the manoeuvre, degrees clockwise from true north).
+     * Draws the white turn arrow painted **on the route** at the manoeuvre vertex `geometry[index]`
+     * (route polyline + step `beginIndex`), for the current map [zoom]: a polygon built from the
+     * route's own geometry ([TurnArrowShape]) whose shaft is exactly as wide as the route line and
+     * follows the road around the bend, ending in a triangular head pointing along the outgoing
+     * road. Because it is real map geometry it stays glued to the road whatever the map rotation
+     * or zoom. Call with an empty geometry / invalid index to hide the arrow.
      *
-     * The GeoJSON is rebuilt only when the arrow actually changes (point, type or rotation), so
+     * The GeoJSON is rebuilt only when the polygon actually changes (route, index or zoom), so
      * calling this every frame is cheap.
      */
-    fun showManeuverMarker(point: LatLon?, type: Int, rotationDeg: Double = 0.0) {
+    fun showTurnArrow(geometry: List<LatLon>, maneuverIndex: Int, zoom: Double) {
         try {
-            val json = point?.let {
-                buildManeuverFeatureCollection(it, type, MapSymbols.markerIconId(type), rotationDeg)
-            } ?: emptyFeatureCollection()
+            val json = if (geometry.size >= 2 && maneuverIndex in geometry.indices) {
+                val lat = geometry[maneuverIndex].lat
+                val widthDp = routeWidthDp(zoom)
+                val widthMeters = widthDp * metersPerPixel(lat, zoom)
+                val polygon = TurnArrowShape.arrowPolygon(geometry, maneuverIndex, widthMeters)
+                polygon?.let { buildTurnArrowFeatureCollection(it) } ?: emptyFeatureCollection()
+            } else {
+                emptyFeatureCollection()
+            }
             if (json == lastManeuverJson) return
             lastManeuverJson = json
             setJson(SOURCE_MANEUVER, json)
         } catch (_: Throwable) {
         }
+    }
+
+    /** Route (cyan core) line width in dp at [zoom] — the same stops as the route line layer. */
+    internal fun routeWidthDp(zoom: Double): Double = when {
+        !zoom.isFinite() -> 8.5
+        zoom <= 10.0 -> 4.5
+        zoom >= 18.0 -> 12.0
+        zoom <= 15.0 -> 4.5 + (8.5 - 4.5) * (zoom - 10.0) / 5.0
+        else -> 8.5 + (12.0 - 8.5) * (zoom - 15.0) / 3.0
+    }
+
+    /**
+     * Metres per map pixel (dp) at [zoom] / [latitude] for MapLibre's 512 px world at zoom 0:
+     * `40975016.686 * cos(lat) / (512 * 2^zoom)`. (Line widths are dp, the map projection is in
+     * the same dp-space, so route width in metres = widthDp × metersPerPixel.)
+     */
+    internal fun metersPerPixel(latitude: Double, zoom: Double): Double {
+        if (!latitude.isFinite() || !zoom.isFinite()) return 0.0
+        return 40_075_016.686 * kotlin.math.cos(Math.toRadians(latitude)) / (512.0 * Math.pow(2.0, zoom))
     }
 
     /** Removes the route, the alternative routes, the destination pin and the manoeuvre arrow. */

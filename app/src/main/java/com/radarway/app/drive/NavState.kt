@@ -32,5 +32,7 @@ data class NavHud(
     /** Point on the map where the next manoeuvre happens (for the on-road turn arrow). */
     val maneuverPoint: LatLon? = null,
     /** Heading (degrees clockwise from north) of the road approached before the manoeuvre. */
-    val maneuverRotationDeg: Double = 0.0
+    val maneuverRotationDeg: Double = 0.0,
+    /** Vertex index of the manoeuvre in the active route geometry (for the on-road arrow polygon). */
+    val maneuverIndex: Int = -1
 )

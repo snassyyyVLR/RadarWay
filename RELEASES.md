@@ -4,6 +4,27 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.13-hotfix-2 — 2026-12-21 (turn arrow drawn along the route geometry)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.13-hotfix-2-arm64-v8a.apk` (15 850 575 B, SHA-256 `DAAF06CF…1EE8389`) · `-armeabi-v7a.apk` (`0769C6AE…AF6F8E1B`) · `-x86_64.apk` (`89A8D94C…4E84AD293`) · `-universal.apk` (`3616B9CB…711745C99`) |
+| Debug APK | `dist/RadarWay-dev-0.13-hotfix-2.apk` (73 351 812 B, SHA-256 `A828AE05…7D8CF4`) |
+| Package | `com.radarway.app` · versionName `0.13-hotfix-2` · versionCode 19 · minSdk 23 · target/compileSdk 36 |
+| Tests | 557 unit tests (42 suites), 0 failed |
+
+- The turn arrow is now **real map geometry built from the route itself** (`map/TurnArrowShape.kt`):
+  a polygon whose shaft follows the route's own polyline from ~2.2 route-widths behind the manoeuvre
+  vertex, bends with the road at the vertex into the outgoing road, and ends in a triangular head
+  (1.7× the road wide, 1.5 route-widths long) pointing along the outgoing road. The map layer
+  (`rw-maneuver` white fill + `rw-maneuver-outline` dark outline) sizes it from the route line
+  width at the current zoom (`widthDp × metresPerPixel`), so the arrow is exactly as wide as the
+  route and always aligned with the road, whatever the map rotation/zoom (the old icon was a fixed
+  glyph rotated by the approach heading, which did not match the camera bearing or the real turn).
+- `NavHud.maneuverIndex` (step `beginIndex`) added so the map knows the manoeuvre vertex.
+- Verified on the phone over adb: navigation started on a 114 km route → the arrow paints the
+  incoming route, bends left at the junction and its head points along Rue des Ramonedes, same
+  width as the cyan route line.
 ## 0.13-hotfix-1 — 2026-12-21 (road-wide on-road turn arrows)
 
 | | |

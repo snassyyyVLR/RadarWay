@@ -1224,7 +1224,8 @@ class DriveEngine(context: Context) {
                                 },
                                 maneuverPoint = nextStep
                                     ?.let { st -> route.geometry.getOrNull(st.beginIndex) },
-                                maneuverRotationDeg = rotation
+                                maneuverRotationDeg = rotation,
+                                maneuverIndex = nextStep?.beginIndex ?: -1
                             )
                             // Voice guidance (opt-in).
                             val voiceSettings = settingsStore.settings.value

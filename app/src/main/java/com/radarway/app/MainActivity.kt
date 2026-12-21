@@ -565,20 +565,23 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                         )
                     }
                     mapController.showRings(point, current)
-                    // White turn arrow painted on the road at the upcoming manoeuvre while
-                    // navigating. Read live from the engine (a value captured from the first
-                    // composition would stay stale forever inside this LaunchedEffect).
+                    // White turn arrow painted ON the route at the upcoming manoeuvre: a polygon
+                    // built from the active route geometry, so it follows the road around the bend
+                    // whatever the map rotation/zoom. Read live from the engine (a value captured
+                    // from the first composition would stay stale inside this LaunchedEffect).
                     val hudNow = engine.navHud.value
-                    mapController.showManeuverMarker(
-                        if (navigating) hudNow?.maneuverPoint else null,
-                        hudNow?.maneuverType ?: 0,
-                        hudNow?.maneuverRotationDeg ?: 0.0
-                    )
+                    val activeRoute = nav?.option?.geometry
+                    val arrowZoom = navZoom ?: RadarWayMapController.NAVIGATION_ZOOM
+                    if (navigating && activeRoute != null && hudNow != null && hudNow.maneuverIndex >= 0) {
+                        mapController.showTurnArrow(activeRoute, hudNow.maneuverIndex, arrowZoom)
+                    } else {
+                        mapController.showTurnArrow(emptyList(), -1, arrowZoom)
+                    }
                 }
             } else if (lastCursorSignature.isNotEmpty()) {
                 mapController.clearCursor()
                 mapController.showRings(null, current)
-                mapController.showManeuverMarker(null, 0)
+                mapController.showTurnArrow(emptyList(), -1, 0.0)
                 lastCursorSignature = ""
             }
             delay(FRAME_MS)

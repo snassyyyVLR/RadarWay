@@ -1,8 +1,12 @@
-# RadarWay — reskin fork summary (v0.13-hotfix-1)
+# RadarWay — reskin fork summary (v0.13-hotfix-2)
 
-**Artifact (this fork, 0.13-hotfix-1):** `dist/RadarWay-0.13-hotfix-1-arm64-v8a.apk` (15.9 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.13-hotfix-1.apk`. `com.radarway.app` ·
-versionName `0.13-hotfix-1` · versionCode 18 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.13-hotfix-2):** `dist/RadarWay-0.13-hotfix-2-arm64-v8a.apk` (15.9 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.13-hotfix-2.apk`. `com.radarway.app` ·
+versionName `0.13-hotfix-2` · versionCode 19 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.13-hotfix-2 — hotfix
+
+- Turn arrow redrawn as a polygon along the route geometry: `map/TurnArrowShape.arrowPolygon` (shaft 2.2 w behind the vertex + 0.9 w corner + 1.5 w head at 1.7 w width), `MapMarkers.buildTurnArrowFeatureCollection`, `RadarWayMapController.showTurnArrow(geometry, maneuverIndex, zoom)` with `routeWidthDp`/`metersPerPixel`, fill + outline layers on `SOURCE_MANEUVER` (symbol icon layer removed), `NavHud.maneuverIndex`, MainActivity cursor loop passes the live route geometry + eased auto zoom. Verified on device via adb.
 
 ## v0.13-hotfix-1 — hotfix
 

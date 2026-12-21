@@ -351,6 +351,34 @@ fun buildManeuverFeatureCollection(
     return featureCollection(JSONArray().put(feature))
 }
 
+/**
+ * GeoJSON `FeatureCollection` holding the on-road turn arrow as one `Polygon` feature (a single
+ * linear ring). Used by the `rw-maneuver` white fill layer and the `rw-maneuver-outline` dark
+ * outline layer; the polygon comes from [TurnArrowShape.arrowPolygon]. Returns an empty
+ * collection when the polygon has fewer than three usable points.
+ */
+fun buildTurnArrowFeatureCollection(polygon: List<LatLon>): String {
+    val ring = JSONArray()
+    for (p in polygon) {
+        if (!p.lat.isFinite() || !p.lon.isFinite()) continue
+        ring.put(JSONArray().put(p.lon).put(p.lat))
+    }
+    if (ring.length() < 3) return emptyFeatureCollection()
+    // GeoJSON polygons need an explicitly closed ring.
+    val first = ring.optJSONArray(0)
+    val last = ring.optJSONArray(ring.length() - 1)
+    if (first != null && last != null &&
+        (first.optDouble(0) != last.optDouble(0) || first.optDouble(1) != last.optDouble(1))
+    ) {
+        ring.put(JSONArray().put(first.optDouble(0)).put(first.optDouble(1)))
+    }
+    val geometry = JSONObject()
+        .put("type", "Polygon")
+        .put("coordinates", JSONArray().put(ring))
+    val properties = JSONObject().put("kind", MapMarkers.KIND_MANEUVER)
+    return featureCollection(JSONArray().put(feature(geometry, properties)))
+}
+
 /** GeoJSON `FeatureCollection` holding the navigation destination pin. */
 fun buildDestinationFeatureCollection(point: LatLon): String {
     val properties = JSONObject()
