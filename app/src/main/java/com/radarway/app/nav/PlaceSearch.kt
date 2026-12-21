@@ -11,7 +11,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - [PhotonClient]: fast typeahead (towns, streets, addresses, some POIs) — always queried.
  * - [GeocodingClient]: Nominatim — queried only for queries of 3+ characters to stay within its
  *   usage policy (few calls).
- * - [OverpassPoiClient]: OSM POI coverage around [LatLon] — queried when a position is known.
+ * - [OverpassPoiClient]: OSM POI coverage around [LatLon] — queried when a position is known, or
+ *   along [corridor] when a route is active (within [POI_CORRIDOR_RADIUS_M] of the route).
  *
  * Sources run concurrently, each with a hard timeout, and any failure is treated as "no result"
  * from that source. Returns an empty list when everything failed.
@@ -22,11 +23,27 @@ class PlaceSearch(
     private val poi: OverpassPoiClient = OverpassPoiClient(),
 ) {
 
-    suspend fun search(query: String, near: LatLon?, limit: Int = 12): List<Place> {
+    /**
+     * Searches addresses, towns and POIs for [query]. When [corridor] is non-empty the Overpass
+     * source searches along that route geometry instead of the 15 km circle around [near];
+     * Photon and Nominatim are unchanged. Ranking still uses [near] for the distance penalty
+     * (no distance bias when [near] is null). A category query without [near] and without a
+     * corridor is allowed: Overpass is simply skipped.
+     */
+    suspend fun search(
+        query: String,
+        near: LatLon?,
+        limit: Int = 12,
+        corridor: List<LatLon>? = null
+    ): List<Place> {
         val text = query.trim()
         if (text.length < 2 || limit <= 0) return emptyList()
+        val nearPoint = near
+        val corridorPoints = corridor?.filter {
+            it.lat.isFinite() && it.lon.isFinite() && it.lat in -90.0..90.0 && it.lon in -180.0..180.0
+        }.orEmpty()
         return coroutineScope {
-            val photonResults = async { safeCall { photon.search(text, near, PHOTON_LIMIT) } }
+            val photonResults = async { safeCall { photon.search(text, nearPoint, PHOTON_LIMIT) } }
             val geocodingResults = async {
                 if (text.length >= NOMINATIM_MIN_QUERY) {
                     safeCall { geocoding.search(text, NOMINATIM_LIMIT) }
@@ -35,14 +52,16 @@ class PlaceSearch(
                 }
             }
             val poiResults = async {
-                if (near != null && near.lat.isFinite() && near.lon.isFinite()) {
-                    safeCall { poi.search(text, near, POI_RADIUS_M, POI_LIMIT) }
-                } else {
-                    emptyList()
+                when {
+                    corridorPoints.isNotEmpty() ->
+                        safeCall { poi.searchAlong(text, corridorPoints, POI_CORRIDOR_RADIUS_M, POI_LIMIT) }
+                    nearPoint != null && nearPoint.lat.isFinite() && nearPoint.lon.isFinite() ->
+                        safeCall { poi.search(text, nearPoint, POI_RADIUS_M, POI_LIMIT) }
+                    else -> emptyList()
                 }
             }
             val all = photonResults.await() + geocodingResults.await() + poiResults.await()
-            PlaceRanking.rank(text, near, all, limit)
+            PlaceRanking.rank(text, nearPoint, all, limit)
         }
     }
 
@@ -60,6 +79,7 @@ class PlaceSearch(
         const val PHOTON_LIMIT = 15
         const val NOMINATIM_LIMIT = 8
         const val POI_RADIUS_M = 15_000
+        const val POI_CORRIDOR_RADIUS_M = 2_000
         const val POI_LIMIT = 30
     }
 }

@@ -28,22 +28,30 @@ enum class AlertSound(val label: String, val description: String) {
 /**
  * Day/night appearance of the map and of the whole UI.
  *
- * [AUTO] follows the system dark-mode setting; [DAY] forces the light palette and the unmodified
- * Liberty (day) map style; [NIGHT] forces the dark palette and RadarWay's night map style.
+ * [AUTO] follows the sun: night palette and night map style between sunset and sunrise (local
+ * solar time computed from the driver's position; falls back to the system dark-mode flag when
+ * there is no fix); [DAY] forces the light palette and the day map style; [NIGHT] forces the dark
+ * palette and the night map style; [DYNAMIC] is like [AUTO] but tints the palette from the time of
+ * day (dawn / day / dusk / night) and the current weather.
  */
 enum class ThemeMode(val label: String) {
-    AUTO("Automatic"),
+    AUTO("Automatic (sunset)"),
     DAY("Day"),
-    NIGHT("Night");
+    NIGHT("Night"),
+    DYNAMIC("Dynamic (weather & time)");
 
-    /** Whether the dark palette/map style applies, given the system's dark-mode flag. */
-    fun isDark(systemDark: Boolean): Boolean = when (this) {
-        AUTO -> systemDark
+    /**
+     * Whether the dark palette/map style applies. [sunIsNight] is the sunset-based night flag for
+     * the driver's location (null when unknown → falls back to [systemDark]).
+     */
+    fun isDark(systemDark: Boolean, sunIsNight: Boolean? = null): Boolean = when (this) {
+        AUTO -> sunIsNight ?: systemDark
         DAY -> false
         NIGHT -> true
+        DYNAMIC -> sunIsNight ?: systemDark
     }
 
-    /** Next mode in the [AUTO] → [DAY] → [NIGHT] cycle (for the Settings stepper). */
+    /** Next mode in the Settings stepper cycle. */
     fun next(): ThemeMode = entries[(ordinal + 1) % entries.size]
 
     /** Previous mode in the cycle (for the Settings stepper). */
@@ -172,6 +180,12 @@ data class AppSettings(
     val onboardingDone: Boolean = false,
     /** Spoken turn-by-turn guidance (TextToSpeech). Opt-in, off by default. */
     val voiceGuidanceEnabled: Boolean = false,
+    /** Spoken alerts for speed cameras & police reports (uses the same TTS voice). Opt-in. */
+    val alertVoiceEnabled: Boolean = false,
+    /** Also speak alert announcements when not navigating (free driving). Opt-in. */
+    val alertVoiceOutsideNavigation: Boolean = false,
+    /** Dim the screen at night (when the theme is in night mode) while the app is in front. */
+    val nightDimmingEnabled: Boolean = false,
     /** Chosen TTS voice id (`android.speech.tts.Voice.name`); null = best French voice automatically. */
     val voiceName: String? = null,
     /** Directions / voice guidance language (routing instructions + TTS); the UI stays English. */

@@ -1,17 +1,23 @@
-# RadarWay — reskin fork summary (v0.10)
+# RadarWay — reskin fork summary (v0.11)
 
-**Artifact (this fork, 0.10):** `dist/RadarWay-0.10-arm64-v8a.apk` (15.7 MB, signed release build) ·
-`dist/RadarWay-0.10-armeabi-v7a.apk` · `dist/RadarWay-0.10-x86_64.apk` · `dist/RadarWay-0.10-universal.apk` ·
-debug `dist/RadarWay-dev-0.10.apk`. `com.radarway.app` · versionName `0.10` · versionCode 12 ·
-minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.11):** `dist/RadarWay-0.11-arm64-v8a.apk` (15.8 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.11.apk`. `com.radarway.app` ·
+versionName `0.11` · versionCode 15 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
 
-**Hotfix 0.10-hotfix-1:** the update check can authenticate against the private repository —
-`settings.updateCheckToken` (Settings › About, password field) is sent as `Authorization: Bearer`
-by `UpdateChecker.check(url, version, token)`; blank = anonymous (public repos). versionCode 13.
-**Hotfix 0.10-hotfix-2:** built-in read-only update token (`BuildConfig.UPDATE_TOKEN`, from the
-`RADARWAY_UPDATE_TOKEN` build env), voice guidance announces the NEXT step (the upcoming
-manoeuvre) immediately when a step becomes active + at 450/150/0 m tiers, planner hint card
-removed. versionCode 14.
+## v0.11 additions
+
+- Application-scoped `DriveEngine` (+ `RadarWayApplication`): all background loops moved out of Compose/MainActivity; foreground service keeps them alive; PiP on Home while navigating (HUD hidden in PiP).
+- Lane guidance (`nav/LaneGuidance.kt`) parsed from Valhalla intersections: lane arrows + exit sign in the NavBanner, on-map turn-arrow marker (`RadarWayMapController.showManeuverMarker`).
+- Alternative routes on the map (deep blue, tappable → switch route) + compared ETA on route cards.
+- Search: `SearchCategories` (FR/EN category → Overpass tag filters), corridor search along the route (`OverpassPoiClient.searchAlong`), `RecentPlacesStore` (Home/Work/recents chips in the planner).
+- Report screen: 3 category cards → expand → tap type → sends and closes.
+- Hazard banner "Confirmed/Reported … ago"; voice alerts (`nav/AlertVoice.kt`, 800 m/300 m tiers, camera speed limit, opt-in outside navigation), TTS audio-focus ducking, reroute/recalculated announcements.
+- Battery/motion: `DriverLocationProvider.setLowPowerMode` (5 s/balanced after 30 s < 2 km/h, back at 7 km/h); notification only re-posted when changed.
+- Themes: `ThemeMode` AUTO = sunset (`core/SunMath.kt`), new DYNAMIC palette from day phase + Open-Meteo weather (`data/WeatherClient.kt`, `DynamicTheme`), night screen dimming.
+- Radar: `AlertType.SECTION_CONTROL` (average-speed cameras) + icon; dataset verified current (gouv 2025-12-30, identical hash).
+- Android Auto: `car/RadarWayCarAppService` + `RadarWayCarSession` (NavigationTemplate, Car App Library), manifest + `automotive_app_desc`.
+- 459 unit tests green.
+
 ## v0.10 additions — foreground service, POI search, voice, release builds
 
 - **Foreground service** (`service/DriveService.kt` + `DriveNotification.kt`): the app keeps

@@ -34,6 +34,12 @@ object MapSymbols {
     /** Side length in pixels of every marker bitmap. */
     const val SIZE: Int = 96
 
+    /** Side length in pixels of the upcoming-manoeuvre arrow bitmaps. */
+    const val MANEUVER_SIZE: Int = 72
+
+    /** Fill colour of the upcoming-manoeuvre arrow disc (primary-style blue). */
+    const val COLOR_MANEUVER: Int = 0xFF1B6FD8.toInt()
+
     // Category fill colours.
     const val COLOR_POLICE: Int = 0xFF1E6BFF.toInt()
     const val COLOR_CAMERA: Int = 0xFF8E24AA.toInt()
@@ -357,6 +363,167 @@ object MapSymbols {
         return bitmap
     }
 
+    // --- upcoming manoeuvre ----------------------------------------------------------------
+
+    /**
+     * Marker image id for a Valhalla maneuver [type]: 0 straight, 10-16 turns, 18-24
+     * ramps/merges/stays, 26-27 roundabout, 37-38 merges; anything else is drawn straight.
+     */
+    fun markerIconId(type: Int): String = when (type) {
+        0 -> MarkerImages.MANEUVER_STRAIGHT
+        10 -> MarkerImages.MANEUVER_RIGHT
+        11 -> MarkerImages.MANEUVER_SHARP_RIGHT
+        12, 13 -> MarkerImages.MANEUVER_UTURN
+        14 -> MarkerImages.MANEUVER_SHARP_LEFT
+        15 -> MarkerImages.MANEUVER_LEFT
+        16 -> MarkerImages.MANEUVER_SLIGHT_LEFT
+        18, 20 -> MarkerImages.MANEUVER_RIGHT
+        19, 21 -> MarkerImages.MANEUVER_LEFT
+        22 -> MarkerImages.MANEUVER_STRAIGHT
+        23 -> MarkerImages.MANEUVER_SLIGHT_RIGHT
+        24 -> MarkerImages.MANEUVER_SLIGHT_LEFT
+        26, 27 -> MarkerImages.MANEUVER_ROUNDABOUT
+        37, 38 -> MarkerImages.MANEUVER_MERGE
+        else -> MarkerImages.MANEUVER_STRAIGHT
+    }
+
+    /**
+     * Upcoming-manoeuvre marker: primary-blue disc with a white arrow glyph for [kind] (the
+     * suffix of `rw_maneuver_<kind>`; unknown kinds draw the straight arrow).
+     */
+    fun createManeuverIcon(kind: String): Bitmap {
+        val bitmap = Bitmap.createBitmap(MANEUVER_SIZE, MANEUVER_SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = MANEUVER_SIZE / 2f
+        val cy = MANEUVER_SIZE / 2f
+        val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(COLOR_MANEUVER)
+        }
+        canvas.drawCircle(cx, cy, cx - 2f, disc)
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(WHITE)
+            strokeWidth = 2.5f
+        }
+        canvas.drawCircle(cx, cy, cx - 3f, outline)
+        drawArrow(canvas, kind)
+        return bitmap
+    }
+
+    /** Draws the white arrow glyph for [kind] on the 72 px manoeuvre disc. */
+    private fun drawArrow(canvas: Canvas, kind: String) {
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(WHITE)
+            strokeWidth = 6f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(WHITE)
+        }
+        when (kind) {
+            "left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(50f, 56f, 50f, 36f, 22f, 36f))
+            "right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(22f, 56f, 22f, 36f, 50f, 36f))
+            "slight_left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(44f, 56f, 44f, 38f, 24f, 18f))
+            "slight_right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(28f, 56f, 28f, 38f, 48f, 18f))
+            "sharp_left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(48f, 54f, 48f, 30f, 22f, 40f))
+            "sharp_right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(24f, 54f, 24f, 30f, 50f, 40f))
+            "uturn" -> drawUturnArrow(canvas, stroke, fill)
+            "roundabout" -> drawRoundaboutArrow(canvas, stroke, fill)
+            "merge" -> drawMergeArrow(canvas, stroke, fill)
+            else -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(36f, 56f, 36f, 22f))
+        }
+    }
+
+    /** Polyline `[x0, y0, x1, y1, …]` stroked in white with a filled arrowhead at its last point. */
+    private fun drawArrowPolyline(canvas: Canvas, stroke: Paint, fill: Paint, pts: FloatArray) {
+        val n = pts.size / 2
+        if (n < 2) return
+        val tipX = pts[(n - 1) * 2]
+        val tipY = pts[(n - 1) * 2 + 1]
+        val prevX = pts[(n - 2) * 2]
+        val prevY = pts[(n - 2) * 2 + 1]
+        var dx = tipX - prevX
+        var dy = tipY - prevY
+        val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        if (len < 0.001f) return
+        dx /= len
+        dy /= len
+        val headLen = 11f
+        // End the stroke inside the arrowhead so the round cap never pokes past the tip.
+        val baseX = tipX - dx * headLen * 0.8f
+        val baseY = tipY - dy * headLen * 0.8f
+        val path = Path()
+        path.moveTo(pts[0], pts[1])
+        for (i in 1 until n - 1) path.lineTo(pts[i * 2], pts[i * 2 + 1])
+        path.lineTo(baseX, baseY)
+        canvas.drawPath(path, stroke)
+        drawArrowHead(canvas, fill, tipX, tipY, dx, dy, headLen, 7.5f)
+    }
+
+    /** Filled triangular arrowhead with its tip at ([tipX], [tipY]) pointing along ([dirX], [dirY]). */
+    private fun drawArrowHead(
+        canvas: Canvas,
+        fill: Paint,
+        tipX: Float,
+        tipY: Float,
+        dirX: Float,
+        dirY: Float,
+        length: Float,
+        halfWidth: Float
+    ) {
+        val len = kotlin.math.hypot(dirX.toDouble(), dirY.toDouble()).toFloat()
+        if (len < 0.0001f) return
+        val ux = dirX / len
+        val uy = dirY / len
+        val baseX = tipX - ux * length
+        val baseY = tipY - uy * length
+        val head = Path()
+        head.moveTo(tipX, tipY)
+        head.lineTo(baseX - uy * halfWidth, baseY + ux * halfWidth)
+        head.lineTo(baseX + uy * halfWidth, baseY - ux * halfWidth)
+        head.close()
+        canvas.drawPath(head, fill)
+    }
+
+    private fun drawUturnArrow(canvas: Canvas, stroke: Paint, fill: Paint) {
+        val path = Path()
+        path.moveTo(26f, 56f)
+        path.lineTo(26f, 36f)
+        path.cubicTo(26f, 18f, 46f, 18f, 46f, 36f)
+        path.lineTo(46f, 40f)
+        canvas.drawPath(path, stroke)
+        drawArrowHead(canvas, fill, 46f, 50f, 0f, 1f, 11f, 7.5f)
+    }
+
+    private fun drawRoundaboutArrow(canvas: Canvas, stroke: Paint, fill: Paint) {
+        // Entry stem from the bottom, then a ring turning left (anticlockwise) with an arrowhead.
+        canvas.drawLine(36f, 56f, 36f, 48f, stroke)
+        val ring = Path()
+        ring.addArc(RectF(23f, 22f, 49f, 48f), -45f, -270f)
+        canvas.drawPath(ring, stroke)
+        // Ring end is at 45° (bottom-right of the ring); tangent points up-right.
+        drawArrowHead(canvas, fill, 50.9f, 38.5f, 0.707f, -0.707f, 11f, 7.5f)
+    }
+
+    private fun drawMergeArrow(canvas: Canvas, stroke: Paint, fill: Paint) {
+        // Two lanes converging into the straight-ahead arrow.
+        val leftLane = Path().apply {
+            moveTo(22f, 54f)
+            lineTo(34f, 36f)
+        }
+        val rightLane = Path().apply {
+            moveTo(50f, 54f)
+            lineTo(38f, 36f)
+        }
+        canvas.drawPath(leftLane, stroke)
+        canvas.drawPath(rightLane, stroke)
+        drawArrowPolyline(canvas, stroke, fill, floatArrayOf(36f, 56f, 36f, 22f))
+    }
+
     /** Generic fallback alert marker (grey disc with "?"). */
     fun createFallbackAlertIcon(): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
@@ -417,6 +584,9 @@ object MapSymbols {
             val code = id.removePrefix(MarkerImages.RADAR_PREFIX)
             return createRadarIcon(code)
         }
+        if (id.startsWith(MarkerImages.MANEUVER_PREFIX)) {
+            return createManeuverIcon(id.removePrefix(MarkerImages.MANEUVER_PREFIX))
+        }
         return null
     }
 
@@ -474,6 +644,33 @@ object MarkerImages {
     const val RADAR_PREFIX: String = "rw_radar_"
     const val RADAR_FALLBACK: String = "rw_radar_other"
 
+    /** Upcoming-manoeuvre arrow ids: `rw_maneuver_<kind>`. */
+    const val MANEUVER_PREFIX: String = "rw_maneuver_"
+    const val MANEUVER_STRAIGHT: String = MANEUVER_PREFIX + "straight"
+    const val MANEUVER_LEFT: String = MANEUVER_PREFIX + "left"
+    const val MANEUVER_RIGHT: String = MANEUVER_PREFIX + "right"
+    const val MANEUVER_SLIGHT_LEFT: String = MANEUVER_PREFIX + "slight_left"
+    const val MANEUVER_SLIGHT_RIGHT: String = MANEUVER_PREFIX + "slight_right"
+    const val MANEUVER_SHARP_LEFT: String = MANEUVER_PREFIX + "sharp_left"
+    const val MANEUVER_SHARP_RIGHT: String = MANEUVER_PREFIX + "sharp_right"
+    const val MANEUVER_UTURN: String = MANEUVER_PREFIX + "uturn"
+    const val MANEUVER_ROUNDABOUT: String = MANEUVER_PREFIX + "roundabout"
+    const val MANEUVER_MERGE: String = MANEUVER_PREFIX + "merge"
+
+    /** Every manoeuvre arrow id registered by [MapSymbols.registerMarkerImages]. */
+    val MANEUVER_IDS: List<String> = listOf(
+        MANEUVER_STRAIGHT,
+        MANEUVER_LEFT,
+        MANEUVER_RIGHT,
+        MANEUVER_SLIGHT_LEFT,
+        MANEUVER_SLIGHT_RIGHT,
+        MANEUVER_SHARP_LEFT,
+        MANEUVER_SHARP_RIGHT,
+        MANEUVER_UTURN,
+        MANEUVER_ROUNDABOUT,
+        MANEUVER_MERGE
+    )
+
     /** `rw_type_<code>[_<level>]` for every [AlertType] × level combination (31 types + UNKNOWN). */
     val TYPE_IDS: List<String> = buildList {
         for (type in AlertType.entries) {
@@ -513,6 +710,7 @@ object MarkerImages {
         addAll(ALERT_IDS)
         add(ALERT_FALLBACK)
         addAll(RADAR_IDS)
+        addAll(MANEUVER_IDS)
     }.distinct()
 }
 

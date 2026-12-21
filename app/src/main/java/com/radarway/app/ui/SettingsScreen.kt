@@ -707,6 +707,9 @@ private fun MapSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) 
         SwitchRow("Keep screen on while the app is open", settings.keepScreenOn) {
             onSetting(settings.copy(keepScreenOn = it))
         }
+        SwitchRow("Dim screen at night", settings.nightDimmingEnabled) {
+            onSetting(settings.copy(nightDimmingEnabled = it))
+        }
         SwitchRow("Follow driver", settings.followDriver) { onSetting(settings.copy(followDriver = it)) }
         SwitchRow("Rotate map with heading (Waze-style)", settings.rotateMapWithHeading) {
             onSetting(settings.copy(rotateMapWithHeading = it))
@@ -851,6 +854,15 @@ private fun NavigationSection(
                 Text("Test voice")
             }
             HintText("Announces the manoeuvre about 450 m before it, again at 150 m, and at the turn. Uses the installed voice with the highest quality in the directions language (network voices win when they sound better; offline ones when equal).")
+        }
+        SwitchRow("Voice alerts (cameras & police)", settings.alertVoiceEnabled) {
+            onSetting(settings.copy(alertVoiceEnabled = it))
+        }
+        if (settings.alertVoiceEnabled) {
+            SwitchRow("Also announce outside navigation", settings.alertVoiceOutsideNavigation) {
+                onSetting(settings.copy(alertVoiceOutsideNavigation = it))
+            }
+            HintText("Spoken early, about 800 m before the camera (with the speed limit of its section) and again at 300 m — and right at the start of the route when one is ahead.")
         }
     }
 }

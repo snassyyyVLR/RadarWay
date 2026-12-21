@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -31,6 +33,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -57,9 +60,52 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
- * Quick reporter, Waze-style: pick a type, the report is sent **immediately** — no confirmation
- * dialog. "Opposite way" and "Test (dry run)" are compact toggles at the top that stay out of the
- * way, and every reportable SABRE type is one tap away, grouped by category.
+ * Top-level reporting group shown on the three-card landing view. Every [AlertCategory] belongs
+ * to exactly one group, so every reportable [AlertType] is reachable from exactly one card.
+ */
+private data class ReportGroup(
+    val title: String,
+    val subtitle: String,
+    val categories: Set<AlertCategory>,
+    val accentCategory: AlertCategory,
+    val iconType: AlertType
+)
+
+private val REPORT_GROUPS = listOf(
+    ReportGroup(
+        title = "Police",
+        subtitle = "Police visible · Police hiding",
+        categories = setOf(AlertCategory.POLICE),
+        accentCategory = AlertCategory.POLICE,
+        iconType = AlertType.POLICE_VISIBLE
+    ),
+    ReportGroup(
+        title = "Accidents & hazards",
+        subtitle = "Accidents, potholes, weather, traffic…",
+        categories = setOf(
+            AlertCategory.ACCIDENT,
+            AlertCategory.ROAD_HAZARD,
+            AlertCategory.WEATHER,
+            AlertCategory.TRAFFIC,
+            AlertCategory.OTHER
+        ),
+        accentCategory = AlertCategory.ACCIDENT,
+        iconType = AlertType.ACCIDENT_MAJOR
+    ),
+    ReportGroup(
+        title = "Cameras",
+        subtitle = "Fixed speed camera · Mobile speed camera",
+        categories = setOf(AlertCategory.CAMERA),
+        accentCategory = AlertCategory.CAMERA,
+        iconType = AlertType.FIXED_CAMERA
+    )
+)
+
+/**
+ * Quick reporter, Waze-style: three big category cards first, then a 2-column type grid for the
+ * chosen category. Picking a type sends the report **immediately** — no confirmation dialog —
+ * and an accepted report closes the screen to save the extra tap back to the map. "Opposite way"
+ * and "Test (dry run)" are compact toggles at the top.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,27 +121,26 @@ fun ReportScreen(
 
     var opposite by remember { mutableStateOf(false) }
     var testMode by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableStateOf<AlertCategory?>(null) }
+    // null = landing view (3 category cards); otherwise the index of the open group in REPORT_GROUPS.
+    var expandedGroup by remember { mutableStateOf<Int?>(null) }
     var sentCount by remember { mutableStateOf(0) }
 
     val connected = sabreStatus is SabreStatus.Ready && activePlugin != null
     val canReport = connected && location != null
 
-    val types = remember(selectedCategory) {
-        val all = AlertType.reportableTypes
-        val category = selectedCategory
-        if (category == null) all else all.filter { it.category == category }
+    val groups = remember {
+        val reportable = AlertType.reportableTypes
+        REPORT_GROUPS.map { group -> group to reportable.filter { it.category in group.categories } }
     }
 
     fun report(type: AlertType) {
         val ok = onSendReport(type, opposite, testMode)
-        scope.launch {
-            if (ok) {
-                sentCount++
-                snackbarHostState.showSnackbar(
-                    (if (testMode) "Test report drawn: " else "Reported: ") + type.label
-                )
-            } else {
+        if (ok) {
+            sentCount++
+            // Report accepted: leave the reporting UI right away so the map is back on screen.
+            onBack()
+        } else {
+            scope.launch {
                 val reason = when {
                     !connected -> "No SABRE plugin connected"
                     location == null -> "Waiting for GPS fix"
@@ -197,61 +242,60 @@ fun ReportScreen(
                         )
                     }
                 }
-                // Category filter chips.
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        CategoryChip(
-                            label = "All",
-                            selected = selectedCategory == null,
-                            onClick = { selectedCategory = null },
-                            modifier = Modifier.weight(1f)
-                        )
-                        CategoryChip(
-                            label = "Police",
-                            selected = selectedCategory == AlertCategory.POLICE,
-                            onClick = {
-                                selectedCategory = if (selectedCategory == AlertCategory.POLICE) null else AlertCategory.POLICE
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        CategoryChip(
-                            label = "Hazard",
-                            selected = selectedCategory == AlertCategory.ROAD_HAZARD,
-                            onClick = {
-                                selectedCategory = if (selectedCategory == AlertCategory.ROAD_HAZARD) null else AlertCategory.ROAD_HAZARD
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        CategoryChip(
-                            label = "Traffic",
-                            selected = selectedCategory == AlertCategory.TRAFFIC,
-                            onClick = {
-                                selectedCategory = if (selectedCategory == AlertCategory.TRAFFIC) null else AlertCategory.TRAFFIC
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
 
-                // Report buttons: one tap sends, grouped by category.
-                types.groupBy { it.category }.forEach { (category, categoryTypes) ->
-                    item(
-                        key = "header_${category.name}",
-                        span = { GridItemSpan(maxLineSpan) }
-                    ) {
-                        Text(
-                            text = category.label.uppercase(),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.1.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                val openGroup = expandedGroup?.let { index -> groups.getOrNull(index) }
+                if (openGroup == null) {
+                    // Landing view: three category cards only.
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        RWSectionLabel(
+                            text = "WHAT DO YOU WANT TO REPORT?",
                             modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp)
                         )
                     }
-                    items(categoryTypes, key = { it.code }) { type ->
+                    groups.forEachIndexed { index, (group, _) ->
+                        item(
+                            key = "category_${group.title}",
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            CategoryCard(
+                                group = group,
+                                onClick = { expandedGroup = index }
+                            )
+                        }
+                    }
+                } else {
+                    val (group, groupTypes) = openGroup
+                    // Back to the three category cards.
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = { expandedGroup = null },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Categories",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            RWSectionLabel(
+                                text = group.title.uppercase(),
+                                modifier = Modifier.padding(end = 4.dp)
+                            )
+                        }
+                    }
+                    // Report buttons: one tap sends and closes the screen on success.
+                    items(groupTypes, key = { it.code }) { type ->
                         ReportButton(
                             type = type,
                             enabled = canReport,
@@ -260,6 +304,65 @@ fun ReportScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Big category card: tinted circular icon, title + example types, trailing chevron. */
+@Composable
+private fun CategoryCard(
+    group: ReportGroup,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = Color(categoryAccent(group.accentCategory))
+    GlassPanel(
+        modifier = modifier.fillMaxWidth().height(80.dp),
+        corner = RW.cardCorner,
+        onClick = onClick,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(accent.copy(alpha = 0.22f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                IncidentIcon(
+                    type = group.iconType,
+                    modifier = Modifier.size(24.dp),
+                    tint = accent
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = group.title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = group.subtitle,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -291,40 +394,6 @@ private fun TogglePill(
             Text(
                 text = label,
                 modifier = Modifier.padding(horizontal = 14.dp),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun CategoryChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val shape = RW.chipCorner
-    Surface(
-        modifier = modifier
-            .height(34.dp)
-            .clip(shape)
-            .clickable(onClick = onClick),
-        shape = shape,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        border = if (selected) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            RW.glassBorder
-        }
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,

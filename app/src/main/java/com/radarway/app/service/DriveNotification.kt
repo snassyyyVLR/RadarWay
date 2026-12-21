@@ -14,8 +14,8 @@ data class DriveNotificationContent(
 
 /**
  * Process-wide state holder for the persistent notification content, so the service and the
- * activity can talk without binding: the activity updates [content] through
- * [DriveService.update] / [update], and the running service re-posts the notification.
+ * application-scoped DriveEngine can talk without binding: the engine updates [content]
+ * through [DriveService.update] / [update], and the running service re-posts the notification.
  */
 object DriveNotification {
     const val CHANNEL_ID = "radarway_drive"

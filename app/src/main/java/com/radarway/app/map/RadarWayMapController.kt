@@ -24,8 +24,9 @@ import org.maplibre.android.style.sources.GeoJsonSource
  * by [NightStyle]), the marker images, the GeoJSON sources/layers and the camera.
  *
  * Layer order, bottom to top: proximity rings (fill, line), alternative routes, route casing,
- * route, destination pin, driver heading whisker, alert markers, radar badges, driver cursor.
- * Every RadarWay layer is appended on top of the whole base style (`style.addLayer`), so nothing
+ * route, destination pin, manoeuvre arrow, driver heading whisker, alert markers, radar badges,
+ * driver cursor. Every RadarWay layer is appended on top of the whole base style
+ * (`style.addLayer`), so nothing
  * in the base map — in particular buildings and labels — can draw over the roads' markers, the
  * cursor or the route. Buildings themselves are moved below the roads by [NightStyle].
  *
@@ -42,6 +43,7 @@ class RadarWayMapController {
         const val SOURCE_RADARS = "rw-radars-src"
         const val SOURCE_CURSOR = "rw-cursor-src"
         const val SOURCE_LINE = "rw-driver-line-src"
+        const val SOURCE_MANEUVER = "rw-maneuver-src"
 
         const val LAYER_RINGS_FILL = "rw-rings-fill"
         const val LAYER_RINGS_LINE = "rw-rings"
@@ -49,6 +51,7 @@ class RadarWayMapController {
         const val LAYER_ROUTE_CASING = "rw-route-casing"
         const val LAYER_ROUTE = "rw-route"
         const val LAYER_DEST = "rw-dest"
+        const val LAYER_MANEUVER = "rw-maneuver"
         const val LAYER_LINE = "rw-driver-line"
         const val LAYER_ALERTS = "rw-alerts"
         const val LAYER_RADARS = "rw-radars"
@@ -93,6 +96,7 @@ class RadarWayMapController {
     private var lastRadarsJson: String? = null
     private var lastCursorJson: String? = null
     private var lastLineJson: String? = null
+    private var lastManeuverJson: String? = null
     private var lastRingCenter: LatLon? = null
     private var lastRingSignature: String = ""
 
@@ -108,6 +112,23 @@ class RadarWayMapController {
      */
     var userPanned: Boolean = false
         private set
+
+    /**
+     * One alternative route drawn under the main one.
+     *
+     * Also a read-only view of [geometry] (`List<LatLon>`): Kotlin/JVM erases both
+     * `List<List<LatLon>>` and `List<AltRoute>` to `List`, so the two [showRoute] overloads would
+     * otherwise share one JVM signature (`@JvmName` keeps them apart), and delegating to
+     * [geometry] makes the [AltRoute] overload strictly more specific so existing
+     * `showRoute(geometry, emptyList(), destination)` call sites keep compiling unchanged.
+     */
+    data class AltRoute(
+        val id: String,
+        val geometry: List<LatLon>
+    ) : List<LatLon> by geometry
+
+    /** Invoked with the [AltRoute.id] when the user taps an alternative line on the map. */
+    var onAlternativeTap: ((String) -> Unit)? = null
 
     // -----------------------------------------------------------------------------------------
     // Attach / style
@@ -138,7 +159,30 @@ class RadarWayMapController {
                 userPanned = true
             }
         }
+        mapLibreMap.addOnMapClickListener { latLng -> onAlternativeLineTapped(latLng) }
         applyStyle(mapLibreMap, buildings2d, night)
+    }
+
+    /**
+     * Tap handler: hits the alternative-route line under [latLng] (if any) and forwards its
+     * `properties.id` to [onAlternativeTap]. Returns true only when an alternative was hit so the
+     * map keeps its default click handling otherwise.
+     */
+    private fun onAlternativeLineTapped(latLng: LatLng): Boolean {
+        val currentMap = map ?: return false
+        return try {
+            val point = currentMap.projection.toScreenLocation(latLng)
+            val features = currentMap.queryRenderedFeatures(point, LAYER_ROUTE_ALT)
+            val id = features?.firstOrNull()?.getStringProperty("id")
+            if (id.isNullOrEmpty()) {
+                false
+            } else {
+                onAlternativeTap?.invoke(id)
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /**
@@ -232,6 +276,7 @@ class RadarWayMapController {
         lastRouteAltJson?.let { setJson(SOURCE_ROUTE_ALT, it) }
         lastRouteJson?.let { setJson(SOURCE_ROUTE, it) }
         lastDestJson?.let { setJson(SOURCE_DEST, it) }
+        lastManeuverJson?.let { setJson(SOURCE_MANEUVER, it) }
         lastLineJson?.let { setJson(SOURCE_LINE, it) }
         lastAlertsJson?.let { setJson(SOURCE_ALERTS, it) }
         lastRadarsJson?.let { setJson(SOURCE_RADARS, it) }
@@ -241,7 +286,7 @@ class RadarWayMapController {
     private fun installSources(style: Style) {
         for (id in listOf(
             SOURCE_RINGS, SOURCE_ROUTE_ALT, SOURCE_ROUTE, SOURCE_DEST,
-            SOURCE_LINE, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
+            SOURCE_MANEUVER, SOURCE_LINE, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
         )) {
             if (style.getSource(id) != null) continue
             try {
@@ -268,9 +313,10 @@ class RadarWayMapController {
         }
         addLayer(style, LAYER_ROUTE_ALT) {
             LineLayer(LAYER_ROUTE_ALT, SOURCE_ROUTE_ALT).withProperties(
-                PropertyFactory.lineColor("#4A5B7A"),
-                PropertyFactory.lineWidth(zoomWidth(10.0, 5f, 15.0, 9f, 18.0, 13f)),
-                PropertyFactory.lineOpacity(0.9f),
+                // Deep blue, barely visible: alternatives sit under the cyan main route.
+                PropertyFactory.lineColor("#1E3A8A"),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 3.0f, 15.0, 5.0f, 18.0, 7.0f)),
+                PropertyFactory.lineOpacity(0.55f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
@@ -298,6 +344,17 @@ class RadarWayMapController {
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM)
+            )
+        }
+        addLayer(style, LAYER_MANEUVER) {
+            SymbolLayer(LAYER_MANEUVER, SOURCE_MANEUVER).withProperties(
+                PropertyFactory.iconImage(Expression.get("icon")),
+                PropertyFactory.iconSize(zoomWidth(10.0, 0.8f, 15.0, 1.05f, 18.0, 1.3f)),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                PropertyFactory.iconOffset(arrayOf(0f, -6f)),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
             )
         }
         addLayer(style, LAYER_LINE) {
@@ -411,31 +468,83 @@ class RadarWayMapController {
         setJson(SOURCE_RINGS, json)
     }
 
-    /** Draws the active route, the alternative routes (dimmed) and the destination pin. */
+    /**
+     * Draws the active route, the alternative routes (dimmed) and the destination pin.
+     *
+     * Legacy overload kept source-compatible: alternatives get ids `"alt-0"`, `"alt-1"`, … in
+     * order (see the [AltRoute] overload to supply real ids instead).
+     */
     fun showRoute(
         selected: List<LatLon>,
         alternates: List<List<LatLon>> = emptyList(),
         destination: LatLon? = null
     ) {
-        val routeJson = if (selected.size >= 2) buildLineFeatureCollection(listOf(selected)) else null
-        val altJson = if (alternates.isNotEmpty()) buildLineFeatureCollection(alternates) else null
-        val destJson = destination?.let { buildDestinationFeatureCollection(it) }
-        lastRouteJson = routeJson
-        lastRouteAltJson = altJson
-        lastDestJson = destJson
-        setJson(SOURCE_ROUTE_ALT, altJson ?: emptyFeatureCollection())
-        setJson(SOURCE_ROUTE, routeJson ?: emptyFeatureCollection())
-        setJson(SOURCE_DEST, destJson ?: emptyFeatureCollection())
+        showRouteInternal(
+            selected,
+            alternates.mapIndexed { index, geometry -> AltRoute("alt-$index", geometry) },
+            destination
+        )
     }
 
-    /** Removes the route, the alternative routes and the destination pin. */
+    /**
+     * Same as the legacy overload but with explicit [AltRoute.id]s, echoed back through
+     * [onAlternativeTap] when the user taps an alternative line.
+     */
+    @JvmName("showRouteAlt")
+    fun showRoute(
+        geometry: List<LatLon>,
+        alternatives: List<AltRoute>,
+        destination: LatLon?
+    ) {
+        showRouteInternal(geometry, alternatives, destination)
+    }
+
+    private fun showRouteInternal(
+        selected: List<LatLon>,
+        alternatives: List<AltRoute>,
+        destination: LatLon?
+    ) {
+        try {
+            val routeJson = if (selected.size >= 2) buildLineFeatureCollection(listOf(selected)) else null
+            val altJson = if (alternatives.isNotEmpty()) buildAltRouteFeatureCollection(alternatives) else null
+            val destJson = destination?.let { buildDestinationFeatureCollection(it) }
+            lastRouteJson = routeJson
+            lastRouteAltJson = altJson
+            lastDestJson = destJson
+            setJson(SOURCE_ROUTE_ALT, altJson ?: emptyFeatureCollection())
+            setJson(SOURCE_ROUTE, routeJson ?: emptyFeatureCollection())
+            setJson(SOURCE_DEST, destJson ?: emptyFeatureCollection())
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Places (or hides with null) the upcoming-manoeuvre arrow marker at [point], drawn from a
+     * maneuver [type] (Valhalla type: 0 straight, 10-16 turns, 18-24 ramps/merges/stays,
+     * 26-27 roundabout, 37-38 merges, else straight).
+     */
+    fun showManeuverMarker(point: LatLon?, type: Int) {
+        try {
+            val json = point?.let { buildManeuverFeatureCollection(it, type, MapSymbols.markerIconId(type)) }
+            lastManeuverJson = json
+            setJson(SOURCE_MANEUVER, json ?: emptyFeatureCollection())
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Removes the route, the alternative routes, the destination pin and the manoeuvre arrow. */
     fun clearRoute() {
-        lastRouteJson = null
-        lastRouteAltJson = null
-        lastDestJson = null
-        setJson(SOURCE_ROUTE_ALT, emptyFeatureCollection())
-        setJson(SOURCE_ROUTE, emptyFeatureCollection())
-        setJson(SOURCE_DEST, emptyFeatureCollection())
+        try {
+            lastRouteJson = null
+            lastRouteAltJson = null
+            lastDestJson = null
+            lastManeuverJson = null
+            setJson(SOURCE_ROUTE_ALT, emptyFeatureCollection())
+            setJson(SOURCE_ROUTE, emptyFeatureCollection())
+            setJson(SOURCE_DEST, emptyFeatureCollection())
+            setJson(SOURCE_MANEUVER, emptyFeatureCollection())
+        } catch (_: Throwable) {
+        }
     }
 
     /**

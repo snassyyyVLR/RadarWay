@@ -2,9 +2,13 @@ package com.radarway.app.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +64,28 @@ class TtsSpeaker(context: Context, initialLanguageTag: String = "fr-FR") {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
+    /** Audio focus manager used to duck music/radio while a spoken cue plays; null if unavailable. */
+    private val audioManager: AudioManager? = try {
+        appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** Legacy (API < 26) focus callback; focus changes are ignored, we only hold transient duck focus. */
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { }
+
+    /** API 26+ focus request, built lazily once and reused. */
+    @Volatile
+    private var audioFocusRequest: AudioFocusRequest? = null
+
+    /** True while we currently hold transient MAY_DUCK audio focus. */
+    @Volatile
+    private var hasAudioFocus: Boolean = false
+
+    /** Utterance id currently playing (for filtering stale onDone callbacks after QUEUE_FLUSH). */
+    @Volatile
+    private var activeUtterance: String? = null
+
     /** The engine; null when construction itself failed. */
     @Volatile
     private var tts: TextToSpeech? = null
@@ -94,6 +120,25 @@ class TtsSpeaker(context: Context, initialLanguageTag: String = "fr-FR") {
             TextToSpeech(appContext) { status -> handler.post { applyInit(status) } }
         } catch (_: Throwable) {
             null
+        }
+        try {
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+
+                override fun onDone(utteranceId: String?) {
+                    releaseFocusIfCurrent(utteranceId)
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    releaseFocusIfCurrent(utteranceId)
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    releaseFocusIfCurrent(utteranceId)
+                }
+            })
+        } catch (_: Throwable) {
         }
     }
 
@@ -161,23 +206,81 @@ class TtsSpeaker(context: Context, initialLanguageTag: String = "fr-FR") {
         val engine = tts ?: return
         val sentence = text.trim()
         if (sentence.isEmpty()) return
+        // Duck other media while speaking; a denied focus never prevents speaking.
+        requestAudioFocus()
         try {
             engine.setSpeechRate(SPEECH_RATE)
             engine.setPitch(SPEECH_PITCH)
             engine.setAudioAttributes(audioAttributes)
             utteranceCounter++
-            engine.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE_PREFIX + utteranceCounter)
+            val utteranceId = UTTERANCE_PREFIX + utteranceCounter
+            activeUtterance = utteranceId
+            engine.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         } catch (_: Throwable) {
             // TextToSpeech throws IllegalStateException once released or when the engine dies.
+            activeUtterance = null
+            abandonAudioFocus()
         }
     }
 
     /** Stops the utterance in progress, if any. */
     fun stop() {
+        activeUtterance = null
         try {
             tts?.stop()
         } catch (_: Throwable) {
         }
+        abandonAudioFocus()
+    }
+
+    /** Requests transient audio focus with ducking (API 26+ AudioFocusRequest, legacy below). */
+    private fun requestAudioFocus() {
+        val manager = audioManager ?: return
+        if (hasAudioFocus) return
+        try {
+            hasAudioFocus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = audioFocusRequest ?: AudioFocusRequest.Builder(
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                )
+                    .setAudioAttributes(audioAttributes)
+                    .setOnAudioFocusChangeListener { }
+                    .build()
+                    .also { audioFocusRequest = it }
+                manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                manager.requestAudioFocus(
+                    focusChangeListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (_: Throwable) {
+            hasAudioFocus = false
+        }
+    }
+
+    /** Abandons the transient focus, if held. Never throws. */
+    private fun abandonAudioFocus() {
+        val wasHolding = hasAudioFocus
+        hasAudioFocus = false
+        if (!wasHolding) return
+        val manager = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                manager.abandonAudioFocus(focusChangeListener)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Completion/error callback: drop focus only if this is still the active utterance. */
+    private fun releaseFocusIfCurrent(utteranceId: String?) {
+        if (utteranceId != null && utteranceId == activeUtterance) activeUtterance = null
+        if (activeUtterance == null) abandonAudioFocus()
     }
 
     /**
@@ -188,10 +291,12 @@ class TtsSpeaker(context: Context, initialLanguageTag: String = "fr-FR") {
         if (shutDown) return
         shutDown = true
         languageAvailable = false
+        activeUtterance = null
         try {
             tts?.stop()
         } catch (_: Throwable) {
         }
+        abandonAudioFocus()
         try {
             tts?.shutdown()
         } catch (_: Throwable) {

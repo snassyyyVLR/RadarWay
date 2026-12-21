@@ -33,6 +33,7 @@ object MapMarkers {
     const val KIND_RING = "ring"
     const val KIND_ROUTE = "route"
     const val KIND_DESTINATION = "destination"
+    const val KIND_MANEUVER = "maneuver"
 
     /** Level property used when the driver position is unknown or the alert is far away. */
     const val LEVEL_NONE = ""
@@ -293,6 +294,52 @@ fun buildLineFeatureCollection(lines: List<List<LatLon>>): String {
         features.put(feature(geometry, properties))
     }
     return featureCollection(features)
+}
+
+/**
+ * GeoJSON `FeatureCollection` of alternative-route `LineString` features, one per
+ * [RadarWayMapController.AltRoute] with at least two finite points. Every feature carries
+ * `"id": alt.id` (read back on tap by `queryRenderedFeatures(point, LAYER_ROUTE_ALT)`) plus
+ * `kind` (`route`).
+ */
+fun buildAltRouteFeatureCollection(
+    alternatives: List<RadarWayMapController.AltRoute>
+): String {
+    val features = JSONArray()
+    for (alt in alternatives) {
+        if (alt.geometry.size < 2) continue
+        val coordinates = JSONArray()
+        for (point in alt.geometry) {
+            if (!point.lat.isFinite() || !point.lon.isFinite()) continue
+            coordinates.put(JSONArray().put(point.lon).put(point.lat))
+        }
+        if (coordinates.length() < 2) continue
+        val geometry = JSONObject()
+            .put("type", "LineString")
+            .put("coordinates", coordinates)
+        val properties = JSONObject()
+            .put("kind", MapMarkers.KIND_ROUTE)
+            .put("id", alt.id)
+        features.put(feature(geometry, properties))
+    }
+    return featureCollection(features)
+}
+
+/**
+ * GeoJSON `FeatureCollection` holding the single upcoming-manoeuvre marker point.
+ *
+ * Properties: `kind` (`maneuver`), `type` (raw Valhalla maneuver type), `icon` (marker image id
+ * resolved by [MapSymbols.markerIconId] and registered by [MapSymbols.registerMarkerImages]).
+ */
+fun buildManeuverFeatureCollection(point: LatLon, type: Int, iconId: String): String {
+    val lat = if (point.lat.isFinite()) point.lat else 0.0
+    val lon = if (point.lon.isFinite()) point.lon else 0.0
+    val properties = JSONObject()
+        .put("kind", MapMarkers.KIND_MANEUVER)
+        .put("type", type)
+        .put("icon", iconId)
+    val feature = feature(pointGeometry(lon, lat), properties)
+    return featureCollection(JSONArray().put(feature))
 }
 
 /** GeoJSON `FeatureCollection` holding the navigation destination pin. */

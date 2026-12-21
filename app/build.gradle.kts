@@ -15,8 +15,8 @@ android {
         applicationId = "com.radarway.app"
         minSdk = 23
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.10-hotfix-2"
+        versionCode = 15
+        versionName = "0.11"
         // Read-only token baked into the APK so every user's update check can read the private
         // release repository (fine-grained PAT, Contents: read-only on that repo). Supplied from
         // the environment at build time — never committed; empty = anonymous check only.
@@ -109,6 +109,7 @@ dependencies {
     implementation(libs.maplibre.android)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.play.services.location)
+    implementation(libs.androidx.car.app)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

@@ -1,9 +1,13 @@
 package com.radarway.app.nav
 
+import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import java.io.IOException
+import java.net.URLDecoder
+import kotlin.math.floor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -131,5 +135,159 @@ class OverpassPoiClientTest {
         assertTrue(client.search("a", near).isEmpty())
         assertTrue(client.search("   ", near).isEmpty())
         assertEquals(0, calls)
+    }
+
+    @Test
+    fun buildQuery_categoryQueryUsesTagFilterAndNoNameRegex() {
+        val query = OverpassPoiClient().buildQuery("boulangerie", near, 2500, 12)
+
+        assertTrue(query.startsWith("[out:json][timeout:8];"))
+        assertTrue(query.contains("""nwr["shop"~"^(bakery|pastry)$"](around:2500,48.20000,3.28000)"""))
+        assertFalse(query.contains("""["name"~"""))
+        assertTrue(query.endsWith("out tags center 12;"))
+    }
+
+    @Test
+    fun buildQuery_categoryQueryWithExtraWordsAlsoOrsNameMatch() {
+        val query = OverpassPoiClient().buildQuery("boulangerie Marie", near, 15000, 30)
+
+        assertTrue(query.contains("""["shop"~"^(bakery|pastry)$"]"""))
+        assertTrue(query.contains("""nwr["name"~"boulangerie Marie",i](around:15000,48.20000,3.28000)"""))
+        assertTrue(query.contains("""["~"^(amenity|shop|tourism|leisure|office|healthcare|historic|craft|aeroway|public_transport|emergency|education|sport)$"~"."]"""))
+    }
+
+    @Test
+    fun buildQuery_stationServicesUsesFuelFilter() {
+        val query = OverpassPoiClient().buildQuery("Station services", near, 15000, 30)
+        assertTrue(query.contains("""["amenity"~"^(fuel|charging_station)$"]"""))
+        assertFalse(query.contains("""["name"~"""))
+    }
+
+    @Test
+    fun buildQuery_nonCategoryQueryStillMatchesName() {
+        val query = OverpassPoiClient().buildQuery("Gare de Sens", near, 15000, 30)
+        assertTrue(query.contains("""nwr["name"~"Gare de Sens",i](around:15000,48.20000,3.28000)"""))
+        assertFalse(query.contains("""["shop"~"""))
+        assertTrue(query.endsWith("out tags center 30;"))
+    }
+
+    @Test
+    fun search_categoryQuerySendsTagFilterAndSortsByDistance() = runBlocking {
+        val calls = ArrayList<String>()
+        val client = OverpassPoiClient(
+            fetch = { url -> calls += url; fixture },
+            endpoints = listOf("https://a.test/api")
+        )
+        // Fixture order is already by distance; use limit 2 to check the cap is applied after sort.
+        val places = client.search("boulangerie", near, radiusM = 2500, limit = 2)
+        val ql = URLDecoder.decode(calls.single().substringAfter("data="), "UTF-8")
+
+        assertTrue(ql.contains("""["shop"~"^(bakery|pastry)$"]"""))
+        assertFalse(ql.contains("""["name"~"""))
+        assertEquals(2, places.size)
+        assertEquals("Boulangerie Marie", places[0].name)
+        assertEquals("Le Petit Marché", places[1].name)
+    }
+
+    @Test
+    fun sampleCorridor_spacesPointsEveryStepAndKeepsEnds() {
+        val start = LatLon(48.0, 3.0)
+        val end = LatLon(48.0, 3.04)
+        val total = Geo.distanceMeters(start, end)
+        val step = 1000.0
+        val samples = OverpassPoiClient().sampleCorridor(listOf(start, end), step)
+
+        val expected = floor(total / step).toInt() + 1 + if (total - floor(total / step) * step > 1.0) 1 else 0
+        assertEquals(expected, samples.size)
+        assertEquals(start.lat, samples.first().lat, 1e-6)
+        assertEquals(start.lon, samples.first().lon, 1e-6)
+        assertEquals(end.lat, samples.last().lat, 1e-6)
+        assertEquals(end.lon, samples.last().lon, 1e-6)
+        // Every full gap is one step; the final remainder may be shorter.
+        for (i in 0 until samples.size - 2) {
+            assertEquals(step, Geo.distanceMeters(samples[i], samples[i + 1]), 1.0)
+        }
+        for (i in 0 until samples.size - 1) {
+            val gap = Geo.distanceMeters(samples[i], samples[i + 1])
+            assertTrue("gap $i = $gap", gap > 0.0 && gap <= step + 1.0)
+        }
+        // Sum of gaps matches the corridor length.
+        var sum = 0.0
+        for (i in 0 until samples.size - 1) sum += Geo.distanceMeters(samples[i], samples[i + 1])
+        assertEquals(total, sum, 2.0)
+    }
+
+    @Test
+    fun sampleCorridor_handlesMultiSegmentPolylineAndDegenerateInput() {
+        val client = OverpassPoiClient()
+        val corridor = listOf(LatLon(48.0, 3.0), LatLon(48.0, 3.01), LatLon(48.01, 3.01))
+        val samples = client.sampleCorridor(corridor, 500.0)
+        assertTrue(samples.size >= 3)
+        assertEquals(corridor.first(), samples.first())
+        assertEquals(corridor.last(), samples.last())
+        for (i in 0 until samples.size - 1) {
+            val gap = Geo.distanceMeters(samples[i], samples[i + 1])
+            assertTrue("gap $i = $gap", gap > 0.0 && gap <= 501.0)
+        }
+        assertTrue(client.sampleCorridor(emptyList(), 1000.0).isEmpty())
+        assertEquals(listOf(corridor.first()), client.sampleCorridor(listOf(corridor.first()), 1000.0))
+        assertEquals(listOf(corridor.first()), client.sampleCorridor(listOf(corridor.first(), corridor.first()), 1000.0))
+    }
+
+    @Test
+    fun buildCorridorQuery_categoryHasSeveralAroundClausesAndNoNameRegex() {
+        val corridor = listOf(LatLon(48.0, 3.0), LatLon(48.0, 3.02))
+        val query = OverpassPoiClient().buildCorridorQuery("boulangerie", corridor, 500, 30)
+
+        assertTrue(query.startsWith("[out:json][timeout:8];"))
+        assertTrue(query.endsWith("out tags center 30;"))
+        assertTrue(query.contains("""["shop"~"^(bakery|pastry)$"]"""))
+        assertFalse(query.contains("""["name"~"""))
+        val aroundCount = Regex("""\(around:500,""").findAll(query).count()
+        assertTrue("around clauses = $aroundCount", aroundCount >= 3)
+        // The very first and last corridor points are included.
+        assertTrue(query.contains("(around:500,48.00000,3.00000)"))
+        assertTrue(query.contains("(around:500,48.00000,3.02000)"))
+    }
+
+    @Test
+    fun buildCorridorQuery_freeTextMatchesNameAtEverySample() {
+        val corridor = listOf(LatLon(48.0, 3.0), LatLon(48.0, 3.02))
+        val query = OverpassPoiClient().buildCorridorQuery("gare", corridor, 500, 30)
+
+        val aroundCount = Regex("""\(around:500,""").findAll(query).count()
+        assertTrue("around clauses = $aroundCount", aroundCount >= 3)
+        val nameClauseCount = Regex("""nwr\["name"~"gare",i\]\(around:500,""").findAll(query).count()
+        assertTrue("name clauses = $nameClauseCount", nameClauseCount >= 3)
+        assertTrue(query.contains("""["~"^(amenity|shop|tourism|leisure|office|healthcare|historic|craft|aeroway|public_transport|emergency|education|sport)$"~"."]"""))
+        assertFalse(query.contains("""["shop"~"""))
+    }
+
+    @Test
+    fun searchAlong_samplesCorridorAndReturnsFallsBackAcrossEndpoints() = runBlocking {
+        val calls = ArrayList<String>()
+        val corridor = listOf(LatLon(48.0, 3.0), LatLon(48.0, 3.02))
+        val client = OverpassPoiClient(
+            fetch = { url ->
+                calls += url
+                when (calls.size) {
+                    1 -> throw IOException("HTTP 429")
+                    2 -> "<html>gateway error</html>"
+                    else -> fixture
+                }
+            },
+            endpoints = listOf("https://a.test/api", "https://b.test/api", "https://c.test/api")
+        )
+
+        val places = client.searchAlong("boulangerie", corridor, radiusM = 500, limit = 30)
+        val ql = URLDecoder.decode(calls[2].substringAfter("data="), "UTF-8")
+
+        assertEquals(4, places.size)
+        assertEquals("Boulangerie Marie", places[0].name)
+        assertEquals(3, calls.size)
+        assertTrue(ql.contains("""["shop"~"^(bakery|pastry)$"]"""))
+        assertTrue(Regex("""\(around:500,""").findAll(ql).count() >= 3)
+        assertTrue(client.searchAlong("boulangerie", emptyList()).isEmpty())
+        assertTrue(client.searchAlong("a", corridor).isEmpty())
     }
 }

@@ -250,7 +250,8 @@ class ValhallaRouter(
                         beginIndex = offset + maneuver.optInt("begin_shape_index", 0),
                         type = maneuver.optInt("type", 0),
                         verbalInstruction = maneuver.optString("verbal_post_transition_instruction", ""),
-                        toll = toll
+                        toll = toll,
+                        laneGuidance = LaneGuidanceParser.forManeuver(maneuver)
                     )
                     stepsMeters += meters
                     stepsSeconds += seconds

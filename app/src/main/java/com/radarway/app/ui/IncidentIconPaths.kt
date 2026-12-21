@@ -43,6 +43,7 @@ internal object IncidentIconPaths {
         AlertType.HAZARD_ON_ROAD_ICE to listOf(IconPath("m10 20-1.25-2.5L6 18"), IconPath("M10 4 8.75 6.5 6 6"), IconPath("m14 20 1.25-2.5L18 18"), IconPath("m14 4 1.25 2.5L18 6"), IconPath("m17 21-3-6h-4"), IconPath("m17 3-3 6 1.5 3"), IconPath("M2 12h6.5L10 9"), IconPath("m20 10-1.5 2 1.5 2"), IconPath("M22 12h-6.5L14 15"), IconPath("m4 10 1.5 2L4 14"), IconPath("m7 21 3-6-1.5-3"), IconPath("m7 3 3 6h4")),
         AlertType.HAZRAD_ON_ROAD_CONSTRUCTION to listOf(IconPath("M3 6H21C21.55 6 22 6.45 22 7V13C22 13.55 21.55 14 21 14H3C2.45 14 2 13.55 2 13V7C2 6.45 2.45 6 3 6Z"), IconPath("M17 14v7"), IconPath("M7 14v7"), IconPath("M17 3v3"), IconPath("M7 3v3"), IconPath("M10 14 2.3 6.3"), IconPath("m14 6 7.7 7.7"), IconPath("m8 6 8 8")),
         AlertType.FIXED_CAMERA to listOf(IconPath("M16.75 12h3.632a1 1 0 0 1 .894 1.447l-2.034 4.069a1 1 0 0 1-1.708.134l-2.124-2.97"), IconPath("M17.106 9.053a1 1 0 0 1 .447 1.341l-3.106 6.211a1 1 0 0 1-1.342.447L3.61 12.3a2.92 2.92 0 0 1-1.3-3.91L3.69 5.6a2.92 2.92 0 0 1 3.92-1.3z"), IconPath("M2 19h3.76a2 2 0 0 0 1.8-1.1L9 15"), IconPath("M2 21v-4"), IconPath("M7 9h.01")),
+        AlertType.SECTION_CONTROL to listOf(IconPath("m12 14 4-4"), IconPath("M3.34 19a10 10 0 1 1 17.32 0")),
         AlertType.MOBILE_CAMERA to listOf(IconPath("M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"), IconPath("M9 13C9 11.34 10.34 10 12 10C13.66 10 15 11.34 15 13C15 14.66 13.66 16 12 16C10.34 16 9 14.66 9 13Z")),
         AlertType.END_OF_TAILBACK to listOf(IconPath("M16 5H3"), IconPath("M16 12H3"), IconPath("M9 19H3"), IconPath("m16 16-3 3 3 3"), IconPath("M21 5v12a2 2 0 0 1-2 2h-6")),
         AlertType.UNKNOWN to listOf(IconPath("M2 12C2 6.48 6.48 2 12 2C17.52 2 22 6.48 22 12C22 17.52 17.52 22 12 22C6.48 22 2 17.52 2 12Z"), IconPath("M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"), IconPath("M12 17h.01"))
@@ -79,6 +80,7 @@ internal object IncidentIconPaths {
         AlertType.HAZARD_ON_ROAD_ICE to "hazard_on_road_ice",
         AlertType.HAZRAD_ON_ROAD_CONSTRUCTION to "hazard_on_road_construction",
         AlertType.FIXED_CAMERA to "fixed_camera",
+        AlertType.SECTION_CONTROL to "section_control",
         AlertType.MOBILE_CAMERA to "mobile_camera",
         AlertType.END_OF_TAILBACK to "end_of_tailback",
         AlertType.UNKNOWN to "unknown"

@@ -1,5 +1,6 @@
 package com.radarway.app.data
 
+import com.radarway.app.core.AlertType
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.Radar
 import com.radarway.app.core.RadarKind
@@ -126,7 +127,7 @@ object OfficialRadarParser {
             val rawKind = cells[map.kind].trim()
             radars += Radar(
                 number = number,
-                kind = RadarKind.fromCode(rawKind),
+                kind = radarKindFor(rawKind),
                 rawKind = rawKind,
                 commissionedRaw = cells[map.date].trim(),
                 vmaKmh = parseVma(cells[map.vma]),
@@ -172,6 +173,53 @@ object OfficialRadarParser {
             String(bytes, Charsets.ISO_8859_1)
         }
     }
+
+    /**
+     * Kind for a raw `Type de radar` cell. Official `ET*` codes (case-insensitive) are matched
+     * first; French labels an export may carry instead of codes are then recognised forgivingly
+     * ("Radar de section", "Radar discriminant", "Radar fixe", "Radar tourelle", "Radar double
+     * sens", "Radar feu rouge", "Radar passage à niveau", "Radar urbain"...). Unknown values
+     * fall back to [RadarKind.OTHER].
+     */
+    fun radarKindFor(rawType: String?): RadarKind {
+        val raw = rawType?.trim().orEmpty()
+        if (raw.isEmpty()) return RadarKind.OTHER
+        val byCode = RadarKind.fromCode(raw)
+        if (byCode != RadarKind.OTHER) return byCode
+        val key = normalise(raw)
+        return when {
+            key.contains("section") || key.contains("vitessemoyenne") -> RadarKind.ETVM
+            key.contains("discriminant") || key.contains("poidslourd") -> RadarKind.ETD
+            key.contains("feurouge") || key.contains("franchissement") -> RadarKind.ETFR
+            key.contains("passageaniveau") -> RadarKind.ETPN
+            key.contains("urbain") -> RadarKind.ETU
+            key.contains("tourelle") || key.contains("doublesens") ||
+                key.contains("nouvellegeneration") -> RadarKind.ETT
+            key.contains("fixe") -> RadarKind.ETF
+            else -> RadarKind.OTHER
+        }
+    }
+
+    /**
+     * SABRE [AlertType] for a raw `Type de radar` cell: average-speed section cameras become
+     * [AlertType.SECTION_CONTROL], mobile cameras [AlertType.MOBILE_CAMERA], and every other
+     * official fixed kind stays [AlertType.FIXED_CAMERA].
+     */
+    fun alertTypeFor(rawType: String?): AlertType {
+        val raw = rawType?.trim().orEmpty()
+        if (raw.isEmpty()) return AlertType.FIXED_CAMERA
+        val key = normalise(raw)
+        return when {
+            key.contains("section") || key == "etvm" || key.contains("vitessemoyenne") ||
+                key.contains("averagespeed") -> AlertType.SECTION_CONTROL
+            key.contains("mobile") -> AlertType.MOBILE_CAMERA
+            else -> AlertType.FIXED_CAMERA
+        }
+    }
+
+    /** [alertTypeFor] applied to a parsed [Radar] (its raw type cell when present, else its code). */
+    fun alertTypeFor(radar: Radar): AlertType =
+        alertTypeFor(radar.rawKind.ifBlank { radar.kind.code })
 
     /** Keep only radars inside [METROPOLE_BOUNDS] (overseas departments are dropped). */
     fun filterMetropole(radars: List<Radar>): List<Radar> =

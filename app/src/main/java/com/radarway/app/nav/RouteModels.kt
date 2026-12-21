@@ -28,7 +28,9 @@ data class RouteStep(
     val type: Int = 0,
     val verbalInstruction: String = "",
     /** True when this manoeuvre runs on a toll road (Valhalla `maneuver.toll`). */
-    val toll: Boolean = false
+    val toll: Boolean = false,
+    /** Lanes / exit sign of this manoeuvre (Valhalla `maneuver.intersections`). */
+    val laneGuidance: LaneGuidance = LaneGuidance()
 )
 
 /** A raw route returned by the routing back-end, before RadarWay classifies it. */

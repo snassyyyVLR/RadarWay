@@ -2,9 +2,9 @@ package com.radarway.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
-import android.hardware.GeomagneticField
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -56,7 +56,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,58 +75,34 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.app.NotificationManagerCompat
-import com.radarway.app.audio.AlertBeeper
-import com.radarway.app.audio.BeeperPolicy
-import com.radarway.app.audio.ProximityEngine
 import com.radarway.app.audio.ProximityState
-import com.radarway.app.audio.TtsSpeaker
 import com.radarway.app.core.AlertCategory
-import com.radarway.app.core.AlertRelevance
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
-import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
-import com.radarway.app.core.OverspeedGuard
-import com.radarway.app.core.OverspeedSignal
-import com.radarway.app.core.Radar
-import com.radarway.app.core.RadarDatasetMeta
-import com.radarway.app.core.RiskModel
 import com.radarway.app.core.RiskSnapshot
 import com.radarway.app.core.SabreAlert
 import com.radarway.app.core.SnapMath
+import com.radarway.app.core.SunMath
+import com.radarway.app.core.ThemeMode
 import com.radarway.app.core.dedupeKey
-import com.radarway.app.data.RadarRepository
-import com.radarway.app.data.SettingsStore
-import com.radarway.app.data.SpeedLimit
-import com.radarway.app.data.SpeedLimitProvider
-import com.radarway.app.data.UpdateChecker
 import com.radarway.app.data.UpdateInfo
+import com.radarway.app.data.WeatherKind
+import com.radarway.app.nav.LaneDirection
+import com.radarway.app.ui.DynamicTheme
+import com.radarway.app.ui.ManeuverType
 import com.radarway.app.data.isoDatePart
 import com.radarway.app.data.radarDatasetLabel
-import com.radarway.app.location.DeviceHeadingSensor
-import com.radarway.app.location.DriverLocationProvider
+import com.radarway.app.drive.DriveEngine
+import com.radarway.app.drive.NavHud
 import com.radarway.app.map.DriverCursorAnimator
 import com.radarway.app.map.RadarWayMapController
-import com.radarway.app.nav.GeocodingClient
-import com.radarway.app.nav.NavMath
-import com.radarway.app.nav.PhotonClient
 import com.radarway.app.nav.RouteCandidate
 import com.radarway.app.nav.RouteOption
 import com.radarway.app.nav.RoutePlan
-import com.radarway.app.nav.RouteQuery
-import com.radarway.app.nav.RouteMath
 import com.radarway.app.nav.TravelMode
-import com.radarway.app.nav.VoiceAnnouncer
-import com.radarway.app.nav.ValhallaRouter
-import com.radarway.app.nav.maneuverSentence
-import com.radarway.app.nav.testSentence
-import com.radarway.app.sabre.AndroidPluginInventory
-import com.radarway.app.sabre.AndroidPluginLauncher
-import com.radarway.app.sabre.AndroidSabreTransport
-import com.radarway.app.sabre.SabreHost
 import com.radarway.app.sabre.SabreStatus
-import com.radarway.app.service.DriveNotificationContent
 import com.radarway.app.service.DriveService
 import com.radarway.app.ui.AppGlyph
 import com.radarway.app.ui.GlassPanel
@@ -145,15 +120,9 @@ import com.radarway.app.ui.SettingsScreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.maplibre.android.MapLibre
 import org.maplibre.android.maps.MapView
 
 /**
@@ -163,80 +132,99 @@ import org.maplibre.android.maps.MapView
  *    full-size overlays on top of it, so returning to the map never reloads the style.
  *  - The driver cursor is interpolated by [DriverCursorAnimator] and sampled at ~30 Hz, driving the
  *    cursor arrow, the heading whisker, the proximity rings and the camera.
- *  - A 500 ms loop evaluates [ProximityEngine] (levels), [BeeperPolicy] (beeps, with speed cameras
- *    muted unless the driver is over the limit), [OverspeedGuard] (overspeed → brightness + flash)
- *    and [RiskModel] (estimated risk counter).
- *  - A 1 s loop looks up the OpenStreetMap speed limit for the current road and advances the
- *    active navigation (instruction, remaining time, off-route detection, rerouting).
+ *  - The background work (location, SABRE, dataset, speed limits, proximity loop, navigation
+ *    progress, TTS, update check) lives in the application-scoped DriveEngine; this activity only
+ *    collects its StateFlows and keeps UI-only state (overlays, flash animation, cursor animator).
  */
 class MainActivity : ComponentActivity() {
 
-    private lateinit var provider: DriverLocationProvider
-    private lateinit var beeper: AlertBeeper
-    private lateinit var settingsStore: SettingsStore
+    private lateinit var engine: DriveEngine
     private var savedBrightness: Float = -1f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        MapLibre.getInstance(applicationContext)
-        provider = DriverLocationProvider(applicationContext)
-        beeper = AlertBeeper(applicationContext)
-        settingsStore = SettingsStore(applicationContext)
-        // Notification action "Stop": stop location tracking as well (the service stops itself).
-        DriveService.stopListener = {
-            runOnUiThread {
-                try {
-                    provider.stop()
-                } catch (_: Throwable) {
+        engine = (application as RadarWayApplication).engine
+        setContent {
+            // Theme mode: Automatic follows the sunset at the driver's position, Dynamic also tints
+            // the palette from the time of day and the weather; Day/Night force the style.
+            val appSettings by engine.settings.collectAsStateWithLifecycle()
+            var themeTick by remember { mutableStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    themeTick = System.currentTimeMillis()
+                    kotlinx.coroutines.delay(60_000L)
                 }
             }
-        }
-        setContent {
-            // Theme mode: Automatic follows the system dark-mode setting, Day/Night force it.
-            val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
-            val darkTheme = appSettings.themeMode.isDark(isSystemInDarkTheme())
-            RadarWayTheme(darkTheme = darkTheme) {
+            val fix = engine.location.value
+            val sunNight = fix?.let { SunMath.isNight(it.lat, it.lon, themeTick) }
+            val darkTheme = appSettings.themeMode.isDark(isSystemInDarkTheme(), sunNight)
+            val dynamicScheme = if (appSettings.themeMode == ThemeMode.DYNAMIC && fix != null) {
+                DynamicTheme.colorScheme(
+                    night = darkTheme,
+                    phase = SunMath.phase(fix.lat, fix.lon, themeTick),
+                    weather = engine.weather.value?.kind ?: WeatherKind.UNKNOWN
+                )
+            } else {
+                null
+            }
+            RadarWayTheme(darkTheme = darkTheme, dynamicScheme = dynamicScheme) {
                 RadarWayApp(
-                    provider = provider,
-                    settingsStore = settingsStore,
-                    beeper = beeper,
-                    setBrightness = ::setScreenBrightness
+                    engine = engine,
+                    setBrightness = ::setScreenBrightness,
+                    pip = isInPip
                 )
             }
         }
     }
 
+    /** True while the activity is shown in a picture-in-picture window (HUD hidden, map kept). */
+    private var isInPip by mutableStateOf(false)
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Home while navigating → minimize the map into a picture-in-picture window so the cursor,
+        // map and engine (alerts, voice) keep running while another app is in front.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !isInPip &&
+                engine.activeNav.value != null &&
+                packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+            ) {
+                enterPictureInPictureMode(
+                    PictureInPictureParams.Builder()
+                        .setAspectRatio(android.util.Rational(16, 9))
+                        .build()
+                )
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: android.content.res.Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPip = isInPictureInPictureMode
+    }
+
     override fun onStart() {
         super.onStart()
-        provider.refreshPermission()
-        provider.start()
-        // Foreground service: keeps location, alerts and navigation alive while the app is in the
-        // background, with a persistent notification carrying the current guidance.
-        if (provider.permissionGranted.value) DriveService.start(applicationContext)
+        engine.onActivityStarted()
     }
 
     override fun onStop() {
         super.onStop()
-        // The location provider deliberately keeps running here: the foreground service holds the
-        // process alive so alerts and navigation continue in the background. The notification's
-        // "Stop" action (or closing the app) ends it.
+        // The application-scoped engine (and the foreground service) keeps location running in
+        // the background so alerts and navigation continue when the activity is destroyed.
         setScreenBrightness(false)
     }
 
     override fun onDestroy() {
-        DriveService.stopListener = null
         if (isFinishing) {
             DriveService.stop(applicationContext)
-            try {
-                provider.stop()
-            } catch (_: Throwable) {
-            }
+            engine.stopLocation()
         }
-        try {
-            beeper.release()
-        } catch (_: Throwable) {
-        }
-        settingsStore.close()
         super.onDestroy()
     }
 
@@ -270,53 +258,54 @@ class MainActivity : ComponentActivity() {
 
 private enum class Overlay { NONE, SETTINGS, REPORT, NAVIGATE }
 
-/** Navigation session: the chosen route plus the plan it came from. */
-private data class ActiveNavigation(
-    val plan: RoutePlan,
-    val option: RouteOption,
-    val startedAtMs: Long
-)
-
-/** Values shown in the navigation instruction banner. */
-private data class NavHud(
-    val instruction: String,
-    val distanceToManeuverMeters: Double,
-    val remainingMeters: Double,
-    val remainingSeconds: Double,
-    val offRoute: Boolean,
-    val maneuverType: Int = 0,
-    val nextInstruction: String? = null
-)
-
-private class SessionCounters {
-    var police: Int = 0
-    var cameras: Int = 0
-    val countedPolice = HashSet<String>()
-    val countedCameras = HashSet<String>()
-}
-
 @Composable
 private fun RadarWayApp(
-    provider: DriverLocationProvider,
-    settingsStore: SettingsStore,
-    beeper: AlertBeeper,
-    setBrightness: (Boolean) -> Unit
+    engine: DriveEngine,
+    setBrightness: (Boolean) -> Unit,
+    pip: Boolean = false
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val settings by settingsStore.settings.collectAsStateWithLifecycle()
-    val driver by provider.location.collectAsStateWithLifecycle()
-    val permissionGranted by provider.permissionGranted.collectAsStateWithLifecycle()
-    val approximateOnly by provider.approximateOnly.collectAsStateWithLifecycle()
-    val mockEnabled by provider.mockEnabled.collectAsStateWithLifecycle()
-    val fixCount by provider.rawFixCount.collectAsStateWithLifecycle()
+    val settings by engine.settings.collectAsStateWithLifecycle()
+    val driver by engine.location.collectAsStateWithLifecycle()
+    val permissionGranted by engine.permissionGranted.collectAsStateWithLifecycle()
+    val approximateOnly by engine.approximateOnly.collectAsStateWithLifecycle()
+    val mockEnabled by engine.mockEnabled.collectAsStateWithLifecycle()
+    val fixCount by engine.rawFixCount.collectAsStateWithLifecycle()
+    val fusedAvailable by engine.fusedAvailable.collectAsStateWithLifecycle()
+    val plugins by engine.sabrePlugins.collectAsStateWithLifecycle()
+    val activePlugin by engine.activePlugin.collectAsStateWithLifecycle()
+    val sabreStatus by engine.sabreStatus.collectAsStateWithLifecycle()
+    val lastFetchError by engine.lastFetchError.collectAsStateWithLifecycle()
+    val sabreAlerts by engine.sabreAlerts.collectAsStateWithLifecycle()
+    val datasetMeta by engine.datasetMeta.collectAsStateWithLifecycle()
+    val speedLimit by engine.speedLimit.collectAsStateWithLifecycle()
+    val proximityStates by engine.proximityStates.collectAsStateWithLifecycle()
+    val mutedKeys by engine.mutedKeys.collectAsStateWithLifecycle()
+    val overspeeding by engine.overspeeding.collectAsStateWithLifecycle()
+    val flashToken by engine.flashToken.collectAsStateWithLifecycle()
+    val riskSnapshot by engine.riskSnapshot.collectAsStateWithLifecycle()
+    val activeNav by engine.activeNav.collectAsStateWithLifecycle()
+    val navHud by engine.navHud.collectAsStateWithLifecycle()
+    val navMessage by engine.navMessage.collectAsStateWithLifecycle()
+    val voiceOptions by engine.voiceOptions.collectAsStateWithLifecycle()
+    val updateInfo by engine.updateInfo.collectAsStateWithLifecycle()
+    val updateStatus by engine.updateStatus.collectAsStateWithLifecycle()
+    val updateChecking by engine.updateChecking.collectAsStateWithLifecycle()
+    val updateBannerToken by engine.updateBannerToken.collectAsStateWithLifecycle()
 
-    // Night vs day style resolved from the ThemeMode setting (Automatic → system dark mode).
-    val nightStyle = settings.themeMode.isDark(isSystemInDarkTheme())
-    // Location backend toggle: Google Play Services fused provider (falls back on its own).
-    LaunchedEffect(settings.useFusedLocation) { provider.setFusedEnabled(settings.useFusedLocation) }
+    // Night vs day style resolved from the ThemeMode setting: Automatic follows the sunset at
+    // the driver's position (system dark mode is the fallback without a fix).
+    var sunTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            sunTick = System.currentTimeMillis()
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }
+    val sunIsNight = driver?.let { SunMath.isNight(it.lat, it.lon, sunTick) }
+    val nightStyle = settings.themeMode.isDark(isSystemInDarkTheme(), sunIsNight)
 
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     BackHandler(enabled = overlay != Overlay.NONE) { overlay = Overlay.NONE }
@@ -335,11 +324,10 @@ private fun RadarWayApp(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        provider.refreshPermission()
-        provider.start()
+        engine.refreshLocation()
     }
     LaunchedEffect(Unit) {
-        if (!provider.hasPermission() && settings.onboardingDone) {
+        if (!engine.hasPermission() && settings.onboardingDone) {
             permissionLauncher.launch(
                 arrayOf(
                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -347,8 +335,7 @@ private fun RadarWayApp(
                 )
             )
         } else {
-            provider.refreshPermission()
-            provider.start()
+            engine.refreshLocation()
         }
     }
 
@@ -380,59 +367,11 @@ private fun RadarWayApp(
         }
     }
 
-    // --- Update check ---------------------------------------------------------------------------
-    val updateChecker = remember { UpdateChecker() }
-    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
-    var updateStatus by remember { mutableStateOf<String?>(null) }
+    // --- Update check (runs in the engine; state collected above) ---------------------------------
     var updateDismissed by remember { mutableStateOf(false) }
-    var updateCheckNonce by remember { mutableStateOf(0) }
-    var updateChecking by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.updateCheckUrl, settings.updateCheckToken, updateCheckNonce) {
-        val url = settings.updateCheckUrl.trim()
-        if (url.isEmpty()) {
-            updateInfo = null
-            updateStatus = null
-            return@LaunchedEffect
-        }
-        if (updateCheckNonce == 0) delay(4_000L)
-        updateChecking = true
-        try {
-            // The built-in token (read-only, one repository) covers normal users; the Settings
-            // field is only an override for rotation without a new build.
-            val token = settings.updateCheckToken?.takeIf { it.isNotBlank() }
-                ?: com.radarway.app.BuildConfig.UPDATE_TOKEN.takeIf { it.isNotBlank() }
-            val found = updateChecker.check(url, versionName, token)
-            updateInfo = found
-            updateStatus = if (found != null) {
-                "Update available: v${found.version}"
-            } else {
-                "Up to date (v$versionName)"
-            }
-            if (found != null) updateDismissed = false
-        } finally {
-            updateChecking = false
-        }
+    LaunchedEffect(updateBannerToken) {
+        if (updateBannerToken != 0) updateDismissed = false
     }
-
-    // --- Voice guidance (TTS, opt-in) ----------------------------------------------------------
-    val ttsSpeaker = remember { TtsSpeaker(context) }
-    val voiceAnnouncer = remember { VoiceAnnouncer() }
-    var voiceOptions by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(settings.directionsLanguage, settings.voiceGuidanceEnabled, settings.voiceName) {
-        val tag = settings.directionsLanguage.tag
-        // Directions language drives both the Valhalla instructions and the spoken guidance.
-        voiceAnnouncer.language = tag
-        ttsSpeaker.setLanguage(tag)
-        if (settings.voiceGuidanceEnabled) {
-            ttsSpeaker.selectVoice(settings.voiceName)
-            // The engine applies the language asynchronously; read the voice list once it settled.
-            delay(400)
-            voiceOptions = ttsSpeaker.availableVoiceIds()
-        } else {
-            ttsSpeaker.stop()
-        }
-    }
-    DisposableEffect(Unit) { onDispose { ttsSpeaker.shutdown() } }
 
     // --- Map ----------------------------------------------------------------------------------
     val mapController = remember { RadarWayMapController() }
@@ -444,7 +383,7 @@ private fun RadarWayApp(
             ""
         }
     }
-    val initialBuildings2d = remember { settingsStore.settings.value.buildings2d }
+    val initialBuildings2d = remember { engine.settings.value.buildings2d }
     val initialNight = remember { nightStyle }
 
     DisposableEffect(lifecycleOwner) {
@@ -481,179 +420,24 @@ private fun RadarWayApp(
     }
     LaunchedEffect(settings.buildings2d) { mapController.setBuildings2d(settings.buildings2d) }
     LaunchedEffect(nightStyle) { mapController.setNightMode(nightStyle) }
-
-    // --- Official radar dataset ---------------------------------------------------------------
-    val repository = remember { RadarRepository(context) }
-    var radars by remember { mutableStateOf<List<Radar>>(emptyList()) }
-    var datasetMeta by remember { mutableStateOf(RadarDatasetMeta()) }
-    var datasetWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        val result = withContext(Dispatchers.IO) { repository.load() }
-        radars = result.radars
-        datasetMeta = result.meta
-        datasetWarnings = result.warnings
-    }
-
-    // --- SABRE host ---------------------------------------------------------------------------
-    val sabreHost = remember {
-        SabreHost(
-            transport = AndroidSabreTransport(context),
-            inventory = AndroidPluginInventory(context),
-            scope = scope,
-            launcher = AndroidPluginLauncher(context),
-            hostPackage = context.packageName,
-            hostName = "RadarWay"
-        )
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            try {
-                sabreHost.shutdown()
-            } catch (_: Throwable) {
-            }
-        }
-    }
-    val plugins by sabreHost.plugins.collectAsStateWithLifecycle()
-    val activePlugin by sabreHost.active.collectAsStateWithLifecycle()
-    val sabreStatus by sabreHost.status.collectAsStateWithLifecycle()
-    val lastFetchError by sabreHost.lastFetchError.collectAsStateWithLifecycle()
-    var sabreAlerts by remember { mutableStateOf<List<SabreAlert>>(emptyList()) }
-    var connectNonce by remember { mutableStateOf(0) }
-
-    LaunchedEffect(settings.sabreEnabled, settings.sabrePluginPackage, connectNonce) {
-        if (!settings.sabreEnabled) {
-            sabreHost.disconnect()
-            sabreAlerts = emptyList()
-            return@LaunchedEffect
-        }
-        val available = sabreHost.refreshPlugins()
-        val wanted = settings.sabrePluginPackage?.takeIf { it.isNotBlank() }
-        val chosen = wanted ?: available.firstOrNull()?.packageName
-        if (chosen != null) sabreHost.connect(chosen)
-    }
-
-    val activePackage = activePlugin?.packageName
-    LaunchedEffect(settings.sabreEnabled, activePackage, settings.fetchIntervalSeconds, settings.showSabreAlerts) {
-        if (!settings.sabreEnabled || activePackage == null) return@LaunchedEffect
-        while (isActive) {
-            val current = settingsStore.settings.value
-            if (!current.sabreEnabled) break
-            val loc = provider.location.value
-            if (loc != null) {
-                val fetched = sabreHost.fetchAlerts(
-                    location = loc,
-                    radiusM = FETCH_RADIUS_M,
-                    sources = current.sabreEnabledSources
-                )
-                sabreAlerts = fetched.filter { current.isSabreSourceEnabled(it.source) }
-            }
-            delay(current.fetchIntervalSeconds.coerceIn(5, 300) * 1_000L)
-        }
+    DisposableEffect(mapController) {
+        engine.attachMapController(mapController)
+        onDispose { engine.detachMapController(mapController) }
     }
 
     LaunchedEffect(settings.followDriver) { mapController.resetPanLatch() }
 
-    // --- Merged alert list (official CSV radars + SABRE plugin alerts) ------------------------
-    val officialAlerts = remember(radars, settings.showOfficialRadars) {
-        if (settings.showOfficialRadars) radars.map { it.toRadarAlert() } else emptyList()
-    }
-    val allAlerts = remember(sabreAlerts, officialAlerts, settings.showSabreAlerts) {
-        officialAlerts + if (settings.showSabreAlerts) sabreAlerts else emptyList()
-    }
-    val alertsRef = remember { AtomicReference<List<SabreAlert>>(emptyList()) }
-    val radarsRef = remember { AtomicReference<List<Radar>>(emptyList()) }
-    alertsRef.set(allAlerts)
-    radarsRef.set(radars)
+    // --- Navigation state (owned by the engine; collected above) ------------------------------
 
-    // --- Navigation state ---------------------------------------------------------------------
-    val router = remember { ValhallaRouter() }
-    // Routing instructions in the user's directions language (fr-FR, en-US, de-DE, …).
-    LaunchedEffect(settings.directionsLanguage) { router.language = settings.directionsLanguage.tag }
-    val geocoding = remember { GeocodingClient() }
-    val photon = remember { PhotonClient() }
-    var activeNav by remember { mutableStateOf<ActiveNavigation?>(null) }
-    var navHud by remember { mutableStateOf<NavHud?>(null) }
-    var navMessage by remember { mutableStateOf<String?>(null) }
-
-    // --- Compass heading (walking navigation) --------------------------------------------------
-    // At walking pace the GPS bearing is null or noisy and the bearing-up map should follow the
-    // phone in the hand. The sensor only runs while walking navigation is active.
-    val headingSensor = remember { DeviceHeadingSensor(context) }
-    val walkingNav = activeNav?.plan?.mode == TravelMode.WALKING
-    LaunchedEffect(walkingNav) {
-        if (walkingNav) headingSensor.start() else headingSensor.stop()
-    }
-    LaunchedEffect(driver?.lat, driver?.lon) {
-        val loc = driver ?: return@LaunchedEffect
-        try {
-            val field = GeomagneticField(
-                loc.lat.toFloat(),
-                loc.lon.toFloat(),
-                (loc.altitudeM ?: 0.0).toFloat(),
-                System.currentTimeMillis()
-            )
-            headingSensor.setDeclinationDeg(field.declination.toDouble())
-        } catch (_: Throwable) {
-        }
-    }
-    DisposableEffect(Unit) { onDispose { headingSensor.stop() } }
-
-    // --- Speed limit, speed and overspeed -----------------------------------------------------
-    val speedLimitProvider = remember { SpeedLimitProvider() }
-    val speedLimitRef = remember { AtomicReference<SpeedLimit?>(null) }
-    var speedLimit by remember { mutableStateOf<SpeedLimit?>(null) }
-    var overspeeding by remember { mutableStateOf(false) }
-    var flashToken by remember { mutableStateOf(0) }
-    var flashCount by remember { mutableStateOf(3) }
+    // --- Speed limit, speed and overspeed (owned by the engine; collected above) ---------------
     val flashAlpha = remember { Animatable(0f) }
-    val counters = remember { SessionCounters() }
-    var riskSnapshot by remember { mutableStateOf<RiskSnapshot?>(null) }
 
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            val current = settingsStore.settings.value
-            val loc = provider.location.value
-            if (!current.speedLimitLookupEnabled) {
-                speedLimitRef.set(null)
-                speedLimit = null
-            } else if (loc != null) {
-                val limit = speedLimitProvider.lookup(LatLon(loc.lat, loc.lon))
-                speedLimitRef.set(limit)
-                speedLimit = limit
-            }
-            delay(1_000L)
-        }
-    }
-
-    // --- Speed-limit prefetch ahead ------------------------------------------------------------
-    // Overpass answers in seconds while a car crosses a 200 m cell in a few seconds, so the cells
-    // of the upcoming road are warmed in advance: along the active route while navigating, along
-    // the heading otherwise. The 1 s lookup loop then hits the cache and the limit changes with no
-    // network delay when the driver enters the next section.
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            val current = settingsStore.settings.value
-            val loc = provider.location.value
-            if (current.speedLimitLookupEnabled && loc != null) {
-                val here = LatLon(loc.lat, loc.lon)
-                val nav = activeNav
-                val ahead = if (nav != null) {
-                    pointsAlongAhead(nav.option.geometry, here, PREFETCH_LOOKAHEAD_M, PREFETCH_STEP_M)
-                } else {
-                    pointsAheadByHeading(here, loc.headingDeg, PREFETCH_LOOKAHEAD_M, PREFETCH_STEP_M)
-                }
-                if (ahead.isNotEmpty()) speedLimitProvider.prefetch(ahead)
-            }
-            delay(PREFETCH_EVERY_MS)
-        }
-    }
-
-    // Overspeed flash animation: triggered by the proximity loop through [flashToken].
+    // Overspeed flash animation: triggered by the engine proximity loop through [flashToken].
     LaunchedEffect(flashToken) {
         if (flashToken == 0) return@LaunchedEffect
         setBrightness(true)
         try {
-            repeat(flashCount.coerceIn(1, 8)) {
+            repeat(engine.flashCount.value.coerceIn(1, 8)) {
                 flashAlpha.animateTo(0.55f, tween(90))
                 flashAlpha.animateTo(0f, tween(120))
             }
@@ -667,7 +451,7 @@ private fun RadarWayApp(
     LaunchedEffect(navMessage) {
         val shown = navMessage ?: return@LaunchedEffect
         delay(4_000L)
-        if (navMessage == shown) navMessage = null
+        if (engine.navMessage.value == shown) engine.clearNavMessage()
     }
 
     // --- Cursor animation loop: sample the interpolated position at ~30 Hz ---------------------
@@ -676,10 +460,11 @@ private fun RadarWayApp(
         var lastFixTimestamp = Long.MIN_VALUE
         var lastCursorSignature = ""
         while (isActive) {
-            val loc = provider.location.value
+            val loc = engine.location.value
             val now = System.currentTimeMillis()
-            val current = settingsStore.settings.value
-            val navigating = activeNav != null
+            val current = engine.settings.value
+            val nav = engine.activeNav.value
+            val navigating = nav != null
             if (loc != null) {
                 if (loc.timestampMs != lastFixTimestamp) {
                     lastFixTimestamp = loc.timestampMs
@@ -691,15 +476,14 @@ private fun RadarWayApp(
                     // active route while driving, or onto the nearest OSM road when free-driving.
                     // Walking navigation is never snapped, and its heading comes from the compass
                     // (phone rotation) instead of the GPS bearing.
-                    val compassHeading = if (activeNav?.plan?.mode == TravelMode.WALKING) {
-                        headingSensor.heading.value
+                    val compassHeading = if (nav?.plan?.mode == TravelMode.WALKING) {
+                        engine.compassHeading.value
                     } else {
                         null
                     }
                     var point = state.latLon
                     var headingOut = compassHeading ?: state.headingDeg
                     if (current.snapToRoad) {
-                        val nav = activeNav
                         if (nav != null) {
                             if (nav.plan.mode == TravelMode.DRIVING) {
                                 val snap = SnapMath.nearestPointOnPolyline(point, nav.option.geometry, 35.0)
@@ -709,7 +493,7 @@ private fun RadarWayApp(
                                 }
                             }
                         } else {
-                            val snap = SnapMath.snapToRoads(point, speedLimitProvider.roads)
+                            val snap = SnapMath.snapToRoads(point, engine.roads)
                             if (snap != null) {
                                 point = snap.snapped
                                 headingOut = SnapMath.alignBearing(snap.roadBearingDeg, headingOut)
@@ -743,320 +527,47 @@ private fun RadarWayApp(
                         )
                     }
                     mapController.showRings(point, current)
+                    // Turn-arrow marker at the upcoming manoeuvre while navigating.
+                    val hudNow = navHud
+                    mapController.showManeuverMarker(
+                        if (navigating) hudNow?.maneuverPoint else null,
+                        hudNow?.nextManeuverType ?: 0
+                    )
                 }
             } else if (lastCursorSignature.isNotEmpty()) {
                 mapController.clearCursor()
                 mapController.showRings(null, current)
+                mapController.showManeuverMarker(null, 0)
                 lastCursorSignature = ""
             }
             delay(FRAME_MS)
         }
     }
 
-    // --- Proximity loop: levels, beeps, overspeed flash, risk ----------------------------------
-    val engine = remember { ProximityEngine() }
-    val policy = remember { BeeperPolicy() }
-    val overspeedGuard = remember { OverspeedGuard() }
-    var proximityStates by remember { mutableStateOf<List<ProximityState>>(emptyList()) }
-    // Per-alert one-tap mute: alert key → muted *until that alert leaves the proximity list*.
-    // Unlike the per-type switches in Settings, this silences one single radar/alert only.
-    val mutedAlerts = remember { mutableStateMapOf<String, Boolean>() }
-    LaunchedEffect(Unit) {
-        var lastAlertSignature = ""
-        var lastRiskMs = 0L
-        var lastNotifMs = 0L
-        while (isActive) {
-            val loc = provider.location.value
-            val current = settingsStore.settings.value
-            val alerts = alertsRef.get()
-            val now = System.currentTimeMillis()
-            if (loc != null) {
-                val driverPoint = LatLon(loc.lat, loc.lon)
-                // Relevance filter: only alerts on my road matter — on the active route while
-                // navigating, on the current OSM road / in the forward cone otherwise. A hazard
-                // 500 m away on an unrelated street is map noise, not an alert.
-                val nav = activeNav
-                val relevant = if (nav != null) {
-                    AlertRelevance.forRoute(driverPoint, alerts, nav.option.geometry)
-                } else {
-                    AlertRelevance.forRoad(driverPoint, loc.headingDeg, alerts, speedLimitProvider.roads)
-                }
-                val states = engine.evaluate(driverPoint, relevant, current, now)
-                proximityStates = states
-
-                // A per-alert mute ends as soon as the alert is passed (no longer in the list).
-                if (mutedAlerts.isNotEmpty()) {
-                    val live = states.mapTo(HashSet()) { it.alertKey }
-                    for (key in mutedAlerts.keys.filter { it !in live }) mutedAlerts.remove(key)
-                }
-
-                // Session counters: police encounters (police alert reaching orange/red) and
-                // camera passes (camera alert reaching red).
-                for (state in states) {
-                    when {
-                        state.alert.category == AlertCategory.POLICE && state.level.rank >= 2 -> {
-                            if (counters.countedPolice.add(state.alertKey)) counters.police++
-                        }
-                        state.alert.category == AlertCategory.CAMERA && state.level == com.radarway.app.core.ProximityLevel.RED -> {
-                            if (counters.countedCameras.add(state.alertKey)) counters.cameras++
-                        }
-                    }
-                }
-
-                // Speed, speed limit, overspeed.
-                val speedKmh = speedKmhOf(loc.speedMps)
-                val limitKmh = speedLimitRef.get()?.limitKmh
-                val signal = overspeedGuard.update(speedKmh, limitKmh, now, current.overspeedToleranceKmh)
-                val isOver = overspeedGuard.active
-                overspeeding = isOver
-                if (signal == OverspeedSignal.STARTED && current.overspeedFlashEnabled) {
-                    flashCount = current.overspeedFlashCount
-                    flashToken++
-                }
-
-                // Beeps: cameras only beep while speeding, and a per-alert muted state stays silent.
-                val cameraBeepAllowed = !current.cameraBeepOnlyWhenSpeeding || isOver
-                val audibleStates = if (mutedAlerts.isEmpty()) {
-                    states
-                } else {
-                    states.filter { mutedAlerts[it.alertKey] != true }
-                }
-                val events = policy.onTick(audibleStates, current, cameraBeepAllowed)
-                for (event in events) {
-                    beeper.play(event.sound, event.level, current.vibrationEnabled)
-                }
-
-                // The risk snapshot does not need the 10 Hz beep tick: refresh it twice a second.
-                if (now - lastRiskMs >= RISK_REFRESH_MS) {
-                    lastRiskMs = now
-                    riskSnapshot = RiskModel.nearbyRisk(
-                        radars = radarsRef.get(),
-                        alerts = alerts,
-                        driver = driverPoint,
-                        speeding = isOver,
-                        policeEncounters = counters.police,
-                        cameraPasses = counters.cameras
-                    )
-                }
-
-                val signature = states.joinToString(",") { "${it.alertKey}:${it.level.rank}" } +
-                    "|${alerts.size}|${current.redDistanceMeters}|${current.orangeDistanceMeters}|" +
-                    "${current.yellowDistanceMeters}|${current.greenDistanceMeters}"
-                if (signature != lastAlertSignature) {
-                    lastAlertSignature = signature
-                    mapController.showAlerts(alerts, driverPoint, current)
-                }
-
-                // Persistent foreground notification: current instruction / status + speed (1 Hz).
-                if (now - lastNotifMs >= 1_000L) {
-                    lastNotifMs = now
-                    val speed = speedKmhOf(loc.speedMps)
-                    val limit = speedLimitRef.get()?.limitKmh
-                    val speedLine = buildString {
-                        if (speed != null && speed >= 0.0) append("${speed.roundToInt()} km/h")
-                        if (limit != null) {
-                            if (isNotEmpty()) append(" · ")
-                            append("limit $limit")
-                        }
-                    }.ifEmpty { null }
-                    val hud = navHud
-                    val content = if (hud != null) {
-                        DriveNotificationContent(
-                            title = hud.instruction,
-                            text = "${formatDistance(hud.distanceToManeuverMeters)} · " +
-                                "${formatDuration(hud.remainingSeconds)} · " +
-                                "${formatDistance(hud.remainingMeters)} · ETA ${formatEta(hud.remainingSeconds)}",
-                            subText = speedLine
-                        )
-                    } else {
-                        DriveNotificationContent(
-                            title = "RadarWay — watching for alerts",
-                            text = if (states.isNotEmpty()) {
-                                "${states.sumOf { it.groupCount }} alert${if (states.sumOf { it.groupCount } == 1) "" else "s"} nearby"
-                            } else {
-                                "Free driving · speed cameras and SABRE alerts on"
-                            },
-                            subText = speedLine
-                        )
-                    }
-                    DriveService.update(context.applicationContext, content)
-                }
-            } else {
-                if (proximityStates.isNotEmpty()) proximityStates = emptyList()
-                if (mutedAlerts.isNotEmpty()) mutedAlerts.clear()
-                if (overspeeding) overspeeding = false
-                overspeedGuard.reset()
-                policy.reset()
-                if (lastAlertSignature.isNotEmpty()) {
-                    lastAlertSignature = ""
-                    mapController.showAlerts(alerts, null, current)
-                }
-            }
-            delay(PROXIMITY_TICK_MS)
-        }
-    }
-
-    // --- Navigation loop: progress, instruction, off-route detection and rerouting -------------
-    LaunchedEffect(Unit) {
-        var offRouteTicks = 0
-        var lastRerouteMs = 0L
-        var lastAnnouncedStep = -1
-        while (isActive) {
-            val nav = activeNav
-            val loc = provider.location.value
-            if (nav != null && loc != null) {
-                val route = nav.option
-                val progress = NavMath.progress(
-                    geometry = route.geometry,
-                    steps = route.steps,
-                    driver = LatLon(loc.lat, loc.lon),
-                    totalDistanceMeters = route.distanceMeters,
-                    totalDurationSeconds = route.durationSeconds
-                )
-                if (progress.arrived) {
-                    if (settingsStore.settings.value.voiceGuidanceEnabled) {
-                        val cues = voiceAnnouncer.onProgress(
-                            stepIndex = progress.currentStepIndex,
-                            distanceToManeuverMeters = 0.0,
-                            instruction = "",
-                            maneuverType = 2,
-                            arrived = true
-                        )
-                        for (cue in cues) ttsSpeaker.speak(cue.text)
-                    }
-                    navMessage = "Arrived at destination"
-                    navHud = null
-                    activeNav = null
-                    mapController.clearRoute()
-                    mapController.resetBearing()
-                } else {
-                    val offRoute = progress.offRouteMeters > NavMath.OFF_ROUTE_METERS
-                    if (offRoute) offRouteTicks++ else offRouteTicks = 0
-                    val now = System.currentTimeMillis()
-                    if (offRouteTicks >= 4 && now - lastRerouteMs > 12_000L) {
-                        offRouteTicks = 0
-                        lastRerouteMs = now
-                        navMessage = "Off route — rerouting…"
-                        try {
-                            val query = RouteQuery(
-                                origin = LatLon(loc.lat, loc.lon),
-                                stops = nav.plan.stops,
-                                mode = nav.plan.mode,
-                                avoidTolls = nav.plan.avoidTolls
-                            )
-                            val candidates = router.route(query)
-                            val options = RouteMath.buildOptions(candidates, nav.plan.mode, false) { 0.0 }
-                            val best = options.firstOrNull()
-                            if (best != null) {
-                                val newPlan = nav.plan.copy(
-                                    origin = LatLon(loc.lat, loc.lon),
-                                    options = options,
-                                    generatedAtMs = now
-                                )
-                                activeNav = nav.copy(plan = newPlan, option = best)
-                                mapController.showRoute(best.geometry, emptyList(), nav.plan.destination)
-                                navMessage = "Route recalculated"
-                                voiceAnnouncer.reset()
-                            } else {
-                                navMessage = "Reroute failed"
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            navMessage = "Reroute failed: ${e.message ?: "network error"}"
-                        }
-                    }
-                    val currentStep = route.steps.getOrNull(progress.currentStepIndex)
-                    val nextStep = route.steps.getOrNull(progress.currentStepIndex + 1)
-                    navHud = NavHud(
-                        instruction = progress.currentInstruction.ifBlank { "Continue on the route" },
-                        distanceToManeuverMeters = progress.distanceToNextManeuverMeters,
-                        remainingMeters = progress.remainingMeters,
-                        remainingSeconds = progress.remainingSeconds,
-                        offRoute = offRoute,
-                        maneuverType = currentStep?.type ?: 0,
-                        nextInstruction = nextStep?.instruction?.takeIf { it.isNotBlank() }
-                    )
-                    // Voice guidance (opt-in): the upcoming manoeuvre is the NEXT step — announce it
-                    // as soon as the step becomes active (e.g. at route start / right after a turn),
-                    // then again at the 450 m / 150 m / turn tiers from VoiceAnnouncer.
-                    val voiceSettings = settingsStore.settings.value
-                    if (voiceSettings.voiceGuidanceEnabled) {
-                        val upcomingInstruction = nextStep?.instruction.orEmpty()
-                        val upcomingType = nextStep?.type ?: 0
-                        val stepChanged = progress.currentStepIndex != lastAnnouncedStep
-                        lastAnnouncedStep = progress.currentStepIndex
-                        if (stepChanged && upcomingInstruction.isNotBlank() &&
-                            progress.distanceToNextManeuverMeters > VoiceAnnouncer.DEFAULT_FAR_METERS
-                        ) {
-                            val text = maneuverSentence(
-                                progress.distanceToNextManeuverMeters,
-                                upcomingInstruction,
-                                voiceSettings.directionsLanguage.tag
-                            )
-                            if (text.isNotBlank()) ttsSpeaker.speak(text)
-                        }
-                        val cues = voiceAnnouncer.onProgress(
-                            stepIndex = progress.currentStepIndex,
-                            distanceToManeuverMeters = progress.distanceToNextManeuverMeters,
-                            instruction = upcomingInstruction,
-                            maneuverType = upcomingType
-                        )
-                        for (cue in cues) ttsSpeaker.speak(cue.text)
-                    }
-                }
-            } else if (nav == null && navHud != null) {
-                navHud = null
-            }
-            if (nav == null) lastAnnouncedStep = -1
-            delay(1_000L)
-        }
-    }
-
     // --- Overlay actions ----------------------------------------------------------------------
     val onSetting: (AppSettings) -> Unit = { updated ->
-        scope.launch { settingsStore.update { updated } }
+        engine.updateSettings(updated)
     }
     val onSelectPlugin: (String?) -> Unit = { packageName ->
-        scope.launch { settingsStore.setSabrePlugin(packageName) }
+        engine.selectSabrePlugin(packageName)
     }
-    val onRefreshPlugins: () -> Unit = { scope.launch { sabreHost.refreshPlugins() } }
-    val onConnectPlugin: () -> Unit = { connectNonce++ }
+    val onRefreshPlugins: () -> Unit = { engine.refreshPlugins() }
+    val onConnectPlugin: () -> Unit = { engine.reconnectSabre() }
     val onTestBeep: (AlertSound) -> Unit = { sound ->
-        beeper.play(sound, com.radarway.app.core.ProximityLevel.YELLOW, settings.vibrationEnabled)
+        engine.testBeep(sound)
     }
     val onSendReport: (AlertType, Boolean, Boolean) -> Boolean = { type, opposite, test ->
-        val loc = provider.location.value
-        if (loc == null) false else sabreHost.report(type, loc, opposite, 0, test)
+        engine.reportAlert(type, opposite, test)
     }
     val onStartNavigation: (RoutePlan, RouteOption) -> Unit = { plan, option ->
-        activeNav = ActiveNavigation(plan = plan, option = option, startedAtMs = System.currentTimeMillis())
+        engine.startNavigation(plan, option)
         overlay = Overlay.NONE
-        navMessage = null
-        voiceAnnouncer.reset()
-        val alternates = plan.options.filter { it.kind != option.kind }.map { it.geometry }
-        mapController.resetPanLatch()
-        mapController.showRoute(option.geometry, alternates, plan.destination)
-        provider.location.value?.let { loc ->
-            mapController.recenter(LatLon(loc.lat, loc.lon), RadarWayMapController.NAVIGATION_ZOOM)
-        }
     }
     val stopNavigation: () -> Unit = {
-        activeNav = null
-        navHud = null
-        navMessage = null
-        voiceAnnouncer.reset()
-        ttsSpeaker.stop()
-        mapController.clearRoute()
-        mapController.resetBearing()
+        engine.stopNavigation()
     }
     val onBuildRisk: (RouteCandidate) -> Double = { candidate ->
-        RiskModel.routeRiskPer100Km(
-            geometry = candidate.geometry,
-            lengthMeters = candidate.distanceMeters,
-            radars = radarsRef.get(),
-            alerts = alertsRef.get()
-        )
+        engine.routeRisk(candidate)
     }
 
     val hazard: ProximityState? = proximityStates.firstOrNull {
@@ -1071,33 +582,22 @@ private fun RadarWayApp(
         alert.origin == SabreAlert.Origin.SABRE &&
             alert.responseAccepted != false &&
             activePlugin?.confirmAction?.isNotBlank() == true &&
-            provider.location.value != null
+            engine.location.value != null
     }
     val onHere: (SabreAlert) -> Unit = { alert ->
-        val loc = provider.location.value
-        val ok = loc != null && sabreHost.confirm(alert, loc, false)
-        if (ok) {
+        if (engine.confirmAlert(alert)) {
             alertResponses[alert.dedupeKey()] = true
-            navMessage = "Here ✓ ${alert.type.label} confirmed"
-        } else {
-            navMessage = "Could not confirm ${alert.type.label} — no SABRE plugin or GPS"
         }
     }
     val onNotHere: (SabreAlert) -> Unit = { alert ->
-        val loc = provider.location.value
-        val ok = loc != null && sabreHost.discard(alert, loc, false)
-        if (ok) {
+        if (engine.discardAlert(alert)) {
             alertResponses[alert.dedupeKey()] = false
-            navMessage = "Not here ✗ ${alert.type.label} reported as not there"
-        } else {
-            navMessage = "Could not report ${alert.type.label} — no SABRE plugin or GPS"
         }
     }
     // One-tap mute: silences ONE alert only, until it is passed. Unlike the per-type switches in
     // Settings › Per-alert behaviour, the same radar/alert type keeps beeping for other alerts.
     val onMuteAlert: (SabreAlert) -> Unit = { alert ->
-        mutedAlerts[alert.dedupeKey()] = true
-        navMessage = "Muted this ${alert.type.label} — it unmutes once passed"
+        engine.muteAlert(alert)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1112,6 +612,15 @@ private fun RadarWayApp(
             }
         )
 
+        // Night dimming: translucent veil over the map (below the HUD) when enabled and dark.
+        if (nightStyle && settings.nightDimmingEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f))
+            )
+        }
+
         // Overspeed flash overlay (white, never intercepts touches).
         val alpha = flashAlpha.value
         if (alpha > 0.001f) {
@@ -1122,6 +631,8 @@ private fun RadarWayApp(
             )
         }
 
+        // In picture-in-picture only the map + cursor are shown; the HUD is hidden.
+        if (!pip) {
         // ---- top HUD -------------------------------------------------------------------------
         Column(
             modifier = Modifier
@@ -1174,10 +685,11 @@ private fun RadarWayApp(
                     response = alertResponses[hazard.alert.dedupeKey()],
                     canRespond = canRespondTo(hazard.alert),
                     muted = !settings.isBeepEnabledFor(hazard.alert.type) ||
-                        mutedAlerts[hazard.alert.dedupeKey()] == true,
+                        mutedKeys.contains(hazard.alert.dedupeKey()),
                     onHere = { onHere(hazard.alert) },
                     onNotHere = { onNotHere(hazard.alert) },
-                    onMute = { onMuteAlert(hazard.alert) }
+                    onMute = { onMuteAlert(hazard.alert) },
+                    confirmedAgo = alertAgeText(hazard.alert)
                 )
             }
             Row(
@@ -1225,7 +737,7 @@ private fun RadarWayApp(
                         glyph = "RECENTER",
                         contentDescription = "Recenter on driver",
                         onClick = {
-                            val point = provider.location.value?.latLon
+                            val point = engine.location.value?.latLon
                             if (point != null) {
                                 mapController.recenter(
                                     point,
@@ -1264,7 +776,7 @@ private fun RadarWayApp(
                     responses = alertResponses,
                     canRespond = canRespondTo,
                     isMuted = { alert ->
-                        !settings.isBeepEnabledFor(alert.type) || mutedAlerts[alert.dedupeKey()] == true
+                        !settings.isBeepEnabledFor(alert.type) || mutedKeys.contains(alert.dedupeKey())
                     },
                     onHere = onHere,
                     onNotHere = onNotHere,
@@ -1298,14 +810,14 @@ private fun RadarWayApp(
                 onConnectPlugin = onConnectPlugin,
                 onTestBeep = onTestBeep,
                 onBack = { overlay = Overlay.NONE },
-                fusedLocationAvailable = provider.fusedAvailable,
+                fusedLocationAvailable = fusedAvailable,
                 voiceOptions = voiceOptions,
                 selectedVoice = settings.voiceName,
                 onSelectVoice = { id -> onSetting(settings.copy(voiceName = id)) },
-                onTestVoice = { ttsSpeaker.speak(testSentence(settings.directionsLanguage.tag)) },
+                onTestVoice = { engine.testVoice() },
                 updateStatus = updateStatus,
                 updateChecking = updateChecking,
-                onCheckUpdate = { updateCheckNonce++ },
+                onCheckUpdate = { engine.checkForUpdatesNow() },
                 updateToken = settings.updateCheckToken,
                 onUpdateTokenChange = { token ->
                     onSetting(settings.copy(updateCheckToken = token.trim().takeIf { it.isNotBlank() }))
@@ -1323,9 +835,9 @@ private fun RadarWayApp(
             Overlay.NAVIGATE -> NavigationScreen(
                 origin = driver?.let { LatLon(it.lat, it.lon) },
                 settings = settings,
-                geocoding = geocoding,
-                photon = photon,
-                router = router,
+                geocoding = engine.geocoding,
+                photon = engine.photon,
+                router = engine.router,
                 riskPer100Km = onBuildRisk,
                 onSettingsChange = onSetting,
                 onStartNavigation = onStartNavigation,
@@ -1371,6 +883,7 @@ private fun RadarWayApp(
                 onDone = { onSetting(settings.copy(onboardingDone = true)) }
             )
         }
+        } // !pip
     }
 }
 
@@ -1523,6 +1036,20 @@ private fun riskWord(level: com.radarway.app.core.ProximityLevel): String = when
     com.radarway.app.core.ProximityLevel.RED -> "Very high"
 }
 
+/** "Confirmed 5 min ago" / "Reported 2 h ago" for the alert banner, or null without timestamps. */
+private fun alertAgeText(alert: SabreAlert, nowMs: Long = System.currentTimeMillis()): String? {
+    val ts = alert.confirmTs ?: alert.reportTs
+    if (ts <= 0L) return null
+    val ageMin = ((nowMs - ts) / 60_000L).coerceAtLeast(0L)
+    val label = if (alert.confirmTs != null) "Confirmed" else "Reported"
+    return when {
+        ageMin < 1 -> "$label just now"
+        ageMin < 60 -> "$label $ageMin min ago"
+        ageMin < 60 * 24 -> "$label ${ageMin / 60} h ago"
+        else -> "$label ${ageMin / (60 * 24)} d ago"
+    }
+}
+
 /**
  * Big banner when a police report or a speed camera is inside the proximity rings, with clean
  * "Here" (SABRE confirm) / "Not here" (SABRE discard) answers and a one-tap mute for the alert
@@ -1536,7 +1063,8 @@ private fun HazardBanner(
     muted: Boolean,
     onHere: () -> Unit,
     onNotHere: () -> Unit,
-    onMute: () -> Unit
+    onMute: () -> Unit,
+    confirmedAgo: String? = null
 ) {
     val color = LevelColors.color(state.level)
     val ink = Color(0xFF0B1220)
@@ -1585,6 +1113,16 @@ private fun HazardBanner(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!confirmedAgo.isNullOrBlank()) {
+                        Text(
+                            text = confirmedAgo,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ink.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Text(
                     text = formatDistance(state.distanceMeters),
@@ -1716,6 +1254,17 @@ private fun MuteAction(container: Color, content: Color, description: String, on
     }
 }
 
+/** Valhalla-style glyph code for a lane direction, drawn with the shared manoeuvre glyphs. */
+private fun laneGlyphType(direction: LaneDirection): Int = when (direction) {
+    LaneDirection.LEFT, LaneDirection.SHARP_LEFT -> ManeuverType.LEFT
+    LaneDirection.SLIGHT_LEFT -> ManeuverType.SLIGHT_LEFT
+    LaneDirection.SLIGHT_RIGHT -> ManeuverType.SLIGHT_RIGHT
+    LaneDirection.RIGHT, LaneDirection.SHARP_RIGHT -> ManeuverType.RIGHT
+    LaneDirection.U_TURN -> ManeuverType.U_TURN_LEFT
+    LaneDirection.MERGE -> ManeuverType.MERGE
+    else -> ManeuverType.CONTINUE
+}
+
 /** Navigation guidance card: manoeuvre glyph, distance, instruction, next step, ETA and Stop. */
 @Composable
 private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
@@ -1800,6 +1349,39 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+        }
+        val displayLanes = hud.lanes.displayLanes
+        if (displayLanes.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (lane in displayLanes.take(6)) {
+                    val tint = if (lane.active) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    }
+                    ManeuverGlyph(
+                        type = laneGlyphType(lane.directions.firstOrNull() ?: LaneDirection.STRAIGHT),
+                        modifier = Modifier.size(22.dp),
+                        tint = tint
+                    )
+                }
+                if (!hud.laneSign.isNullOrBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = hud.laneSign.orEmpty(),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -2106,76 +1688,6 @@ private fun ProximityPanel(
 
 private const val FRAME_MS: Long = 33L
 
-/** Proximity beep tick: 100 ms so the 200 ms urgent repeat of BeeperPolicy is honoured. */
-private const val PROXIMITY_TICK_MS: Long = 100L
-
-/** How often the (heavier) risk snapshot is recomputed — every other half second. */
-private const val RISK_REFRESH_MS: Long = 500L
-
-/** Speed-limit prefetch: how far ahead of the driver the cells are warmed, in what step. */
-private const val PREFETCH_LOOKAHEAD_M: Double = 1_500.0
-
-/** 100 m: half the 200 m cache cell, so diagonal routes still hit every cell they cross. */
-private const val PREFETCH_STEP_M: Double = 100.0
-private const val PREFETCH_EVERY_MS: Long = 5_000L
-
-private const val FETCH_RADIUS_M: Double = 15_000.0
-
-/**
- * Upcoming route points (one every [stepMeters], up to [lookaheadMeters] ahead of the point of
- * [geometry] nearest to [here]) used to prefetch speed limits before the driver gets there.
- */
-private fun pointsAlongAhead(
-    geometry: List<LatLon>,
-    here: LatLon,
-    lookaheadMeters: Double,
-    stepMeters: Double
-): List<LatLon> {
-    if (geometry.size < 2 || stepMeters <= 0.0) return emptyList()
-    var nearest = 0
-    var best = Double.POSITIVE_INFINITY
-    for (i in geometry.indices) {
-        val d = Geo.distanceMeters(here, geometry[i])
-        if (d < best) {
-            best = d
-            nearest = i
-        }
-    }
-    val out = ArrayList<LatLon>()
-    var along = 0.0
-    var nextAt = stepMeters
-    var previous = geometry[nearest]
-    for (i in nearest + 1 until geometry.size) {
-        val point = geometry[i]
-        along += Geo.distanceMeters(previous, point)
-        previous = point
-        while (nextAt <= lookaheadMeters && along >= nextAt) {
-            out += point
-            nextAt += stepMeters
-        }
-        if (along > lookaheadMeters) break
-    }
-    return out
-}
-
-/** Points straight ahead of [here] along [headingDeg] (free driving, no route), for prefetching. */
-private fun pointsAheadByHeading(
-    here: LatLon,
-    headingDeg: Double?,
-    lookaheadMeters: Double,
-    stepMeters: Double
-): List<LatLon> {
-    val heading = headingDeg?.takeIf { it.isFinite() } ?: return emptyList()
-    if (stepMeters <= 0.0) return emptyList()
-    val out = ArrayList<LatLon>()
-    var distance = stepMeters
-    while (distance <= lookaheadMeters) {
-        out += Geo.destination(here, heading, distance)
-        distance += stepMeters
-    }
-    return out
-}
-
 private fun speedKmhOf(speedMps: Float?): Double? {
     val value = speedMps ?: return null
     if (!value.isFinite() || value < 0f || value > 120f) return null
@@ -2287,21 +1799,3 @@ private fun formatEta(remainingSeconds: Double): String {
         "--:--"
     }
 }
-
-/** Converts an official fixed radar into the common alert model (origin OFFICIAL_CSV). */
-private fun Radar.toRadarAlert(): SabreAlert = SabreAlert(
-    source = "official_csv",
-    id = id,
-    type = AlertType.FIXED_CAMERA,
-    rawType = kind.code.ifEmpty { "RADAR" },
-    lat = lat,
-    lon = lon,
-    headingDeg = null,
-    streetName = "",
-    reportTs = 0L,
-    confirmTs = null,
-    nConfirmations = null,
-    responseAccepted = null,
-    speedLimitKmh = vmaKmh,
-    origin = SabreAlert.Origin.OFFICIAL_CSV
-)

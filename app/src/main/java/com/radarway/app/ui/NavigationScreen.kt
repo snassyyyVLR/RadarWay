@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -69,15 +71,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.radarway.app.core.AppSettings
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
+import com.radarway.app.data.RecentPlacesStore
 import com.radarway.app.nav.GeocodingClient
 import com.radarway.app.nav.Place
 import com.radarway.app.nav.PlaceSearch
@@ -177,6 +182,13 @@ fun NavigationScreen(
     val routeSession = remember { RouteSession() }
     val placeSearch = remember(photon, geocoding) { PlaceSearch(photon, geocoding) }
 
+    val context = LocalContext.current
+    val recentsStore = remember(context) { RecentPlacesStore(context.applicationContext) }
+    val recents by recentsStore.recents.collectAsStateWithLifecycle(initialValue = emptyList())
+    val homePlace by recentsStore.home.collectAsStateWithLifecycle(initialValue = null)
+    val workPlace by recentsStore.work.collectAsStateWithLifecycle(initialValue = null)
+    var corridorUsed by remember { mutableStateOf(false) }
+
     /** Trip start: the manually chosen address, else the GPS position. */
     val startLatLon: LatLon? = startPlace?.latLon ?: origin
     val startLabel: String = startPlace?.name ?: "Your location"
@@ -197,6 +209,13 @@ fun NavigationScreen(
     fun onTripEdited() {
         invalidatePlan()
         tripRevision += 1
+    }
+
+    /** Picks a destination from a Home / Work / recent shortcut: same effect as choosing it in TO. */
+    fun chooseDestination(place: Place) {
+        destination = place
+        onTripEdited()
+        scope.launch { recentsStore.addRecent(place) }
     }
 
     fun beginTarget(target: SearchTarget, stopIndex: Int? = null) {
@@ -226,7 +245,10 @@ fun NavigationScreen(
                 startPlace = place
                 if (destination == null) searchTarget = SearchTarget.TO
             }
-            SearchTarget.TO -> destination = place
+            SearchTarget.TO -> {
+                destination = place
+                scope.launch { recentsStore.addRecent(place) }
+            }
             SearchTarget.STOP -> {
                 val editIndex = editingStopIndex
                 if (editIndex != null && editIndex in viaStops.indices) {
@@ -325,6 +347,7 @@ fun NavigationScreen(
             results = emptyList()
             searching = false
             searchError = null
+            corridorUsed = false
             return@LaunchedEffect
         }
         delay(300)
@@ -332,7 +355,12 @@ fun NavigationScreen(
         searchError = null
         try {
             val near = startLatLon
-            val found = withTimeoutOrNull(8_000) { placeSearch.search(trimmed, near, 12) } ?: emptyList()
+            // When a route is already planned, search POIs along that route instead of only
+            // around the trip start (selected option's geometry, else the first option's).
+            val corridor: List<LatLon>? =
+                (plan?.options?.firstOrNull { it.kind == selectedKind } ?: plan?.options?.firstOrNull())?.geometry
+            corridorUsed = !corridor.isNullOrEmpty()
+            val found = withTimeoutOrNull(8_000) { placeSearch.search(trimmed, near, 12, corridor) } ?: emptyList()
             results = found
             if (results.isEmpty()) searchError = "Nothing found for \"$trimmed\""
         } catch (e: CancellationException) {
@@ -454,7 +482,8 @@ fun NavigationScreen(
                                 text = when {
                                     searching -> "Searching…"
                                     searchError != null -> searchError.orEmpty()
-                                    results.isNotEmpty() -> "Closest first · ${results.size} results"
+                                    results.isNotEmpty() -> "Closest first · ${results.size} results" +
+                                        if (corridorUsed) " · along route" else ""
                                     query.trim().length == 1 -> "Type at least 2 characters"
                                     else -> "Addresses, towns and POIs near the trip start"
                                 },
@@ -583,6 +612,46 @@ fun NavigationScreen(
                                         onTripEdited()
                                     }) {
                                         Text("Use my location")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ---- Home / Work / recent destinations chips -------------------------------
+                    if (homePlace != null || workPlace != null || recents.isNotEmpty() || destination != null) {
+                        item(key = "shortcuts") {
+                            val home = homePlace
+                            val work = workPlace
+                            val dest = destination
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (home != null) {
+                                    QuickPlaceChip(text = "Home") { chooseDestination(home) }
+                                }
+                                if (work != null) {
+                                    QuickPlaceChip(text = "Work") { chooseDestination(work) }
+                                }
+                                if (dest != null) {
+                                    if (home == null) {
+                                        QuickPlaceChip(text = "Set Home") {
+                                            scope.launch { recentsStore.setHome(dest) }
+                                        }
+                                    }
+                                    if (work == null) {
+                                        QuickPlaceChip(text = "Set Work") {
+                                            scope.launch { recentsStore.setWork(dest) }
+                                        }
+                                    }
+                                }
+                                recents.take(8).forEach { place ->
+                                    if (place.name != home?.name && place.name != work?.name) {
+                                        QuickPlaceChip(text = chipLabel(place.name)) {
+                                            chooseDestination(place)
+                                        }
                                     }
                                 }
                             }
@@ -729,7 +798,9 @@ fun NavigationScreen(
                                 onClick = {
                                     selectedKind = option.kind
                                     showSteps = false
-                                }
+                                },
+                                fastestDurationSeconds = plan?.options?.minOfOrNull { it.durationSeconds }
+                                    ?: option.durationSeconds
                             )
                         }
                     }
@@ -781,7 +852,12 @@ fun NavigationScreen(
                                 RWPrimaryButton(
                                     text = "Start navigation",
                                     glyph = "NAVIGATE",
-                                    onClick = { onStartNavigation(currentPlan, option) }
+                                    onClick = {
+                                        destination?.let { dest ->
+                                            scope.launch { recentsStore.addRecent(dest) }
+                                        }
+                                        onStartNavigation(currentPlan, option)
+                                    }
                                 )
                             }
                         }
@@ -805,6 +881,33 @@ private fun TripDivider() {
         modifier = Modifier.padding(horizontal = 12.dp),
         color = MaterialTheme.colorScheme.outlineVariant
     )
+}
+
+/** Small tappable chip for Home / Work / recent destinations under the trip card. */
+@Composable
+private fun QuickPlaceChip(text: String, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = RW.glassBorder
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+        )
+    }
+}
+
+/** Recent-place chip label, shortened to 18 characters. */
+private fun chipLabel(name: String): String {
+    val trimmed = name.trim()
+    return if (trimmed.length > 18) trimmed.take(17).trimEnd() + "…" else trimmed
 }
 
 /** Trailing chevron that hints a trip row is tappable. */
@@ -946,7 +1049,8 @@ private fun RouteOptionCard(
     option: RouteOption,
     isWalking: Boolean,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    fastestDurationSeconds: Double = option.durationSeconds
 ) {
     val accent = routeAccent(option.kind)
     val borderColor = if (selected) accent else MaterialTheme.colorScheme.outlineVariant
@@ -992,12 +1096,27 @@ private fun RouteOptionCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Text(
-                    text = formatDuration(option.durationSeconds),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Black,
-                    color = if (selected) accent else MaterialTheme.colorScheme.onSurface
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = formatDuration(option.durationSeconds),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
+                        color = if (selected) accent else MaterialTheme.colorScheme.onSurface
+                    )
+                    // Compared ETA against the fastest route: "+5 min", "−2 min" or "similar ETA".
+                    val deltaMin = ((option.durationSeconds - fastestDurationSeconds) / 60.0).roundToInt()
+                    val deltaText = when {
+                        deltaMin >= 1 -> "+$deltaMin min"
+                        deltaMin <= -1 -> "-${-deltaMin} min"
+                        else -> "similar ETA"
+                    }
+                    Text(
+                        text = deltaText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (deltaMin >= 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -64,6 +64,9 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_KEEP_SCREEN_ON, keepScreenOn)
     obj.put(KEY_ONBOARDING_DONE, onboardingDone)
     obj.put(KEY_VOICE_GUIDANCE_ENABLED, voiceGuidanceEnabled)
+    obj.put(KEY_ALERT_VOICE_ENABLED, alertVoiceEnabled)
+    obj.put(KEY_ALERT_VOICE_OUTSIDE_NAV, alertVoiceOutsideNavigation)
+    obj.put(KEY_NIGHT_DIMMING_ENABLED, nightDimmingEnabled)
     obj.put(KEY_VOICE_NAME, voiceName ?: JSONObject.NULL)
     obj.put(KEY_DIRECTIONS_LANGUAGE, directionsLanguage.tag)
     obj.put(KEY_UPDATE_CHECK_URL, updateCheckUrl)
@@ -118,6 +121,9 @@ fun settingsFromJson(json: String?): AppSettings {
         keepScreenOn = obj.bool(KEY_KEEP_SCREEN_ON, defaults.keepScreenOn),
         onboardingDone = obj.bool(KEY_ONBOARDING_DONE, defaults.onboardingDone),
         voiceGuidanceEnabled = obj.bool(KEY_VOICE_GUIDANCE_ENABLED, defaults.voiceGuidanceEnabled),
+        alertVoiceEnabled = obj.bool(KEY_ALERT_VOICE_ENABLED, defaults.alertVoiceEnabled),
+        alertVoiceOutsideNavigation = obj.bool(KEY_ALERT_VOICE_OUTSIDE_NAV, defaults.alertVoiceOutsideNavigation),
+        nightDimmingEnabled = obj.bool(KEY_NIGHT_DIMMING_ENABLED, defaults.nightDimmingEnabled),
         voiceName = obj.nullableText(KEY_VOICE_NAME)?.takeIf { it.isNotBlank() },
         directionsLanguage = DirectionsLanguage.fromTag(obj.nullableText(KEY_DIRECTIONS_LANGUAGE)),
         updateCheckUrl = obj.nullableText(KEY_UPDATE_CHECK_URL) ?: defaults.updateCheckUrl,
@@ -169,6 +175,9 @@ private const val KEY_ROTATE_MAP_WITH_HEADING = "rotateMapWithHeading"
 private const val KEY_KEEP_SCREEN_ON = "keepScreenOn"
 private const val KEY_ONBOARDING_DONE = "onboardingDone"
 private const val KEY_VOICE_GUIDANCE_ENABLED = "voiceGuidanceEnabled"
+private const val KEY_ALERT_VOICE_ENABLED = "alertVoiceEnabled"
+private const val KEY_ALERT_VOICE_OUTSIDE_NAV = "alertVoiceOutsideNavigation"
+private const val KEY_NIGHT_DIMMING_ENABLED = "nightDimmingEnabled"
 private const val KEY_VOICE_NAME = "voiceName"
 private const val KEY_DIRECTIONS_LANGUAGE = "directionsLanguage"
 private const val KEY_UPDATE_CHECK_URL = "updateCheckUrl"

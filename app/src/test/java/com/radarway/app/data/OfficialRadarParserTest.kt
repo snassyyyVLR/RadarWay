@@ -1,5 +1,7 @@
 package com.radarway.app.data
 
+import com.radarway.app.core.AlertCategory
+import com.radarway.app.core.AlertType
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.Radar
 import com.radarway.app.core.RadarDatasetMeta
@@ -239,6 +241,94 @@ class OfficialRadarParserTest {
         assertEquals(1, result.radars.size)
         assertEquals(2, result.skipped)
         assertEquals("17003", result.radars[0].number)
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Radar types / section control mapping
+    // ---------------------------------------------------------------------------------------
+
+    @Test
+    fun parse_textualRadarTypes_mapToEveryKindForgivingly() {
+        val csv = listOf(
+            header,
+            "20001;Radar fixe;01/01/2020 00:00;80;+48.0;+2.0",
+            "20002;Radar de section;01/01/2020 00:00;130;+48.1;+2.1",
+            "20003;Radar discriminant;01/01/2020 00:00;90;+48.2;+2.2",
+            "20004;Radar double sens;01/01/2020 00:00;80;+48.3;+2.3",
+            "20005;Radar tourelle;01/01/2020 00:00;80;+48.4;+2.4",
+            "20006;Radar feu rouge;01/01/2020 00:00;NA;+48.5;+2.5",
+            "20007;Radar passage à niveau;01/01/2020 00:00;NA;+48.6;+2.6",
+            "20008;Radar passage véhicules;01/01/2020 00:00;80;+48.7;+2.7"
+        ).joinToString("\n")
+
+        val result = OfficialRadarParser.parse(csv)
+
+        assertEquals(8, result.totalRows)
+        assertEquals(8, result.radars.size)
+        assertEquals(0, result.skipped)
+        assertEquals(RadarKind.ETF, result.radars[0].kind)
+        assertEquals(RadarKind.ETVM, result.radars[1].kind)
+        assertEquals(RadarKind.ETD, result.radars[2].kind)
+        assertEquals(RadarKind.ETT, result.radars[3].kind)
+        assertEquals(RadarKind.ETT, result.radars[4].kind)
+        assertEquals(RadarKind.ETFR, result.radars[5].kind)
+        assertEquals(RadarKind.ETPN, result.radars[6].kind)
+        assertEquals(RadarKind.OTHER, result.radars[7].kind)
+
+        assertEquals(AlertType.FIXED_CAMERA, OfficialRadarParser.alertTypeFor(result.radars[0]))
+        assertEquals(AlertType.SECTION_CONTROL, OfficialRadarParser.alertTypeFor(result.radars[1]))
+        assertEquals(AlertType.FIXED_CAMERA, OfficialRadarParser.alertTypeFor(result.radars[2]))
+        assertEquals(AlertType.FIXED_CAMERA, OfficialRadarParser.alertTypeFor(result.radars[3]))
+        assertEquals(AlertType.FIXED_CAMERA, OfficialRadarParser.alertTypeFor(result.radars[4]))
+        assertEquals(AlertType.FIXED_CAMERA, OfficialRadarParser.alertTypeFor(result.radars[5]))
+        assertEquals(AlertType.FIXED_CAMERA, OfficialRadarParser.alertTypeFor(result.radars[6]))
+        assertEquals(AlertType.FIXED_CAMERA, OfficialRadarParser.alertTypeFor(result.radars[7]))
+    }
+
+    @Test
+    fun alertTypeFor_mapsSectionAndMobileCameras() {
+        for (raw in listOf("ETVM", "etvm", "Radar de section", "radar de section", "Section", "SECTION_CONTROL", "Radar vitesse moyenne")) {
+            assertEquals("raw=$raw", AlertType.SECTION_CONTROL, OfficialRadarParser.alertTypeFor(raw))
+        }
+        for (raw in listOf("Radar mobile", "RADAR_MOBILE", "mobile camera", "MOBILE_CAMERA")) {
+            assertEquals("raw=$raw", AlertType.MOBILE_CAMERA, OfficialRadarParser.alertTypeFor(raw))
+        }
+        for (raw in listOf(null, "", "ETF", "ETD", "ETT", "ETU", "ETFR", "ETPN", "Radar fixe", "Radar discriminant", "Radar tourelle", "Radar double sens", "Radar passage véhicules")) {
+            assertEquals("raw=$raw", AlertType.FIXED_CAMERA, OfficialRadarParser.alertTypeFor(raw))
+        }
+    }
+
+    @Test
+    fun alertType_sectionControl_isCameraWireCodeAndNotReportable() {
+        val type = AlertType.SECTION_CONTROL
+        assertEquals("SECTION_CONTROL", type.code)
+        assertEquals("SECTION_CONTROL", type.wireCode)
+        assertEquals("Average speed camera", type.label)
+        assertEquals(AlertCategory.CAMERA, type.category)
+        assertFalse(type.reportable)
+        assertFalse(type in AlertType.reportableTypes)
+        assertEquals(type, AlertType.fromWire("SECTION_CONTROL"))
+        assertEquals(type, AlertType.fromWire("section_control"))
+        assertEquals(type, AlertType.fromWire("Radar de section"))
+        assertEquals(type, AlertType.fromWire("RADAR_DE_SECTION"))
+        assertEquals(type, AlertType.fromWire("section"))
+        assertEquals(AlertType.MOBILE_CAMERA, AlertType.fromWire("MOBILE_CAMERA"))
+        assertEquals(AlertType.FIXED_CAMERA, AlertType.fromWire("FIXED_CAMERA"))
+        assertEquals(AlertType.POLICE_HIDING, AlertType.fromWire("POLICE_MOBILE"))
+    }
+
+    @Test
+    fun realAsset_etvmRowsMapToSectionControl() {
+        val csvFile = File("src/main/assets/data/radars-fixes-france.csv")
+        assertTrue("bundled asset not found at ${csvFile.absolutePath}", csvFile.isFile)
+
+        val result = OfficialRadarParser.parseBytes(csvFile.readBytes())
+        val sections = result.radars.filter { OfficialRadarParser.alertTypeFor(it) == AlertType.SECTION_CONTROL }
+
+        assertEquals(66, sections.size)
+        assertTrue(sections.all { it.kind == RadarKind.ETVM })
+        assertEquals(result.radars.size - 66, result.radars.count { OfficialRadarParser.alertTypeFor(it) == AlertType.FIXED_CAMERA })
+        assertEquals(0, result.radars.count { OfficialRadarParser.alertTypeFor(it) == AlertType.MOBILE_CAMERA })
     }
 
     // ---------------------------------------------------------------------------------------

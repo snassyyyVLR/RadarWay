@@ -17,12 +17,13 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.radarway.app.MainActivity
 import com.radarway.app.R
+import com.radarway.app.RadarWayApplication
 
 /**
  * Foreground service that keeps location/navigation alive while RadarWay is in the background.
- * Its persistent notification mirrors [DriveNotification.content]; the activity pushes updates
- * through [update] / [updateNotification] and can register [stopListener] to be told when the
- * user taps "Stop" in the notification.
+ * Its persistent notification mirrors [DriveNotification.content]; the application-scoped
+ * DriveEngine pushes updates through [update] and stops location tracking when the user taps
+ * "Stop" in the notification (the service then stops itself).
  */
 class DriveService : Service() {
 
@@ -30,14 +31,15 @@ class DriveService : Service() {
         super.onCreate()
         ensureChannel(this)
         isRunning = true
+        (application as RadarWayApplication).engine.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             try {
-                stopListener?.invoke()
+                (application as RadarWayApplication).engine.stopLocation()
             } catch (_: Exception) {
-                // A throwing listener must never prevent the service from stopping.
+                // A failing stop hook must never prevent the service from stopping.
             }
             stopSelfSafely()
             return START_NOT_STICKY
@@ -95,13 +97,6 @@ class DriveService : Service() {
         @Volatile
         var isRunning: Boolean = false
             private set
-
-        /**
-         * Optional hook the activity can set so it can stop navigation/location when the user
-         * taps "Stop" in the notification; invoked on ACTION_STOP before the service stops.
-         */
-        @Volatile
-        var stopListener: (() -> Unit)? = null
 
         /**
          * Starts (or re-delivers to) the foreground service. Returns false when the platform

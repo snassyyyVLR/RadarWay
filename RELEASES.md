@@ -4,6 +4,47 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.11 — 2026-12-21 (engine/service ownership, PiP, lanes, alternatives, search, voice alerts, themes, Android Auto)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.11-arm64-v8a.apk` (15 800 827 B, SHA-256 `F08E1D8A68CDCAF22B751E2B77C6264255E6CB04F79F11B18DE1966B080EB1B8`) · `-armeabi-v7a.apk` (`25705019…22C4FBEF`) · `-x86_64.apk` (`4AD63024…BF1CC7`) · `-universal.apk` (`406C11DF…403C7B`) |
+| Debug APK | `dist/RadarWay-dev-0.11.apk` (73 220 098 B) |
+| Package | `com.radarway.app` · versionName `0.11` · versionCode 15 · minSdk 23 · target/compileSdk 36 |
+| Tests | 459 unit tests, 0 failed |
+
+- **Background work moved into an application-scoped `DriveEngine`** (`RadarWayApplication` +
+  `drive/DriveEngine.kt`): location, SABRE fetch, speed limits + prefetch, proximity/beeps/risk,
+  navigation/reroute/voice, compass, update check and the foreground notification now run outside
+  the Activity, so the service keeps everything alive when the Activity is destroyed.
+- **Picture-in-picture**: pressing Home while navigating shrinks the map into a PiP window (HUD
+  hidden, cursor + engine keep running), `supportsPictureInPicture` + config changes added.
+- **Lane guidance**: Valhalla intersections/lanes/signs are parsed (`nav/LaneGuidance.kt`), the
+  nav banner shows lane arrows (active lanes highlighted) and the exit sign ("Sortie 12 · Paris");
+  a turn-arrow marker is drawn on the map at the next manoeuvre.
+- **Alternative routes on the map**: drawn in deep blue, barely visible, under the main route;
+  tapping one switches to that option; route cards show the compared ETA ("+5 min" / "similar ETA").
+- **Search**: category queries (station service, boulangerie, épicerie, proxy, parking, toilettes…)
+  now hit Overpass by tag instead of name, POIs searched along the active route corridor, and
+  Home / Work + recent destination chips appear in the planner.
+- **Alert UX**: report screen is now 3 category cards → tap a category to expand its types → tap
+  a type to send and close the report screen; the hazard banner shows when the alert was last
+  confirmed/reported.
+- **Spoken alerts (opt-in)**: cameras & police announced early (~800 m, with the speed limit of
+  the section when known, again at ~300 m), also outside navigation via a second opt-in; TTS now
+  requests transient audio focus (ducks music); "rerouting" / "route recalculated" are spoken.
+- **Battery/motion awareness**: after 30 s below 2 km/h the location provider drops to a 5 s /
+  balanced-power cadence until speed exceeds 7 km/h; the notification only re-posts on change.
+- **Themes**: Automatic now follows the sunset/sunrise at the driver's position (`Core/SunMath`),
+  plus a fourth **Dynamic (weather & time)** mode that tints the Material palette from dawn/day/
+  dusk/night and Open-Meteo current weather; optional night screen dimming.
+- **SABRE dataset**: bumped to the current official data.gouv file (updated 2025-12-30, hash
+  checked — already identical to the bundled one); section-control (average speed) cameras now get
+  their own alert type + icon.
+- **Android Auto / Automotive**: Car App Library integration skeleton (`car/RadarWayCarAppService`,
+  `NavigationTemplate` with action strip + surface placeholder, automotive descriptor + manifest).
+- Polish: adaptive/status icon kept, `Automotive` uses-feature, manifest for PiP; `SECTION_CONTROL`
+  icon in the incident icon set.
 ## 0.10-hotfix-2 — 2026-12-21 (built-in update token, voice fixes)
 
 | | |
