@@ -11,8 +11,9 @@ versionName `0.14-hotfix-1` · versionCode 21 · minSdk 23 · target/compileSdk 
   the left, music-note fallback when the player has no artwork.
 - **Banner redesign**: title row + collapse chevron; cover · artist · `elapsed / total` with progress bar ·
   compact previous / play-pause / next. Verified on the phone over adb (YT Music Morphe).
-- `design/ui-candidate-b.html` + `design/ui-b-01.png`: UI candidate B ("Night drive") mockup — solid
-  surfaces, larger type, bottom driver card, bottom dock with search, incident-colour accents.
+- **UI candidates** (`design/`): `ui-candidate-b.html` "Night drive" (solid surfaces, bottom dock, driver card),
+  `ui-candidate-c.html` "Signage" (daylight paper map, road-sign plates), `ui-candidate-d.html` "Reach"
+  (ergonomics: bottom thumb zone, ≥ 56 px targets, shape-coded alerts); renders `ui-b-01.png`, `ui-c-01.png`, `ui-d-01.png`.
 
 ## v0.14 additions
 

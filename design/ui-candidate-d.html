@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RadarWay — UI candidate D</title>
+<style>
+  :root{
+    --bg:#14120F; --blk:#1B1814; --road:#2B2620; --roadmain:#6E6659; --hwy:#E9A93C;
+    --surface:#1E1B17; --raise:#28241E; --line:rgba(255,255,255,.09);
+    --text:#F6F1E8; --muted:#A69D8F; --amber:#F7B733; --red:#E5484D; --green:#35C57A; --blue:#5AA7FF;
+  }
+  *{box-sizing:border-box}
+  body{background:#090807;color:#F6F1E8;margin:0;padding:30px 34px 40px;
+       font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  h1{font-size:24px;font-weight:700;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:14px;max-width:1200px;line-height:1.45}
+  .rules{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px}
+  .rule{font-size:12px;font-weight:600;color:#E8DFD0;background:#1C1915;border:1px solid var(--line);
+        border-radius:999px;padding:6px 12px}
+  .tokens{display:flex;gap:22px;margin-bottom:20px;flex-wrap:wrap;align-items:center}
+  .tok{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
+  .sw{width:18px;height:18px;border-radius:6px;border:1px solid var(--line)}
+  .wrap{display:flex;gap:26px;align-items:flex-start}
+  .frame{width:390px;height:844px;border-radius:44px;background:var(--bg);position:relative;overflow:hidden;
+         box-shadow:0 26px 60px rgba(0,0,0,.65);border:1px solid rgba(255,255,255,.07);flex:0 0 auto}
+  .caption{text-align:center;color:var(--muted);font-size:12px;margin-top:10px;letter-spacing:.4px;text-transform:uppercase}
+  svg.map{position:absolute;inset:0;width:100%;height:100%}
+  .thumb{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .thumblbl{position:absolute;left:18px;right:auto;bottom:300px;font-size:9px;letter-spacing:.18em;font-weight:800;
+            color:var(--amber);opacity:.65}
+
+  /* read-only top status: no boxes, nothing to tap */
+  .status{position:absolute;top:56px;left:0;right:0;display:flex;justify-content:center;gap:14px;
+          font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+  .status b{color:var(--text);font-weight:700}
+  .status .dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:middle}
+
+  /* bottom action bar — the only interactive strip in free drive */
+  .bar{position:absolute;left:8px;right:8px;bottom:12px;height:84px;background:var(--raise);
+       border:1px solid var(--line);border-radius:28px;display:flex;align-items:center;gap:8px;padding:0 10px;
+       box-shadow:0 -8px 26px rgba(0,0,0,.5)}
+  .spd{display:flex;flex-direction:column;justify-content:center;min-width:76px}
+  .spd b{font-size:30px;line-height:1;font-weight:800;letter-spacing:-.02em}
+  .spd b small{font-size:11px;font-weight:700;color:var(--muted);margin-left:3px;letter-spacing:0}
+  .spd span{font-size:10px;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+            max-width:80px;margin-top:3px}
+  .lim{width:48px;height:48px;border-radius:50%;border:4px solid var(--red);display:grid;place-items:center;
+       background:#fff;color:#14120F;font-weight:800;font-size:18px;flex:0 0 auto}
+  .search{flex:1;height:56px;border-radius:20px;background:var(--surface);border:1px solid var(--line);
+          display:flex;align-items:center;gap:8px;padding:0 14px;font-size:14px;font-weight:650;color:var(--muted)}
+  .report{width:56px;height:56px;border-radius:50%;background:var(--red);display:grid;place-items:center;
+          color:#fff;flex:0 0 auto;box-shadow:0 4px 14px rgba(229,72,77,.4)}
+  .stopbtn{height:56px;border-radius:20px;background:var(--red);color:#fff;display:grid;place-items:center;
+           padding:0 16px;font-size:14px;font-weight:800;letter-spacing:.03em}
+
+  /* alert card (hazard) with big answers, just above the bar */
+  .alert{position:absolute;left:8px;right:8px;bottom:108px;background:var(--surface);border:1px solid var(--line);
+         border-radius:24px;padding:12px;box-shadow:0 14px 34px rgba(0,0,0,.55)}
+  .al-head{display:flex;align-items:center;gap:12px}
+  .shape{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;flex:0 0 auto;
+         background:rgba(247,183,51,.16);border:1px solid rgba(247,183,51,.45);color:var(--amber)}
+  .al-title{font-size:16px;font-weight:800;letter-spacing:.02em}
+  .al-sub{font-size:12px;color:var(--muted);margin-top:2px}
+  .al-d{margin-left:auto;font-size:22px;font-weight:800}
+  .al-btns{display:flex;gap:8px;margin-top:12px}
+  .bigb{flex:1;height:56px;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:8px;
+        font-size:14px;font-weight:800;letter-spacing:.03em;border:1px solid transparent}
+  .bigb.yes{background:var(--green);color:#06231A}
+  .bigb.no{background:var(--raise);color:var(--text);border-color:var(--line)}
+  .bigb.mute{flex:0 0 74px;background:transparent;color:var(--muted);border-color:var(--line);font-size:12px}
+
+  /* navigation instruction strip */
+  .nav{position:absolute;left:8px;right:8px;top:44px;background:var(--raise);border:1px solid var(--line);
+       border-radius:24px;padding:12px 14px;display:flex;gap:12px;align-items:center;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+  .turnbox{width:60px;height:60px;border-radius:20px;background:var(--amber);color:#1A1200;display:grid;place-items:center;flex:0 0 auto}
+  .ndist{font-size:38px;font-weight:800;line-height:1;color:var(--amber);letter-spacing:-.02em}
+  .ntext{font-size:18px;font-weight:650;line-height:1.2;margin-top:2px}
+  .nmeta{font-size:11.5px;font-weight:600;color:var(--muted);margin-top:5px;white-space:nowrap}
+
+  /* mini player above the bar */
+  .np{position:absolute;left:8px;right:8px;bottom:108px;background:var(--surface);border:1px solid var(--line);
+      border-radius:24px;padding:10px;display:flex;align-items:center;gap:10px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+  .cover{width:48px;height:48px;border-radius:14px;flex:0 0 auto;
+         background:radial-gradient(circle at 32% 30%,#ff9d5c,#e2385f 48%,#4a2b8f 100%)}
+  .ptitle{font-size:14px;font-weight:750;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .partist{font-size:11.5px;color:var(--muted);font-weight:600}
+  .pbtn{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;color:var(--text);flex:0 0 auto}
+  .pbtn.play{background:var(--amber);color:#1A1200}
+  .pbtn.small{width:40px;height:40px}
+
+  /* settings: large rows, big switches, Done pinned in the thumb zone */
+  .set{padding:52px 12px 100px;display:flex;flex-direction:column;gap:8px;height:100%;overflow:hidden}
+  .set h2{font-size:30px;font-weight:800;margin:0 2px 4px;letter-spacing:-.02em}
+  .grp-lbl{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--muted);margin:8px 4px 0}
+  .item{display:flex;align-items:center;gap:14px;padding:10px 12px;background:var(--surface);border-radius:20px}
+  .iic{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;flex:0 0 auto}
+  .it{font-size:16px;font-weight:700}
+  .is{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .chev{margin-left:auto;color:var(--muted);font-size:22px;font-weight:800;line-height:1}
+  .tog{width:54px;height:32px;border-radius:999px;background:var(--amber);position:relative;flex:0 0 auto;margin-left:auto}
+  .tog:after{content:"";position:absolute;right:3px;top:3px;width:26px;height:26px;border-radius:50%;background:#1A1200}
+  .tog.off{background:var(--raise)}
+  .tog.off:after{right:auto;left:3px;background:#6E6659}
+  .done{position:absolute;left:12px;right:12px;bottom:14px;height:60px;border-radius:22px;background:var(--amber);
+        color:#1A1200;display:grid;place-items:center;font-size:16px;font-weight:800;letter-spacing:.03em;
+        box-shadow:0 8px 22px rgba(247,183,51,.25)}
+  .spec{color:var(--muted);font-size:11.5px;margin-top:8px;line-height:1.5;max-width:390px}
+  .spec b{color:#E8DFD0;font-weight:700}
+</style>
+</head>
+<body>
+  <h1>RadarWay — UI candidate D “Reach”</h1>
+  <div class="sub">Ergonomics first: the top of the screen is read-only, every control sits in the bottom 40 % thumb zone, targets are ≥ 56 px, and alert types are coded by shape + label + colour.</div>
+  <div class="rules">
+    <div class="rule">All controls in bottom 40 %</div>
+    <div class="rule">Targets ≥ 56 px · gaps ≥ 8 px</div>
+    <div class="rule">Top = read-only status</div>
+    <div class="rule">Answers are 56 px buttons, never chips</div>
+    <div class="rule">Shape + text + colour for each alert type</div>
+    <div class="rule">Max 5 words per instruction line</div>
+  </div>
+  <div class="tokens">
+    <div class="tok"><span class="sw" style="background:#14120F"></span>map #14120F</div>
+    <div class="tok"><span class="sw" style="background:#1E1B17"></span>surface #1E1B17</div>
+    <div class="tok"><span class="sw" style="background:#28241E"></span>bar #28241E</div>
+    <div class="tok"><span class="sw" style="background:#F7B733"></span>amber #F7B733</div>
+    <div class="tok"><span class="sw" style="background:#E5484D"></span>report #E5484D</div>
+    <div class="tok"><span class="sw" style="background:#35C57A"></span>confirm #35C57A</div>
+  </div>
+
+  <div class="wrap">
+
+    <!-- Frame 1: free driving -->
+    <div>
+      <div class="frame">
+        <svg class="map" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <rect width="390" height="844" fill="#14120F"/>
+          <g fill="#1B1814">
+            <path d="M0 0h120l20 90-70 80L0 190z"/><path d="M170 0h220v120l-90 40-60-70z"/>
+            <path d="M0 300l150-60 60 80-30 120-70 60L0 470z"/><path d="M250 230l140-40v160l-90 60z"/>
+            <path d="M20 560l170-70 40 130-50 130L0 730z"/><path d="M250 520l140-30v220l-110 70z"/>
+            <path d="M60 800h200l20 44H40z"/>
+          </g>
+          <g stroke="#2B2620" stroke-width="10" fill="none" stroke-linecap="round">
+            <path d="M70 0L150 250 215 520 250 844"/>
+            <path d="M150 250L310 290 390 420"/>
+            <path d="M0 600L170 520 390 560"/>
+            <path d="M40 844L120 620 170 520"/>
+          </g>
+          <g stroke="#6E6659" stroke-width="7" fill="none" stroke-linecap="round">
+            <path d="M0 250L150 250 215 520"/>
+            <path d="M215 520L390 560"/>
+          </g>
+          <path d="M0 700L390 610" stroke="#E9A93C" stroke-width="12" fill="none"/>
+          <circle cx="196" cy="430" r="124" fill="none" stroke="rgba(229,72,77,.5)" stroke-width="3"/>
+          <circle cx="196" cy="430" r="64" fill="none" stroke="rgba(229,72,77,.32)" stroke-width="2"/>
+          <g transform="rotate(13.5 196 430)">
+            <path d="M196 404l16 44-16-10-16 10z" fill="#5AA7FF" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+          </g>
+        </svg>
+
+        <svg class="thumb" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <path d="M0 600 Q195 512 390 600" fill="none" stroke="rgba(247,183,51,.28)" stroke-width="1.6" stroke-dasharray="5 6"/>
+        </svg>
+        <div class="thumblbl">THUMB REACH</div>
+
+        <div class="status">
+          <span><span class="dot" style="background:var(--green)"></span><b>26</b> alerts</span>
+          <span><span class="dot" style="background:var(--amber)"></span>Risk <b>46</b> · Moderate</span>
+        </div>
+
+        <!-- hazard card: answers right where the thumb lands -->
+        <div class="alert">
+          <div class="al-head">
+            <div class="shape"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M12 4l9 16H3z"/><path d="M12 10v5M12 17.4v.2"/></svg></div>
+            <div>
+              <div class="al-title">POTHOLE</div>
+              <div class="al-sub">Rue du Chemin Vert · 3 days ago</div>
+            </div>
+            <div class="al-d">150 m</div>
+          </div>
+          <div class="al-btns">
+            <div class="bigb yes"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>Still there</div>
+            <div class="bigb no"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>Gone</div>
+            <div class="bigb mute">Mute</div>
+          </div>
+        </div>
+
+        <div class="bar">
+          <div class="spd"><b>0<small>km/h</small></b><span>Rue Henri Fauré</span></div>
+          <div class="lim">50</div>
+          <div class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Where to?</div>
+          <div class="report"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M4 11l14-7-4 7 4 7z"/></svg></div>
+        </div>
+      </div>
+      <div class="caption">Free driving</div>
+      <div class="spec"><b>Reach:</b> speed + limit are read-outs (left), search & report are the two big targets under the right thumb.</div>
+    </div>
+
+    <!-- Frame 2: navigation -->
+    <div>
+      <div class="frame">
+        <svg class="map" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <rect width="390" height="844" fill="#14120F"/>
+          <g fill="#1B1814">
+            <path d="M0 0h120l40 120-100 60L0 160z"/><path d="M210 0h180v130l-90 40-60-80z"/>
+            <path d="M0 290l120-30 60 60-30 170-100 60L0 560z"/><path d="M250 240l140-30v180l-100 70z"/>
+            <path d="M20 640l140-50 60 130-60 110L0 800z"/><path d="M250 560l140-20v170l-110 60z"/>
+          </g>
+          <g stroke="#2B2620" stroke-width="11" fill="none" stroke-linecap="round">
+            <path d="M176 0L176 844"/>
+            <path d="M0 291L176 300 260 306 320 260"/>
+            <path d="M0 560L150 520 390 600"/>
+            <path d="M60 844L130 560"/>
+          </g>
+          <path d="M176 844L176 310Q176 300 164 299L0 291" stroke="#5AA7FF" stroke-width="10" fill="none" stroke-linecap="round"/>
+          <path d="M0 700L390 620" stroke="#E9A93C" stroke-width="12" fill="none"/>
+          <path d="M177 448L177 360 160 347 120 344" stroke="#14120F" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <path d="M177 448L177 360 160 347 120 344" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <path d="M118 329L96 343 118 358Z" fill="#fff" stroke="#14120F" stroke-width="6" stroke-linejoin="round"/>
+          <path d="M177 462l15 40-15-9-15 9z" fill="#5AA7FF" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+        </svg>
+
+        <svg class="thumb" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <path d="M0 600 Q195 512 390 600" fill="none" stroke="rgba(247,183,51,.28)" stroke-width="1.6" stroke-dasharray="5 6"/>
+        </svg>
+
+        <div class="nav">
+          <div class="turnbox"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V11a3 3 0 0 0-3-3H6"/><path d="M10 4L6 8l4 4"/></svg></div>
+          <div style="min-width:0;flex:1">
+            <div class="ndist">72 m</div>
+            <div class="ntext">Turn left · Rue des Ramonèdes</div>
+            <div class="nmeta">then ↩ D 323 · 1 h 32 · 114.3 km · ETA 23:02</div>
+          </div>
+        </div>
+
+        <div class="thumblbl">THUMB REACH</div>
+
+        <div class="np">
+          <div class="cover"></div>
+          <div style="flex:1;min-width:0">
+            <div class="ptitle">Dreadful Existence</div>
+            <div class="partist">Brainsucker · 0:30 / 2:39</div>
+          </div>
+          <div class="pbtn small"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h3v14H6zM20 5l-9 7 9 7z"/></svg></div>
+          <div class="pbtn play"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg></div>
+          <div class="pbtn small"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M15 5h3v14h-3zM4 5l9 7-9 7z"/></svg></div>
+        </div>
+
+        <div class="bar">
+          <div class="spd"><b>0<small>km/h</small></b><span>Rue Henri Fauré</span></div>
+          <div class="lim">50</div>
+          <div style="flex:1"></div>
+          <div class="report"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M4 11l14-7-4 7 4 7z"/></svg></div>
+          <div class="stopbtn">End</div>
+        </div>
+      </div>
+      <div class="caption">Navigation</div>
+      <div class="spec"><b>Reach:</b> the instruction card is read-only at the top of the map, the only buttons (report, end) sit at the bottom.</div>
+    </div>
+
+    <!-- Frame 3: hazard answer -->
+    <div>
+      <div class="frame">
+        <svg class="map" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <rect width="390" height="844" fill="#14120F"/>
+          <g fill="#1B1814">
+            <path d="M0 0h120l40 120-100 60L0 160z"/><path d="M210 0h180v130l-90 40-60-80z"/>
+            <path d="M0 290l120-30 60 60-30 170-100 60L0 560z"/><path d="M250 240l140-30v180l-100 70z"/>
+            <path d="M20 640l140-50 60 130-60 110L0 800z"/><path d="M250 560l140-20v170l-110 60z"/>
+          </g>
+          <g stroke="#2B2620" stroke-width="11" fill="none" stroke-linecap="round">
+            <path d="M176 0L176 844"/>
+            <path d="M0 291L176 300 260 306 320 260"/>
+            <path d="M0 560L150 520 390 600"/>
+            <path d="M60 844L130 560"/>
+          </g>
+          <path d="M176 844L176 310Q176 300 164 299L0 291" stroke="#5AA7FF" stroke-width="10" fill="none" stroke-linecap="round"/>
+          <path d="M0 700L390 620" stroke="#E9A93C" stroke-width="12" fill="none"/>
+          <circle cx="176" cy="372" r="26" fill="#F7B733" stroke="#14120F" stroke-width="4"/>
+          <path d="M176 362l8 18h-16z" fill="#1A1200"/>
+        </svg>
+
+        <svg class="thumb" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <path d="M0 600 Q195 512 390 600" fill="none" stroke="rgba(247,183,51,.28)" stroke-width="1.6" stroke-dasharray="5 6"/>
+        </svg>
+
+        <div class="nav">
+          <div class="turnbox"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V11a3 3 0 0 0-3-3H6"/><path d="M10 4L6 8l4 4"/></svg></div>
+          <div style="min-width:0;flex:1">
+            <div class="ndist" style="font-size:30px">72 m</div>
+            <div class="ntext" style="font-size:16px">Turn left · Rue des Ramonèdes</div>
+          </div>
+        </div>
+
+        <div class="alert" style="bottom:108px">
+          <div class="al-head">
+            <div class="shape"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M12 4l9 16H3z"/><path d="M12 10v5M12 17.4v.2"/></svg></div>
+            <div>
+              <div class="al-title">POTHOLE</div>
+              <div class="al-sub">Rue du Chemin Vert · 3 days ago</div>
+            </div>
+            <div class="al-d">150 m</div>
+          </div>
+          <div class="al-btns">
+            <div class="bigb yes" style="height:64px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>Still there</div>
+            <div class="bigb no" style="height:64px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>Gone</div>
+          </div>
+          <div style="display:flex;justify-content:center;margin-top:10px">
+            <div style="height:44px;padding:0 18px;border-radius:14px;border:1px solid var(--line);display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:var(--muted)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>Mute this alert for 30 min
+            </div>
+          </div>
+        </div>
+
+        <div class="bar">
+          <div class="spd"><b>0<small>km/h</small></b><span>Rue Henri Fauré</span></div>
+          <div class="lim">50</div>
+          <div style="flex:1"></div>
+          <div class="report"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M4 11l14-7-4 7 4 7z"/></svg></div>
+          <div class="stopbtn">End</div>
+        </div>
+      </div>
+      <div class="caption">Hazard answer</div>
+      <div class="spec"><b>Reach:</b> both answers are full 64 px buttons in the thumb zone; muting is a secondary 44 px link below them.</div>
+    </div>
+
+    <!-- Frame 4: settings -->
+    <div>
+      <div class="frame">
+        <div class="set">
+          <h2>Settings</h2>
+          <div class="grp-lbl">DRIVING</div>
+          <div class="item">
+            <div class="iic" style="background:rgba(90,167,255,.16);color:var(--blue)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></div>
+            <div><div class="it">Alerts &amp; beeps</div><div class="is">Proximity rings, sounds, vibration</div></div>
+            <div class="chev">›</div>
+          </div>
+          <div class="item">
+            <div class="iic" style="background:rgba(247,183,51,.16);color:var(--amber)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/></svg></div>
+            <div><div class="it">Driving aids</div><div class="is">Speed limits, overspeed alert</div></div>
+            <div class="chev">›</div>
+          </div>
+          <div class="item">
+            <div class="iic" style="background:rgba(53,197,122,.16);color:var(--green)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M4 18l6-12 4 7 3-4 3 9z"/></svg></div>
+            <div><div class="it">Navigation</div><div class="is">Tolls, closures, risk route, voice</div></div>
+            <div class="chev">›</div>
+          </div>
+          <div class="item">
+            <div class="iic" style="background:rgba(90,167,255,.16);color:var(--blue)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M9 18V5l10-2v13"/><circle cx="7" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></div>
+            <div><div class="it">Music</div><div class="is">Now Playing banner &amp; controls</div></div>
+            <div class="tog"></div>
+          </div>
+          <div class="grp-lbl">DISPLAY</div>
+          <div class="item">
+            <div class="iic" style="background:rgba(90,167,255,.16);color:var(--blue)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/></svg></div>
+            <div><div class="it">Map &amp; display</div><div class="is">Theme, buildings, rings, radars</div></div>
+            <div class="chev">›</div>
+          </div>
+          <div class="item">
+            <div class="iic" style="background:rgba(229,72,77,.16);color:var(--red)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
+            <div><div class="it">Location</div><div class="is">Play Services fused location</div></div>
+            <div class="tog off"></div>
+          </div>
+          <div class="grp-lbl">SYSTEM</div>
+          <div class="item">
+            <div class="iic" style="background:rgba(166,157,143,.16);color:var(--muted)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M5 18v-6a7 7 0 0 1 14 0v6"/><path d="M3 21h18"/></svg></div>
+            <div><div class="it">SABRE plugins</div><div class="is">WzSabre · connected</div></div>
+            <div class="chev">›</div>
+          </div>
+          <div class="item">
+            <div class="iic" style="background:rgba(53,197,122,.16);color:var(--green)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16v.5"/></svg></div>
+            <div><div class="it">About &amp; updates</div><div class="is">RadarWay 0.14 · up to date</div></div>
+            <div class="chev">›</div>
+          </div>
+        </div>
+        <div class="done">Done</div>
+      </div>
+      <div class="caption">Settings</div>
+      <div class="spec"><b>Reach:</b> 64 px rows, 54×32 switches, and a pinned Done button — no back arrow hunting at the top left.</div>
+    </div>
+
+  </div>
+</body>
+</html>
