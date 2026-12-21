@@ -230,6 +230,141 @@ class VoiceGuidanceTest {
     }
 
     // ----------------------------------------------------------------------------------------
+    // Less chatty mode
+    // ----------------------------------------------------------------------------------------
+
+    @Test
+    fun lessChatty_skipsFar_speaksNearAndNowEachOnce() {
+        val v = VoiceAnnouncer()
+        // Way out: nothing (normal mode would have said "far" at 450 m).
+        assertTrue(v.onProgress(0, 600.0, turnLeft, left, lessChatty = true).isEmpty())
+        assertTrue(v.onProgress(0, 450.0, turnLeft, left, lessChatty = true).isEmpty())
+        assertTrue(v.onProgress(0, 400.0, turnLeft, left, lessChatty = true).isEmpty())
+        assertTrue(v.onProgress(0, 160.0, turnLeft, left, lessChatty = true).isEmpty())
+
+        val near = v.onProgress(0, 140.0, turnLeft, left, lessChatty = true)
+        assertEquals(1, near.size)
+        assertEquals("0:near", near[0].key)
+        assertEquals("Dans 140 mètres, $turnLeft", near[0].text)
+
+        // Between near and now: nothing.
+        assertTrue(v.onProgress(0, 60.0, turnLeft, left, lessChatty = true).isEmpty())
+
+        val now = v.onProgress(0, 38.0, turnLeft, left, lessChatty = true)
+        assertEquals(1, now.size)
+        assertEquals("0:now", now[0].key)
+        assertEquals(turnLeft, now[0].text)
+
+        // Everything has been said for this step.
+        assertTrue(v.onProgress(0, 5.0, turnLeft, left, lessChatty = true).isEmpty())
+    }
+
+    @Test
+    fun lessChatty_exactThresholds_farIgnored_nearAndNowTrigger() {
+        val v = VoiceAnnouncer()
+        assertTrue(v.onProgress(0, 450.0, turnLeft, left, lessChatty = true).isEmpty())
+        assertEquals("0:near", v.onProgress(0, 150.0, turnLeft, left, lessChatty = true).single().key)
+        assertEquals("0:now", v.onProgress(0, 40.0, turnLeft, left, lessChatty = true).single().key)
+    }
+
+    @Test
+    fun lessChatty_repeatedTicks_speakOnlyOnce() {
+        val v = VoiceAnnouncer()
+        repeat(10) { assertTrue(v.onProgress(0, 400.0, turnLeft, left, lessChatty = true).isEmpty()) }
+        assertEquals("0:near", v.onProgress(0, 150.0, turnLeft, left, lessChatty = true).single().key)
+        repeat(10) { assertTrue(v.onProgress(0, 150.0, turnLeft, left, lessChatty = true).isEmpty()) }
+        assertEquals("0:now", v.onProgress(0, 40.0, turnLeft, left, lessChatty = true).single().key)
+        repeat(10) { assertTrue(v.onProgress(0, 40.0, turnLeft, left, lessChatty = true).isEmpty()) }
+    }
+
+    @Test
+    fun lessChatty_firstTickInsideNow_skipsNearAndSpeaksNow() {
+        val v = VoiceAnnouncer()
+        val cues = v.onProgress(0, 25.0, turnLeft, left, lessChatty = true)
+        assertEquals(listOf("0:now"), cues.map { it.key })
+        assertEquals(turnLeft, cues.single().text)
+    }
+
+    @Test
+    fun lessChatty_stepChange_rearmsNearAndNow() {
+        val v = VoiceAnnouncer()
+        assertTrue(v.onProgress(0, 400.0, turnLeft, left, lessChatty = true).isEmpty())
+        assertEquals("0:near", v.onProgress(0, 140.0, turnLeft, left, lessChatty = true).single().key)
+
+        // Next step: far stays silent, near and now are announced for the new step.
+        val next = 1
+        assertTrue(v.onProgress(next, 400.0, turnRight, right, lessChatty = true).isEmpty())
+        assertEquals("1:near", v.onProgress(next, 130.0, turnRight, right, lessChatty = true).single().key)
+        assertEquals("1:now", v.onProgress(next, 30.0, turnRight, right, lessChatty = true).single().key)
+        assertTrue(v.onProgress(next, 10.0, turnRight, right, lessChatty = true).isEmpty())
+
+        // A step entered already inside the now threshold still speaks its now cue.
+        assertEquals("2:now", v.onProgress(2, 20.0, turnLeft, left, lessChatty = true).single().key)
+    }
+
+    @Test
+    fun lessChatty_keepsArrivalCue_once() {
+        val v = VoiceAnnouncer()
+        assertTrue(v.onProgress(4, 400.0, turnLeft, left, lessChatty = true).isEmpty())
+
+        val arrived = v.onProgress(4, 20.0, turnLeft, left, arrived = true, lessChatty = true)
+        assertEquals(VoiceCue("arrived:4", "Vous êtes arrivé à destination."), arrived.single())
+
+        assertTrue(v.onProgress(4, 10.0, turnLeft, left, arrived = true, lessChatty = true).isEmpty())
+        // No manoeuvre cue may follow the arrival sentence, in either mode.
+        assertTrue(v.onProgress(4, 10.0, turnLeft, left, lessChatty = true).isEmpty())
+        assertTrue(v.onProgress(4, 10.0, turnLeft, left).isEmpty())
+    }
+
+    @Test
+    fun lessChatty_customThresholds_areRespected() {
+        val v = VoiceAnnouncer(farMeters = 200.0, nearMeters = 80.0, nowMeters = 20.0)
+        assertTrue(v.onProgress(0, 190.0, turnLeft, left, lessChatty = true).isEmpty())
+        assertEquals("0:near", v.onProgress(0, 75.0, turnLeft, left, lessChatty = true).single().key)
+        assertEquals("0:now", v.onProgress(0, 15.0, turnLeft, left, lessChatty = true).single().key)
+    }
+
+    @Test
+    fun lessChatty_skippedFar_doesNotConsumeFarForNormalMode() {
+        // Skipping the far cue in less-chatty mode leaves the far tier armed if the mode is
+        // switched back to normal mid-step; normal mode then speaks it once, as before.
+        val v = VoiceAnnouncer()
+        assertTrue(v.onProgress(0, 400.0, turnLeft, left, lessChatty = true).isEmpty())
+
+        val far = v.onProgress(0, 400.0, turnLeft, left, lessChatty = false)
+        assertEquals("0:far", far.single().key)
+        assertEquals("Dans 400 mètres, $turnLeft", far.single().text)
+        assertTrue(v.onProgress(0, 400.0, turnLeft, left, lessChatty = false).isEmpty())
+
+        // And the near/now tiers are still announced afterwards in either mode.
+        assertEquals("0:near", v.onProgress(0, 140.0, turnLeft, left, lessChatty = true).single().key)
+        assertEquals("0:now", v.onProgress(0, 30.0, turnLeft, left, lessChatty = true).single().key)
+    }
+
+    @Test
+    fun normalModeDefault_isUnchangedByLessChattyParameter() {
+        // Omitting the new parameter behaves exactly like lessChatty = false.
+        val a = VoiceAnnouncer()
+        val b = VoiceAnnouncer()
+        val seqA = listOf(400.0, 140.0, 30.0).map { a.onProgress(0, it, turnLeft, left) }
+        val seqB = listOf(400.0, 140.0, 30.0).map { b.onProgress(0, it, turnLeft, left, lessChatty = false) }
+        assertEquals(seqA, seqB)
+        assertEquals(listOf("0:far", "0:near", "0:now"), seqA.flatMap { cues -> cues.map { it.key } })
+    }
+
+    @Test
+    fun lessChatty_filtersStartManeuversAndBadInputLikeNormalMode() {
+        val v = VoiceAnnouncer()
+        for (type in listOf(1, 2, 3)) {
+            assertTrue(v.onProgress(0, 140.0, "Drive northwest.", type, lessChatty = true).isEmpty())
+            assertTrue(v.onProgress(0, 30.0, "Drive northwest.", type, lessChatty = true).isEmpty())
+        }
+        assertTrue(v.onProgress(0, Double.NaN, turnLeft, left, lessChatty = true).isEmpty())
+        assertTrue(v.onProgress(0, 140.0, "   ", left, lessChatty = true).isEmpty())
+        assertEquals("0:near", v.onProgress(0, 140.0, turnLeft, left, lessChatty = true).single().key)
+    }
+
+    // ----------------------------------------------------------------------------------------
     // French phrasing helpers
     // ----------------------------------------------------------------------------------------
 

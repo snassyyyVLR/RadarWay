@@ -280,4 +280,95 @@ class DynamicThemeTest {
         assertEquals(0x80, (blended ushr 16) and 0xFF) // red 255 → ~128
         assertEquals(0x80, blended and 0xFF)           // blue 0 → ~128
     }
+
+    @Test
+    fun seasonTintChangesThePaletteWithoutBreakingLegibility() {
+        val noSeason = DynamicTheme.colorScheme(true, DayPhase.DAY, WeatherKind.CLEAR)
+        val schemes = Season.entries.map {
+            DynamicTheme.colorScheme(true, DayPhase.DAY, WeatherKind.CLEAR, season = it)
+        }
+        assertEquals("each season gives a distinct background", 4, schemes.map { it.background }.toSet().size)
+        for (scheme in schemes) {
+            assertNotEquals(noSeason.background, scheme.background)
+            assertTrue("night background too bright with season", luminance(scheme.background) < 0.25f)
+            assertTrue("night surface too bright with season", luminance(scheme.surface) < 0.25f)
+        }
+        // Exhaustive: every night/day × phase × weather × season stays legible.
+        for (night in listOf(true, false)) {
+            for (phase in DayPhase.entries) {
+                for (weather in WeatherKind.entries) {
+                    for (season in Season.entries) {
+                        val scheme = DynamicTheme.colorScheme(night, phase, weather, season)
+                        assertTrue(
+                            "onBackground contrast $night/$phase/$weather/$season",
+                            contrast(scheme.onBackground, scheme.background) >= 4.5f
+                        )
+                        assertTrue(
+                            "onSurface contrast $night/$phase/$weather/$season",
+                            contrast(scheme.onSurface, scheme.surface) >= 4.5f
+                        )
+                        if (night) {
+                            assertTrue(
+                                "night background too bright $phase/$weather/$season",
+                                luminance(scheme.background) < 0.25f
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        // Season hues: spring is greener, autumn warmer, winter bluer than the others.
+        val spring = DynamicTheme.colorScheme(true, DayPhase.DAY, WeatherKind.CLEAR, Season.SPRING).background
+        val summer = DynamicTheme.colorScheme(true, DayPhase.DAY, WeatherKind.CLEAR, Season.SUMMER).background
+        val autumn = DynamicTheme.colorScheme(true, DayPhase.DAY, WeatherKind.CLEAR, Season.AUTUMN).background
+        val winter = DynamicTheme.colorScheme(true, DayPhase.DAY, WeatherKind.CLEAR, Season.WINTER).background
+        assertTrue("spring is greener than winter", (spring.green - spring.blue) > (winter.green - winter.blue))
+        assertTrue("autumn is warmer than winter", (autumn.red - autumn.blue) > (winter.red - winter.blue))
+        assertTrue("winter is bluer than autumn", (winter.blue - winter.red) > (autumn.blue - autumn.red))
+        assertTrue("summer is warmer than winter", (summer.red - summer.blue) > (winter.red - winter.blue))
+        // Day palettes stay light in every season.
+        for (season in Season.entries) {
+            val day = DynamicTheme.colorScheme(false, DayPhase.DAY, WeatherKind.CLEAR, season = season)
+            assertTrue("day background too dark with $season", luminance(day.background) > 0.5f)
+        }
+    }
+}
+
+/** [SunMath.season]: northern/southern hemisphere seasons from the date. */
+class SeasonTest {
+
+    private fun utc(y: Int, mo: Int, d: Int): Long =
+        OffsetDateTime.of(y, mo, d, 12, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    private val paris = 48.85
+    private val sydney = -33.87
+
+    @Test
+    fun northernHemisphereMonthsMapToSeasons() {
+        assertEquals(Season.WINTER, SunMath.season(paris, utc(2026, 1, 15)))
+        assertEquals(Season.WINTER, SunMath.season(paris, utc(2026, 2, 20)))
+        assertEquals(Season.SPRING, SunMath.season(paris, utc(2026, 3, 20)))
+        assertEquals(Season.SPRING, SunMath.season(paris, utc(2026, 5, 10)))
+        assertEquals(Season.SUMMER, SunMath.season(paris, utc(2026, 6, 21)))
+        assertEquals(Season.SUMMER, SunMath.season(paris, utc(2026, 8, 31)))
+        assertEquals(Season.AUTUMN, SunMath.season(paris, utc(2026, 9, 1)))
+        assertEquals(Season.AUTUMN, SunMath.season(paris, utc(2026, 11, 30)))
+        assertEquals(Season.WINTER, SunMath.season(paris, utc(2026, 12, 21)))
+    }
+
+    @Test
+    fun southernHemisphereFlipsTheSeasons() {
+        assertEquals(Season.SUMMER, SunMath.season(sydney, utc(2026, 1, 15)))
+        assertEquals(Season.AUTUMN, SunMath.season(sydney, utc(2026, 4, 15)))
+        assertEquals(Season.WINTER, SunMath.season(sydney, utc(2026, 7, 15)))
+        assertEquals(Season.SPRING, SunMath.season(sydney, utc(2026, 10, 15)))
+    }
+
+    @Test
+    fun labelsExist() {
+        assertEquals("Winter", Season.WINTER.label)
+        assertEquals("Spring", Season.SPRING.label)
+        assertEquals("Summer", Season.SUMMER.label)
+        assertEquals("Autumn", Season.AUTUMN.label)
+    }
 }

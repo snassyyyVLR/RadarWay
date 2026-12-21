@@ -57,6 +57,7 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_OVERSPEED_TOLERANCE, overspeedToleranceKmh)
     obj.put(KEY_SPEED_LIMIT_LOOKUP, speedLimitLookupEnabled)
     obj.put(KEY_AVOID_TOLLS, avoidTolls)
+    obj.put(KEY_AVOID_ROAD_CLOSURES, avoidRoadClosures)
     obj.put(KEY_SHOW_RISK_ROUTE, showRiskRoute)
     obj.put(KEY_USE_FUSED_LOCATION, useFusedLocation)
     obj.put(KEY_THEME_MODE, themeMode.name)
@@ -64,6 +65,7 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_KEEP_SCREEN_ON, keepScreenOn)
     obj.put(KEY_ONBOARDING_DONE, onboardingDone)
     obj.put(KEY_VOICE_GUIDANCE_ENABLED, voiceGuidanceEnabled)
+    obj.put(KEY_VOICE_LESS_CHATTY, voiceLessChatty)
     obj.put(KEY_ALERT_VOICE_ENABLED, alertVoiceEnabled)
     obj.put(KEY_ALERT_VOICE_OUTSIDE_NAV, alertVoiceOutsideNavigation)
     obj.put(KEY_NIGHT_DIMMING_ENABLED, nightDimmingEnabled)
@@ -114,6 +116,7 @@ fun settingsFromJson(json: String?): AppSettings {
         overspeedToleranceKmh = obj.int(KEY_OVERSPEED_TOLERANCE, defaults.overspeedToleranceKmh).coerceIn(0, 40),
         speedLimitLookupEnabled = obj.bool(KEY_SPEED_LIMIT_LOOKUP, defaults.speedLimitLookupEnabled),
         avoidTolls = obj.bool(KEY_AVOID_TOLLS, defaults.avoidTolls),
+        avoidRoadClosures = obj.bool(KEY_AVOID_ROAD_CLOSURES, defaults.avoidRoadClosures),
         showRiskRoute = obj.bool(KEY_SHOW_RISK_ROUTE, defaults.showRiskRoute),
         useFusedLocation = obj.bool(KEY_USE_FUSED_LOCATION, defaults.useFusedLocation),
         themeMode = ThemeMode.fromName(obj.nullableText(KEY_THEME_MODE)),
@@ -121,6 +124,7 @@ fun settingsFromJson(json: String?): AppSettings {
         keepScreenOn = obj.bool(KEY_KEEP_SCREEN_ON, defaults.keepScreenOn),
         onboardingDone = obj.bool(KEY_ONBOARDING_DONE, defaults.onboardingDone),
         voiceGuidanceEnabled = obj.bool(KEY_VOICE_GUIDANCE_ENABLED, defaults.voiceGuidanceEnabled),
+        voiceLessChatty = obj.bool(KEY_VOICE_LESS_CHATTY, defaults.voiceLessChatty),
         alertVoiceEnabled = obj.bool(KEY_ALERT_VOICE_ENABLED, defaults.alertVoiceEnabled),
         alertVoiceOutsideNavigation = obj.bool(KEY_ALERT_VOICE_OUTSIDE_NAV, defaults.alertVoiceOutsideNavigation),
         nightDimmingEnabled = obj.bool(KEY_NIGHT_DIMMING_ENABLED, defaults.nightDimmingEnabled),
@@ -168,6 +172,7 @@ private const val KEY_OVERSPEED_FLASH_COUNT = "overspeedFlashCount"
 private const val KEY_OVERSPEED_TOLERANCE = "overspeedToleranceKmh"
 private const val KEY_SPEED_LIMIT_LOOKUP = "speedLimitLookupEnabled"
 private const val KEY_AVOID_TOLLS = "avoidTolls"
+private const val KEY_AVOID_ROAD_CLOSURES = "avoidRoadClosures"
 private const val KEY_SHOW_RISK_ROUTE = "showRiskRoute"
 private const val KEY_USE_FUSED_LOCATION = "useFusedLocation"
 private const val KEY_THEME_MODE = "themeMode"
@@ -175,6 +180,7 @@ private const val KEY_ROTATE_MAP_WITH_HEADING = "rotateMapWithHeading"
 private const val KEY_KEEP_SCREEN_ON = "keepScreenOn"
 private const val KEY_ONBOARDING_DONE = "onboardingDone"
 private const val KEY_VOICE_GUIDANCE_ENABLED = "voiceGuidanceEnabled"
+private const val KEY_VOICE_LESS_CHATTY = "voiceLessChatty"
 private const val KEY_ALERT_VOICE_ENABLED = "alertVoiceEnabled"
 private const val KEY_ALERT_VOICE_OUTSIDE_NAV = "alertVoiceOutsideNavigation"
 private const val KEY_NIGHT_DIMMING_ENABLED = "nightDimmingEnabled"

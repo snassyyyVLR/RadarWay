@@ -26,8 +26,10 @@ import com.radarway.app.core.RiskModel
 import com.radarway.app.core.RiskSnapshot
 import com.radarway.app.core.RoadLine
 import com.radarway.app.core.SabreAlert
+import com.radarway.app.core.SpeedFilter
 import com.radarway.app.core.ThemeMode
 import com.radarway.app.core.dedupeKey
+import com.radarway.app.core.isRoadClosure
 import com.radarway.app.data.RadarRepository
 import com.radarway.app.data.SettingsStore
 import com.radarway.app.data.SpeedLimit
@@ -52,6 +54,7 @@ import com.radarway.app.nav.TravelMode
 import com.radarway.app.nav.ValhallaRouter
 import com.radarway.app.nav.VoiceAnnouncer
 import com.radarway.app.nav.AlertVoiceAnnouncer
+import com.radarway.app.nav.ClosureMath
 import com.radarway.app.nav.LaneGuidanceParser
 import com.radarway.app.nav.recalculatedText
 import com.radarway.app.nav.reroutingText
@@ -538,6 +541,55 @@ class DriveEngine(context: Context) {
         }
     }
 
+    /** Current road-closure alert positions (road closures, lane closures, roadworks). */
+    private fun closurePoints(): List<LatLon> = allAlertsSnapshot
+        .filter { it.type.isRoadClosure && it.lat.isFinite() && it.lon.isFinite() }
+        .map { LatLon(it.lat, it.lon) }
+
+    /** The alert currently shown on the map with [key] (its dedupe key), or null when it is gone. */
+    fun alertByKey(key: String): SabreAlert? = allAlertsSnapshot.firstOrNull { it.dedupeKey() == key }
+
+    /**
+     * Re-computes the active route from the driver's current position to the plan's destination
+     * (same stops, mode and avoid-tolls), optionally excluding [excludeLocations] (road closures).
+     * Among the returned options the first one clear of [clearOf] points wins (else the best
+     * option). Updates the active navigation and the map, resets the voice announcers; returns
+     * true when a new route was applied. Messages/announcements are left to the caller.
+     */
+    private suspend fun rerouteActive(
+        nav: ActiveNavigation,
+        loc: DriverLocation,
+        excludeLocations: List<LatLon> = emptyList(),
+        clearOf: List<LatLon> = emptyList()
+    ): Boolean {
+        val origin = LatLon(loc.lat, loc.lon)
+        val query = RouteQuery(
+            origin = origin,
+            stops = nav.plan.stops,
+            mode = nav.plan.mode,
+            avoidTolls = nav.plan.avoidTolls,
+            excludeLocations = excludeLocations
+        )
+        val candidates = router.route(query)
+        val options = RouteMath.buildOptions(candidates, nav.plan.mode, false) { 0.0 }
+        val preferred = if (clearOf.isEmpty()) {
+            emptyList()
+        } else {
+            options.filter { ClosureMath.closuresOnPath(clearOf, it.geometry).isEmpty() }
+        }
+        val best = preferred.firstOrNull() ?: options.firstOrNull() ?: return false
+        val newPlan = nav.plan.copy(
+            origin = origin,
+            options = options,
+            generatedAtMs = System.currentTimeMillis()
+        )
+        _activeNav.value = nav.copy(plan = newPlan, option = best)
+        mapController?.showRoute(best.geometry, emptyList(), nav.plan.destination)
+        voiceAnnouncer.reset()
+        alertVoiceAnnouncer.reset()
+        return true
+    }
+
     /** Risk per 100 km of [candidate] against the current official radars and SABRE alerts. */
     fun routeRisk(candidate: RouteCandidate): Double = RiskModel.routeRiskPer100Km(
         geometry = candidate.geometry,
@@ -808,8 +860,7 @@ class DriveEngine(context: Context) {
             var lastRiskMs = 0L
             var lastNotifMs = 0L
             var lastNotifContent: DriveNotificationContent? = null
-            var stationarySinceMs = 0L
-            var lowPowerActive = false
+            val speedFilter = SpeedFilter()
             val counters = SessionCounters()
             // Relevance-filter cache: the filter projects the whole national alert list on the
             // route/current road, which is far too heavy for the 100 ms tick. It is recomputed
@@ -877,30 +928,15 @@ class DriveEngine(context: Context) {
                             }
                         }
 
-                        // Speed, speed limit, overspeed.
-                        val speedKmh = speedKmhOf(loc.speedMps)
-                        // Battery/motion awareness: after 30 s below 2 km/h drop the location provider
-                        // to its low-power cadence; back to full rate above 7 km/h.
-                        val movingNow = (speedKmh ?: 0.0) >= 2.0
-                        if (!movingNow) {
-                            if (stationarySinceMs == 0L) stationarySinceMs = now
-                            if (!lowPowerActive && now - stationarySinceMs >= 30_000L) {
-                                lowPowerActive = true
-                                try {
-                                    provider.setLowPowerMode(true)
-                                } catch (_: Throwable) {
-                                }
-                            }
-                        } else {
-                            stationarySinceMs = 0L
-                            if (lowPowerActive && (speedKmh ?: 0.0) >= 7.0) {
-                                lowPowerActive = false
-                                try {
-                                    provider.setLowPowerMode(false)
-                                } catch (_: Throwable) {
-                                }
-                            }
-                        }
+                        // Speed, speed limit, overspeed. The raw GPS speed is filtered: single-fix
+                        // spikes (e.g. 40 → 100 km/h for one second) are rejected as impossible
+                        // accelerations and the last samples are median-smoothed, so the overspeed
+                        // flash no longer fires randomly while under the limit.
+                        val rawSpeedKmh = speedKmhOf(loc.speedMps)
+                        val speedKmh = speedFilter.update(rawSpeedKmh, now)
+                        // Location always runs at full cadence (1 s / high accuracy): slowing it down
+                        // when "stopped" broke re-inserting into traffic after a turn and at the
+                        // start of a route (gates, parking…), so no low-power location mode here.
                         val limitKmh = _speedLimit.value?.limitKmh
                         val signal = overspeedGuard.update(speedKmh, limitKmh, now, current.overspeedToleranceKmh)
                         val isOver = overspeedGuard.active
@@ -971,7 +1007,7 @@ class DriveEngine(context: Context) {
                         // Persistent foreground notification: current instruction / status + speed (1 Hz).
                         if (now - lastNotifMs >= 1_000L) {
                             lastNotifMs = now
-                            val speed = speedKmhOf(loc.speedMps)
+                            val speed = speedKmh
                             val limit = _speedLimit.value?.limitKmh
                             val speedLine = buildString {
                                 if (speed != null && speed >= 0.0) append("${speed.roundToInt()} km/h")
@@ -1029,6 +1065,9 @@ class DriveEngine(context: Context) {
             var offRouteTicks = 0
             var lastRerouteMs = 0L
             var lastAnnouncedStep = -1
+            var lastClosureRerouteMs = 0L
+            var lastClosureRerouteKeys = ""
+            var lastClosureAttemptAt: LatLon? = null
             while (isActive) {
                 try {
                     val nav = _activeNav.value
@@ -1062,11 +1101,11 @@ class DriveEngine(context: Context) {
                             val offRoute = progress.offRouteMeters > NavMath.OFF_ROUTE_METERS
                             if (offRoute) offRouteTicks++ else offRouteTicks = 0
                             val now = System.currentTimeMillis()
+                            val rrSettings = settingsStore.settings.value
                             if (offRouteTicks >= 4 && now - lastRerouteMs > 12_000L) {
                                 offRouteTicks = 0
                                 lastRerouteMs = now
                                 _navMessage.value = "Off route — rerouting…"
-                                val rrSettings = settingsStore.settings.value
                                 if (rrSettings.voiceGuidanceEnabled) {
                                     try {
                                         ttsSpeaker.speak(reroutingText(rrSettings.directionsLanguage.tag))
@@ -1074,26 +1113,14 @@ class DriveEngine(context: Context) {
                                     }
                                 }
                                 try {
-                                    val query = RouteQuery(
-                                        origin = LatLon(loc.lat, loc.lon),
-                                        stops = nav.plan.stops,
-                                        mode = nav.plan.mode,
-                                        avoidTolls = nav.plan.avoidTolls
-                                    )
-                                    val candidates = router.route(query)
-                                    val options = RouteMath.buildOptions(candidates, nav.plan.mode, false) { 0.0 }
-                                    val best = options.firstOrNull()
-                                    if (best != null) {
-                                        val newPlan = nav.plan.copy(
-                                            origin = LatLon(loc.lat, loc.lon),
-                                            options = options,
-                                            generatedAtMs = now
-                                        )
-                                        _activeNav.value = nav.copy(plan = newPlan, option = best)
-                                        mapController?.showRoute(best.geometry, emptyList(), nav.plan.destination)
+                                    val closures = if (rrSettings.avoidRoadClosures && nav.plan.mode == TravelMode.DRIVING) {
+                                        closurePoints()
+                                    } else {
+                                        emptyList()
+                                    }
+                                    val ok = rerouteActive(nav, loc, excludeLocations = closures, clearOf = closures)
+                                    if (ok) {
                                         _navMessage.value = "Route recalculated"
-                                        voiceAnnouncer.reset()
-                                        alertVoiceAnnouncer.reset()
                                         if (rrSettings.voiceGuidanceEnabled) {
                                             try {
                                                 ttsSpeaker.speak(recalculatedText(rrSettings.directionsLanguage.tag))
@@ -1107,6 +1134,65 @@ class DriveEngine(context: Context) {
                                     throw e
                                 } catch (e: Exception) {
                                     _navMessage.value = "Reroute failed: ${e.message ?: "network error"}"
+                                }
+                            }
+                            // Road closure on the active route: re-route around it automatically
+                            // (when "Avoid road closures" is on, driving only).
+                            if (rrSettings.avoidRoadClosures && nav.plan.mode == TravelMode.DRIVING) {
+                                val closureAlerts = allAlertsSnapshot.filter {
+                                    it.type.isRoadClosure && it.lat.isFinite() && it.lon.isFinite()
+                                }
+                                if (closureAlerts.isNotEmpty()) {
+                                    val points = closureAlerts.map { LatLon(it.lat, it.lon) }
+                                    val onPath = ClosureMath.closuresAhead(points, route.geometry, progress.nearestIndex)
+                                    if (onPath.isNotEmpty()) {
+                                        // Stable signature of the closures blocking the remaining route.
+                                        val signature = closureAlerts
+                                            .filter { a -> onPath.any { p -> p.lat == a.lat && p.lon == a.lon } }
+                                            .map { it.dedupeKey() }
+                                            .sorted()
+                                            .joinToString("|")
+                                        val driverNow = LatLon(loc.lat, loc.lon)
+                                        val movedEnough = lastClosureAttemptAt == null ||
+                                            Geo.distanceMeters(lastClosureAttemptAt!!, driverNow) >= CLOSURE_REROUTE_MIN_MOVE_METERS
+                                        val canTry = signature != lastClosureRerouteKeys ||
+                                            now - lastClosureRerouteMs >= CLOSURE_REROUTE_COOLDOWN_MS
+                                        if (movedEnough && canTry) {
+                                            lastClosureRerouteMs = now
+                                            lastClosureRerouteKeys = signature
+                                            lastClosureAttemptAt = driverNow
+                                            _navMessage.value = "Road closure ahead — rerouting…"
+                                            if (rrSettings.voiceGuidanceEnabled) {
+                                                try {
+                                                    ttsSpeaker.speak(reroutingText(rrSettings.directionsLanguage.tag))
+                                                } catch (_: Throwable) {
+                                                }
+                                            }
+                                            try {
+                                                val ok = rerouteActive(
+                                                    nav,
+                                                    loc,
+                                                    excludeLocations = points,
+                                                    clearOf = points
+                                                )
+                                                if (ok) {
+                                                    _navMessage.value = "Road closure ahead — route recalculated"
+                                                    if (rrSettings.voiceGuidanceEnabled) {
+                                                        try {
+                                                            ttsSpeaker.speak(recalculatedText(rrSettings.directionsLanguage.tag))
+                                                        } catch (_: Throwable) {
+                                                        }
+                                                    }
+                                                } else {
+                                                    _navMessage.value = "Road closure ahead — reroute failed"
+                                                }
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                _navMessage.value = "Road closure reroute failed: ${e.message ?: "network error"}"
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             val currentStep = route.steps.getOrNull(progress.currentStepIndex)
@@ -1148,7 +1234,8 @@ class DriveEngine(context: Context) {
                                 val stepChanged = progress.currentStepIndex != lastAnnouncedStep
                                 lastAnnouncedStep = progress.currentStepIndex
                                 if (stepChanged && upcomingInstruction.isNotBlank() &&
-                                    progress.distanceToNextManeuverMeters > VoiceAnnouncer.DEFAULT_FAR_METERS
+                                    progress.distanceToNextManeuverMeters > VoiceAnnouncer.DEFAULT_FAR_METERS &&
+                                    !voiceSettings.voiceLessChatty
                                 ) {
                                     val text = maneuverSentence(
                                         progress.distanceToNextManeuverMeters,
@@ -1161,7 +1248,8 @@ class DriveEngine(context: Context) {
                                     stepIndex = progress.currentStepIndex,
                                     distanceToManeuverMeters = progress.distanceToNextManeuverMeters,
                                     instruction = upcomingInstruction,
-                                    maneuverType = upcomingType
+                                    maneuverType = upcomingType,
+                                    lessChatty = voiceSettings.voiceLessChatty
                                 )
                                 for (cue in cues) ttsSpeaker.speak(cue.text)
                             }
@@ -1250,6 +1338,12 @@ private const val RELEVANCE_REFRESH_METERS: Double = 20.0
 
 /** Free-driving relevance is also recomputed when the heading turned by this many degrees. */
 private const val RELEVANCE_HEADING_TURN_DEG: Double = 20.0
+
+/** Cooldown between automatic "road closure on the route" re-routes (milliseconds). */
+private const val CLOSURE_REROUTE_COOLDOWN_MS = 45_000L
+
+/** A closure re-route is only retried once the driver moved this many metres since the last try. */
+private const val CLOSURE_REROUTE_MIN_MOVE_METERS = 300.0
 
 /** True when a free-driving heading changed enough to require a new relevance filter pass. */
 private fun relevanceHeadingTurned(previous: Double?, current: Double?): Boolean {

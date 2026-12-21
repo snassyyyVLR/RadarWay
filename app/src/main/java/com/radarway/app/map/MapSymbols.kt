@@ -397,11 +397,12 @@ object MapSymbols {
         val bitmap = Bitmap.createBitmap(MANEUVER_SIZE, MANEUVER_SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.save()
-        // Slightly enlarge the 72 px glyph so it covers the route stroke it is drawn over.
-        canvas.scale(1.12f, 1.12f, MANEUVER_SIZE / 2f, MANEUVER_SIZE / 2f)
+        // Fill the 72 px canvas with the arrow (the 72 px path box only uses its middle ~40 px, and
+        // at iconSize 1 the arrow looked tiny against the route stroke it is drawn over).
+        canvas.scale(1.7f, 1.7f, MANEUVER_SIZE / 2f, MANEUVER_SIZE / 2f)
         // Dark halo (route casing colour) underneath the white arrow.
-        drawArrow(canvas, kind, COLOR_MANEUVER_OUTLINE, 12f)
-        drawArrow(canvas, kind, WHITE, 6f)
+        drawArrow(canvas, kind, COLOR_MANEUVER_OUTLINE, 9f)
+        drawArrow(canvas, kind, WHITE, 4.5f)
         canvas.restore()
         return bitmap
     }

@@ -5,7 +5,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathNode
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
 
 /**
  * Valhalla manoeuvre type codes (its `DirectionsType` enum), used to pick the Material Symbols
@@ -47,6 +53,42 @@ object ManeuverType {
 
 private val maneuverCache = HashMap<Int, ImageVector>()
 
+/**
+ * Material Symbols path data lives in a 960×960 viewport whose Y axis runs from -960 (top) to 0
+ * (bottom) — i.e. `viewBox="0 -960 960 960"`. Compose's [ImageVector] viewport always starts at
+ * (0, 0), so a 24×24 viewport (as used for the Lucide icon sets) pushed every coordinate far
+ * outside the viewport and the arrow glyphs rendered as nothing at all. The builder below uses a
+ * 960×960 viewport and shifts Y by +960 inside a group so the glyph is actually in view.
+ */
+private fun buildManeuverVector(name: String, paths: List<IconPath>): ImageVector {
+    val builder = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 960f,
+        viewportHeight = 960f
+    )
+    builder.addGroup(name = "maneuver", translationY = 960f)
+    for (iconPath in paths) {
+        val nodes: List<PathNode> = try {
+            addPathNodes(iconPath.data)
+        } catch (_: Throwable) {
+            continue
+        }
+        builder.addPath(
+            pathData = nodes,
+            fill = if (iconPath.filled) SolidColor(Color.Black) else null,
+            stroke = if (iconPath.filled) null else SolidColor(Color.Black),
+            // Stroke width in 960-viewport units (≈ 2 units in a 24 viewport), for outline glyphs.
+            strokeLineWidth = 80f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        )
+    }
+    builder.clearGroup()
+    return builder.build()
+}
+
 /** Material Symbols vector for a Valhalla manoeuvre type (falls back to "straight"). */
 fun maneuverImageVector(type: Int): ImageVector = synchronized(maneuverCache) {
     maneuverCache.getOrPut(type) {
@@ -59,7 +101,7 @@ fun maneuverImageVector(type: Int): ImageVector = synchronized(maneuverCache) {
         val paths = ManeuverIconPaths.BY_TYPE[glyphType]
             ?: ManeuverIconPaths.BY_TYPE[ManeuverType.CONTINUE]
             ?: emptyList()
-        buildIconVector("maneuver_$type", paths)
+        buildManeuverVector("maneuver_$type", paths)
     }
 }
 

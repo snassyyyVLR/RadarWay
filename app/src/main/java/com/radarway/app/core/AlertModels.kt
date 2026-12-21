@@ -107,3 +107,12 @@ enum class AlertType(
         }
     }
 }
+
+/**
+ * True for alert types that mean the road (part of it or all of it) is closed: road closures
+ * reported through SABRE (`ROAD_CLOSED*` wires map to [AlertType.HARARD_ON_ROAD_LANE_CLOSED]),
+ * lane closures and roadworks. Used by "Avoid road closures": routing excludes them and
+ * navigation re-routes when one sits on the active route.
+ */
+val AlertType.isRoadClosure: Boolean
+    get() = this == AlertType.HARARD_ON_ROAD_LANE_CLOSED || this == AlertType.HAZRAD_ON_ROAD_CONSTRUCTION

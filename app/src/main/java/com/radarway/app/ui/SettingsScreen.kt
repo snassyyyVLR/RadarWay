@@ -847,6 +847,10 @@ private fun NavigationSection(
 ) {
     Section(title = "Navigation") {
         SwitchRow("Avoid tolls", settings.avoidTolls) { onSetting(settings.copy(avoidTolls = it)) }
+        SwitchRow("Avoid road closures", settings.avoidRoadClosures) {
+            onSetting(settings.copy(avoidRoadClosures = it))
+        }
+        HintText("Routes around reported road closures that sit on your path, and re-routes automatically while navigating when a closure is detected on the active route.")
         SwitchRow("Lowest police/radar risk route", settings.showRiskRoute) {
             onSetting(settings.copy(showRiskRoute = it))
         }

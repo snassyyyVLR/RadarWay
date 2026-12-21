@@ -1,8 +1,20 @@
-# RadarWay — reskin fork summary (v0.12)
+# RadarWay — reskin fork summary (v0.13)
 
-**Artifact (this fork, 0.12):** `dist/RadarWay-0.12-arm64-v8a.apk` (15.8 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.12.apk`. `com.radarway.app` ·
-versionName `0.12` · versionCode 16 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.13):** `dist/RadarWay-0.13-arm64-v8a.apk` (15.9 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.13.apk`. `com.radarway.app` ·
+versionName `0.13` · versionCode 17 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.13 additions
+
+- Spoken directions sheet on the map: `ui/SpokenDirectionsSheet.kt` (`SpokenDirectionsPanel`), `VoiceMode` + `AppSettings.voiceMode` / `withVoiceMode`, `voiceLessChatty`; `VoiceAnnouncer.onProgress(..., lessChatty)` skips the far cue.
+- Alert info card: `core/AlertInfoFormat.kt`, `ui/AlertInfoSheet.kt`, tap handler in `RadarWayMapController.onAlertTap` (dedupe key from `properties.id`), `DriveEngine.alertByKey`, wired in MainActivity (scrim + sheet).
+- Avoid road closures: `avoidRoadClosures` setting (Settings → Navigation), `AlertType.isRoadClosure`, `nav/ClosureMath.kt`, `RouteQuery.excludeLocations` → Valhalla `exclude_locations`, planner filtering, in-nav automatic re-route (`DriveEngine.rerouteActive`).
+- POI search: `nav/SearchCategories.kt` expanded keyword/category table + `photonTag`, `nav/OverpassPoiClient.kt` text clauses (name/brand/operator, accent-flexible regex, brand/operator name fallback, larger pool), `PhotonClient` `osm_tag`, `PlaceRanking` keeps category POIs.
+- Dynamic zoom: `map/AutoZoom.kt` (limit-driven zoom buckets, eased), `followCamera` honours the explicit zoom, cursor loop passes the eased zoom.
+- Bigger on-road turn arrows (MapSymbols 1.7× glyph + layer icon size).
+- Theme: single night flag + dynamic palette resolved in `RadarWayApp` (UI and map agree); `SunMath.season` + seasonal tint in `DynamicTheme`.
+- On-road fixes: no stationary low-power location downgrade; `NavMath.progress` off-route distance to segments (not vertices); `core/SpeedFilter.kt` rejects GPS speed spikes; `ui/ManeuverGlyph.kt` renders Material Symbols on a 960 viewport (+960 Y translation) so banner/steps/lane arrows appear; maneuver SVG viewBox fixed.
+- 552 unit tests green.
 
 ## v0.12 additions
 

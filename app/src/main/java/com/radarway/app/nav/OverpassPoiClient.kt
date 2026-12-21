@@ -3,6 +3,7 @@ package com.radarway.app.nav
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -13,9 +14,11 @@ import org.json.JSONObject
  * Overpass API POI search: adds the shop/amenity/tourism coverage that Photon lacks.
  *
  * Two query modes:
- * - free text: matches the query against `name` (and, when the query refers to a known category
- *   such as "boulangerie" or "station services", against the category's OSM tags instead — plus a
- *   name OR when extra words are present, e.g. "boulangerie Marie");
+ * - free text: matches the query against `name`, `brand` or `operator` (case- and
+ *   accent-insensitive, with optional spaces/hyphens so "total energies" finds "TotalEnergies")
+ *   restricted to POI-tagged features; when the query refers to a known category such as
+ *   "boulangerie" or "station services", the category's OSM tags are matched instead — plus the
+ *   text clauses when extra words are present, e.g. "boulangerie Marie";
  * - corridor: the same search around a union of points sampled along a route so POIs within
  *   [searchAlong]'s radius of any point of the trip are returned.
  *
@@ -42,11 +45,11 @@ class OverpassPoiClient(
 ) {
 
     /**
-     * Searches named POI features within [radiusM] metres of [near]. A category query
+     * Searches POI features within [radiusM] metres of [near]. A category query
      * ("boulangerie", "toilettes"…) is matched on OSM tags rather than on `name`; any other query
-     * is matched against `name`. Results are sorted by distance from [near] and capped at [limit].
-     * Never throws except coroutine cancellation; returns an empty list when every endpoint fails
-     * or the query is too short.
+     * is matched against `name`, `brand` and `operator`. Results are sorted by distance from
+     * [near] and capped at [limit]. Never throws except coroutine cancellation; returns an empty
+     * list when every endpoint fails or the query is too short.
      */
     suspend fun search(query: String, near: LatLon, radiusM: Int = 15000, limit: Int = 30): List<Place> {
         val text = query.trim()
@@ -101,27 +104,27 @@ class OverpassPoiClient(
                 continue
             }
             if (!body.contains("\"elements\"")) continue
-            // The QL already caps `out`; parse everything returned, then sort and cap locally.
+            // The QL asks for several times `limit` results (capped at 200) because Overpass does
+            // not order by distance; parse everything returned, then sort and cap locally.
             return order(parseResponse(body, Int.MAX_VALUE)).take(limit)
         }
         return emptyList()
     }
 
+    /**
+     * Overpass `out` cap: ask for `limit` × [OUT_CAP_FACTOR] elements (bounded to [MAX_OUT_CAP])
+     * so that the nearest matches survive the local distance sort even when Overpass returns
+     * features in id order.
+     */
+    private fun outCap(limit: Int): Int =
+        (limit.coerceIn(1, MAX_OUT_CAP) * OUT_CAP_FACTOR).coerceAtMost(MAX_OUT_CAP)
+
     internal fun buildQuery(query: String, near: LatLon, radiusM: Int, limit: Int): String {
         val radius = radiusM.coerceIn(100, 60_000)
-        val cap = limit.coerceIn(1, 200)
         val around = "(around:$radius,${formatCoord(near)})"
-        val category = SearchCategories.match(query)
-        val clauses = ArrayList<String>()
-        if (category != null) {
-            clauses += categoryClauses(category, around)
-            // "boulangerie Marie": still OR a name match for the full text so a specific shop
-            // whose tags are missing/different is not lost. Pure category queries stay tag-only.
-            if (!SearchCategories.isPureCategoryQuery(query)) clauses += nameClause(query, around)
-        } else {
-            clauses += nameClause(query, around)
-        }
-        return "[out:json][timeout:8];(" + clauses.joinToString(";") + ";);out tags center $cap;"
+        return "[out:json][timeout:8];(" +
+            clausesFor(query, around).joinToString(";") +
+            ";);out tags center ${outCap(limit)};"
     }
 
     internal fun buildCorridorQuery(
@@ -131,7 +134,6 @@ class OverpassPoiClient(
         limit: Int
     ): String {
         val radius = radiusM.coerceIn(100, 60_000)
-        val cap = limit.coerceIn(1, 200)
         var step = radius.toDouble()
         var points = sampleCorridor(corridor, step)
         if (points.isEmpty()) return ""
@@ -142,19 +144,28 @@ class OverpassPoiClient(
             val resampled = sampleCorridor(corridor, step)
             if (resampled.isNotEmpty()) points = resampled
         }
-        val category = SearchCategories.match(query)
-        val includeName = category == null || !SearchCategories.isPureCategoryQuery(query)
         val clauses = ArrayList<String>()
         for (point in points) {
-            val around = "(around:$radius,${formatCoord(point)})"
-            if (category != null) {
-                clauses += categoryClauses(category, around)
-                if (includeName) clauses += nameClause(query, around)
-            } else {
-                clauses += nameClause(query, around)
-            }
+            clauses += clausesFor(query, "(around:$radius,${formatCoord(point)})")
         }
-        return "[out:json][timeout:8];(" + clauses.joinToString(";") + ";);out tags center $cap;"
+        return "[out:json][timeout:8];(" +
+            clauses.joinToString(";") +
+            ";);out tags center ${outCap(limit)};"
+    }
+
+    /** Overpass clauses for one `around` anchor: category tags and/or name/brand/operator text. */
+    private fun clausesFor(query: String, around: String): List<String> {
+        val category = SearchCategories.match(query)
+        val clauses = ArrayList<String>()
+        if (category != null) {
+            clauses += categoryClauses(category, around)
+            // "boulangerie Marie": still OR text matches for the full query so a specific shop
+            // whose tags are missing/different is not lost. Pure category queries stay tag-only.
+            if (!SearchCategories.isPureCategoryQuery(query)) clauses += textClauses(query, around)
+        } else {
+            clauses += textClauses(query, around)
+        }
+        return clauses
     }
 
     /**
@@ -204,6 +215,12 @@ class OverpassPoiClient(
         return out
     }
 
+    /**
+     * Parses an Overpass JSON response. Elements without coordinates or tags are skipped.
+     * The name falls back through `brand` → `operator` → `ref` → the category label (e.g.
+     * "Fuel station") so unnamed fuel stations, parkings and toilets are not dropped; only
+     * elements with no usable tag at all are skipped.
+     */
     internal fun parseResponse(json: String, limit: Int = 30): List<Place> {
         if (json.isBlank() || limit <= 0) return emptyList()
         val root = try {
@@ -223,11 +240,14 @@ class OverpassPoiClient(
             if (lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
 
             val tags = element.optJSONObject("tags") ?: continue
-            val name = tags.optString("name").trim()
-            if (name.isEmpty()) continue
-
             val category = categoryLabel(tags)
-            val displayName = if (category.isNotEmpty()) "$name, $category" else name
+            val name = firstTag(tags, "name", "brand", "operator", "ref").ifEmpty { category }
+            if (name.isEmpty()) continue
+            val displayName = if (category.isNotEmpty() && !name.equals(category, ignoreCase = true)) {
+                "$name, $category"
+            } else {
+                name
+            }
             out += Place(
                 name = name,
                 displayName = displayName,
@@ -241,16 +261,18 @@ class OverpassPoiClient(
     }
 
     private fun categoryClauses(category: PoiCategory, around: String): List<String> {
-        val clauses = ArrayList<String>(2)
-        clauses += "nwr${SearchCategories.categoryFilter(category)}$around"
-        // Tourist attractions also cover OSM `historic` features (castles, monuments, ruins…).
-        if (category.id == "attraction") clauses += "nwr[\"historic\"]$around"
-        return clauses
+        val filters = ArrayList<String>(2)
+        filters += category.overpassFilter
+        filters += category.extraOverpassFilters
+        return filters.map { filter -> "nwr$filter$around" }
     }
 
-    private fun nameClause(query: String, around: String): String {
-        val escaped = escapeRegex(query)
-        return "nwr[\"name\"~\"$escaped\",i]$around[\"~\"^($POI_KEYS)${'$'}\"~\".\"]"
+    /** `name` OR `brand` OR `operator` matching the full query, restricted to POI keys. */
+    private fun textClauses(query: String, around: String): List<String> {
+        val regex = buildTextRegex(query)
+        return TEXT_KEYS.map { key ->
+            """nwr["$key"~"$regex",i]$POI_KEY_FILTER$around"""
+        }
     }
 
     private fun formatCoord(point: LatLon): String =
@@ -262,11 +284,21 @@ class OverpassPoiClient(
             "amenity", "shop", "tourism", "leisure", "office", "healthcare", "historic",
             "craft", "aeroway", "public_transport", "emergency", "education", "sport"
         )
-        private const val POI_KEYS = "amenity|shop|tourism|leisure|office|healthcare|historic|" +
-            "craft|aeroway|public_transport|emergency|education|sport"
+        /** Overpass filter keeping only features carrying at least one POI key (any value). */
+        private const val POI_KEY_FILTER =
+            "[~\"^(amenity|shop|tourism|leisure|office|healthcare|historic|craft|aeroway|public_transport|emergency|education|sport)\$\"~\".\"]"
+
+        /** Tag keys matched for free-text queries, in fallback priority order. */
+        private val TEXT_KEYS = listOf("name", "brand", "operator")
 
         /** Upper bound of corridor sample points baked into one Overpass query URL. */
         const val MAX_CORRIDOR_POINTS = 200
+
+        /** Maximum number of elements requested from Overpass per query. */
+        const val MAX_OUT_CAP = 200
+
+        /** Request several times the caller's limit so the local distance sort has a full pool. */
+        const val OUT_CAP_FACTOR = 4
 
         private val REGEX_META = """\.^$|?*+()[]{}""".toSet()
 
@@ -281,14 +313,80 @@ class OverpassPoiClient(
             return sb.toString()
         }
 
-        private fun categoryLabel(tags: JSONObject): String {
-            for (key in POI_KEY_LIST) {
+        /**
+         * Builds an Overpass regex matching [query] in a name/brand/operator: accents stripped
+         * and matched through character classes ("patisserie" matches "Pâtisserie"), and spaces
+         * turned into optional separators so "total energies" matches "TotalEnergies" while
+         * "gare de sens" still matches "Gare de Sens".
+         */
+        internal fun buildTextRegex(query: String): String {
+            val decomposed = Normalizer.normalize(query, Normalizer.Form.NFD)
+            val stripped = decomposed.replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
+            val tokens = stripped.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) return escapeRegex(query)
+            val sb = StringBuilder()
+            for ((index, token) in tokens.withIndex()) {
+                if (index > 0) sb.append(SEPARATOR_PATTERN)
+                for (ch in token) appendRegexChar(sb, ch)
+            }
+            return sb.toString()
+        }
+
+        /** Optional separator between query words: space, underscore, apostrophe, dot, hyphen. */
+        private const val SEPARATOR_PATTERN = "[ _'.-]?"
+
+        private fun appendRegexChar(sb: StringBuilder, ch: Char) {
+            when (ch) {
+                'a' -> sb.append("[aàâä]")
+                'e' -> sb.append("[eéèêë]")
+                'i' -> sb.append("[iîï]")
+                'o' -> sb.append("[oôö]")
+                'u' -> sb.append("[uùûü]")
+                'y' -> sb.append("[yÿ]")
+                'c' -> sb.append("[cç]")
+                else -> if (ch in REGEX_META) sb.append('\\').append(ch) else sb.append(ch)
+            }
+        }
+
+        private fun firstTag(tags: JSONObject, vararg keys: String): String {
+            for (key in keys) {
+                if (tags.isNull(key)) continue
                 val value = tags.optString(key).trim()
-                if (value.isNotEmpty()) {
-                    return value.replace('_', ' ').replaceFirstChar { it.uppercase() }
-                }
+                if (value.isNotEmpty()) return value
             }
             return ""
+        }
+
+        private fun categoryLabel(tags: JSONObject): String {
+            for (key in POI_KEY_LIST) {
+                if (tags.isNull(key)) continue
+                val value = tags.optString(key).trim()
+                if (value.isNotEmpty()) return prettyLabel(key, value)
+            }
+            return ""
+        }
+
+        private fun prettyLabel(key: String, value: String): String = when ("$key=$value") {
+            "amenity=fuel" -> "Fuel station"
+            "amenity=charging_station" -> "Charging station"
+            "amenity=toilets" -> "Public toilets"
+            "amenity=parking" -> "Parking"
+            "amenity=pharmacy" -> "Pharmacy"
+            "amenity=restaurant" -> "Restaurant"
+            "amenity=fast_food" -> "Fast food"
+            "amenity=cafe" -> "Café"
+            "amenity=bar" -> "Bar"
+            "amenity=car_wash" -> "Car wash"
+            "amenity=post_office" -> "Post office"
+            "amenity=atm" -> "ATM"
+            "amenity=bank" -> "Bank"
+            "amenity=hospital" -> "Hospital"
+            "amenity=doctors" -> "Doctor"
+            "shop=bakery" -> "Bakery"
+            "shop=supermarket" -> "Supermarket"
+            "shop=convenience" -> "Convenience store"
+            "tourism=hotel" -> "Hotel"
+            else -> value.replace('_', ' ').replaceFirstChar { it.uppercase() }
         }
     }
 }

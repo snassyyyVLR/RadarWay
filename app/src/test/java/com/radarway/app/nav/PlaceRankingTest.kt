@@ -1,5 +1,6 @@
 package com.radarway.app.nav
 
+import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -87,7 +88,54 @@ class PlaceRankingTest {
     @Test
     fun allTokensMatchGetsTokenBonus() {
         val p = place("Boulangerie du Sens", kind = PlaceKind.POI)
-        assertEquals(200.0 + 80.0, PlaceRanking.score("boulangerie sens", null, p), 1e-9)
+        // "boulangerie sens" is a bakery-category query, so the POI also earns the category bonus.
+        assertEquals(200.0 + 80.0 + 400.0, PlaceRanking.score("boulangerie sens", null, p), 1e-9)
+    }
+
+    @Test
+    fun categoryQueryRanksMatchingPoiAboveStreetsAndAddressesWithoutLiteralMatch() {
+        val near = LatLon(48.63, 2.44)
+        val station = place(
+            "TotalEnergies",
+            lat = 48.64,
+            lon = 2.44,
+            kind = PlaceKind.POI,
+            displayName = "TotalEnergies, Fuel station"
+        )
+        val street = place("Rue du Gas", lat = 48.6301, lon = 2.4401, kind = PlaceKind.STREET)
+        val address = place("12 Rue du Gas", lat = 48.6302, lon = 2.4402, kind = PlaceKind.ADDRESS)
+
+        val ranked = PlaceRanking.rank("gas", near, listOf(address, street, station))
+        assertEquals("TotalEnergies", ranked.first().name)
+        assertEquals(
+            80.0 + 400.0 - Geo.distanceMeters(near, station.latLon) / 1000.0,
+            PlaceRanking.score("gas", near, station),
+            1e-6
+        )
+    }
+
+    @Test
+    fun categoryQueryStillRanksLiteralNameMatchesFirst() {
+        val near = LatLon(48.63, 2.44)
+        val station = place(
+            "TotalEnergies",
+            lat = 48.640,
+            lon = 2.44,
+            kind = PlaceKind.POI,
+            displayName = "TotalEnergies, Fuel station"
+        )
+        val named = place("Gas", lat = 48.65, lon = 2.44, kind = PlaceKind.POI, displayName = "Gas, Fuel station")
+        val prefixed = place("Gas Station", lat = 48.66, lon = 2.44, kind = PlaceKind.POI)
+
+        assertTrue(PlaceRanking.score("gas", near, named) > PlaceRanking.score("gas", near, station))
+        assertTrue(PlaceRanking.score("gas", near, prefixed) > PlaceRanking.score("gas", near, station))
+        assertEquals("Gas", PlaceRanking.rank("gas", near, listOf(station, prefixed, named)).first().name)
+    }
+
+    @Test
+    fun nonCategoryQueryPoisDoNotGetCategoryBonus() {
+        val p = place("Le Petit Marché", kind = PlaceKind.POI)
+        assertEquals(350.0 + 80.0, PlaceRanking.score("petit", null, p), 1e-9)
     }
 
     @Test

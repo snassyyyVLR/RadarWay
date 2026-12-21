@@ -7,6 +7,9 @@ import kotlin.math.sin
 /** Day-phase bucket used by the dynamic palette (ordered from morning to night in a day). */
 enum class DayPhase { DAWN, DAY, DUSK, NIGHT }
 
+/** Meteorological season (used by the Dynamic palette for a seasonal tint). */
+enum class Season(val label: String) { WINTER("Winter"), SPRING("Spring"), SUMMER("Summer"), AUTUMN("Autumn") }
+
 /**
  * Pure NOAA solar maths: sunrise/sunset, day/night and day phase for a (lat, lon) at a UTC instant.
  *
@@ -127,8 +130,7 @@ object SunMath {
     }
 
     /** Local solar hour in [0, 24) for longitude [lon] (east-positive) at [epochMs]. */
-    private fun localSolarHour(lon: Double, epochMs: Long): Double {
-        val fraction = dayFraction(epochMs) + lon / 360.0
+    private fun localSolarHour(lon: Double, epochMs: Long): Double {        val fraction = dayFraction(epochMs) + lon / 360.0
         val wrapped = fraction - kotlin.math.floor(fraction)
         return wrapped * 24.0
     }
@@ -147,6 +149,28 @@ object SunMath {
     }
 
     private const val DAWN_LEAD_MS = 90L * 60_000L
+
+    /**
+     * Meteorological season at [lat] on [epochMs]: northern-hemisphere months 3–5 spring, 6–8
+     * summer, 9–11 autumn, December–February winter; flipped south of the equator (lat < 0).
+     * Used by the Dynamic palette for a subtle seasonal tint.
+     */
+    fun season(lat: Double, epochMs: Long): Season {
+        val doy = dayOfYear(floorDiv(epochMs, DAY_MS))
+        val north = when {
+            doy in 60..151 -> Season.SPRING
+            doy in 152..243 -> Season.SUMMER
+            doy in 244..334 -> Season.AUTUMN
+            else -> Season.WINTER
+        }
+        if (lat >= 0.0) return north
+        return when (north) {
+            Season.SPRING -> Season.AUTUMN
+            Season.SUMMER -> Season.WINTER
+            Season.AUTUMN -> Season.SPRING
+            Season.WINTER -> Season.SUMMER
+        }
+    }
 
     // ---- Calendar helpers (no java.time: minSdk 23) ---------------------------------------------
 

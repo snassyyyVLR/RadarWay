@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.radarway.app.core.DayPhase
 import com.radarway.app.core.ProximityLevel
+import com.radarway.app.core.Season
 import com.radarway.app.data.WeatherKind
 import kotlin.math.pow
 
@@ -177,6 +178,12 @@ object DynamicTheme {
     private val DUSK_TINT = 0xFFB4708C.toInt()   // orange-violet
     private val NIGHT_TINT = 0xFF1B3A78.toInt()  // deep blue
 
+    // Seasonal tint targets (applied after the phase tint, scaled by `strength`).
+    private val SPRING_TINT = 0xFF9FD6A4.toInt()  // fresh green
+    private val SUMMER_TINT = 0xFFE9C46A.toInt()  // warm sunlight
+    private val AUTUMN_TINT = 0xFFD98E4B.toInt()  // amber / rust
+    private val WINTER_TINT = 0xFFA9C4E4.toInt()  // icy blue
+
     private val WEATHER_COOL = 0xFF4F6D8C.toInt()
     private val WEATHER_COOL_NIGHT = 0xFF22354B.toInt()
     private val WEATHER_STORM = 0xFF35465F.toInt()
@@ -186,11 +193,16 @@ object DynamicTheme {
     private val WEATHER_FOG_NIGHT = 0xFF8E97A3.toInt()
     private val WEATHER_FOG_DAY = 0xFFA9B2BD.toInt()
 
-    /** Returns a Material3 ColorScheme for the given night flag, phase and weather. Pure maths on ARGB. */
-    fun colorScheme(night: Boolean, phase: DayPhase, weather: WeatherKind): ColorScheme {
+    /** Returns a Material3 ColorScheme for the given night flag, phase, weather and optional season. Pure maths on ARGB. */
+    fun colorScheme(
+        night: Boolean,
+        phase: DayPhase,
+        weather: WeatherKind,
+        season: Season? = null
+    ): ColorScheme {
         val base = if (night) RadarWayDarkColors else RadarWayLightColors
         fun shifted(c: Color, strength: Float = 1f): Color =
-            Color(transform(c.toArgb(), night, phase, weather, strength))
+            Color(transform(c.toArgb(), night, phase, weather, strength, season))
 
         // Surfaces/backgrounds take the full tint.
         val background = shifted(base.background)
@@ -271,10 +283,17 @@ object DynamicTheme {
     }
 
     /**
-     * Applies the phase + weather tint to one base ARGB colour. [strength] scales the effect
-     * (1 = full surfaces, lower for mixed roles such as containers/outlines).
+     * Applies the phase + season + weather tint to one base ARGB colour. [strength] scales the
+     * effect (1 = full surfaces, lower for mixed roles such as containers/outlines).
      */
-    internal fun transform(baseArgb: Int, night: Boolean, phase: DayPhase, weather: WeatherKind, strength: Float = 1f): Int {
+    internal fun transform(
+        baseArgb: Int,
+        night: Boolean,
+        phase: DayPhase,
+        weather: WeatherKind,
+        strength: Float = 1f,
+        season: Season? = null
+    ): Int {
         val (phaseTarget, phaseAmount) = when (phase) {
             DayPhase.DAWN -> DAWN_TINT to (if (night) 0.20f else 0.14f)
             DayPhase.DAY -> DAY_TINT to (if (night) 0.10f else 0.05f)
@@ -282,6 +301,15 @@ object DynamicTheme {
             DayPhase.NIGHT -> NIGHT_TINT to (if (night) 0.26f else 0.09f)
         }
         var c = tint(baseArgb, phaseTarget, phaseAmount * strength)
+        if (season != null) {
+            val (seasonTarget, seasonAmount) = when (season) {
+                Season.SPRING -> SPRING_TINT to (if (night) 0.10f else 0.06f)
+                Season.SUMMER -> SUMMER_TINT to (if (night) 0.08f else 0.06f)
+                Season.AUTUMN -> AUTUMN_TINT to (if (night) 0.10f else 0.07f)
+                Season.WINTER -> WINTER_TINT to (if (night) 0.12f else 0.08f)
+            }
+            c = tint(c, seasonTarget, seasonAmount * strength)
+        }
         c = when (weather) {
             WeatherKind.CLEAR, WeatherKind.UNKNOWN -> c
             WeatherKind.PARTLY_CLOUDY -> {

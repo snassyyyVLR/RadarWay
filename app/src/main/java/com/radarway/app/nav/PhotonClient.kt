@@ -43,7 +43,13 @@ class PhotonClient(
         return parseResponse(body).take(limit)
     }
 
-    /** Photon API URL; [near] biases results towards the trip start (lat/lon parameters). */
+    /**
+     * Photon API URL; [near] biases results towards the trip start (lat/lon parameters).
+     *
+     * For category queries ("gas", "boulangerie", "toilettes"…) a `osm_tag=key:value` filter is
+     * added alongside `q` so Photon returns the POIs of that category around the bias point
+     * instead of places whose name merely looks similar ("gas" → villages, bus stops…).
+     */
     internal fun buildUrl(query: String, near: LatLon?, limit: Int): String {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val separator = if (endpoint.contains('?')) "&" else "?"
@@ -52,6 +58,11 @@ class PhotonClient(
             .append("q=").append(encoded)
             .append("&limit=").append(limit)
             .append("&lang=fr")
+        val category = SearchCategories.match(query)
+        val tag = category?.let { SearchCategories.photonTag(it) }.orEmpty()
+        if (tag.isNotEmpty()) {
+            builder.append("&osm_tag=").append(URLEncoder.encode(tag, "UTF-8"))
+        }
         if (near != null && near.lat.isFinite() && near.lon.isFinite()) {
             builder.append("&lat=").append(String.format(Locale.ROOT, "%.5f", near.lat))
             builder.append("&lon=").append(String.format(Locale.ROOT, "%.5f", near.lon))

@@ -130,6 +130,9 @@ class RadarWayMapController {
     /** Invoked with the [AltRoute.id] when the user taps an alternative line on the map. */
     var onAlternativeTap: ((String) -> Unit)? = null
 
+    /** Invoked with the alert dedupe key (`properties.id`) when the user taps an alert/radar marker. */
+    var onAlertTap: ((String) -> Unit)? = null
+
     // -----------------------------------------------------------------------------------------
     // Attach / style
     // -----------------------------------------------------------------------------------------
@@ -159,8 +162,32 @@ class RadarWayMapController {
                 userPanned = true
             }
         }
-        mapLibreMap.addOnMapClickListener { latLng -> onAlternativeLineTapped(latLng) }
+        mapLibreMap.addOnMapClickListener { latLng -> onMapTapped(latLng) }
         applyStyle(mapLibreMap, buildings2d, night)
+    }
+
+    /**
+     * Tap handler: an alternative-route line first (see [onAlternativeLineTapped]), then an
+     * alert/radar marker under [latLng] — its `properties.id` (alert dedupe key) is forwarded to
+     * [onAlertTap]. Returns true only when something was hit so the map keeps its default click
+     * handling otherwise.
+     */
+    private fun onMapTapped(latLng: LatLng): Boolean {
+        if (onAlternativeLineTapped(latLng)) return true
+        val currentMap = map ?: return false
+        return try {
+            val point = currentMap.projection.toScreenLocation(latLng)
+            val features = currentMap.queryRenderedFeatures(point, LAYER_ALERTS, LAYER_RADARS)
+            val id = features?.firstOrNull()?.getStringProperty("id")
+            if (id.isNullOrEmpty()) {
+                false
+            } else {
+                onAlertTap?.invoke(id)
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /**
@@ -349,7 +376,8 @@ class RadarWayMapController {
         addLayer(style, LAYER_MANEUVER) {
             SymbolLayer(LAYER_MANEUVER, SOURCE_MANEUVER).withProperties(
                 PropertyFactory.iconImage(Expression.get("icon")),
-                PropertyFactory.iconSize(zoomWidth(10.0, 0.7f, 15.0, 1.0f, 18.0, 1.25f)),
+                // Large enough to read at a glance over the route stroke (was 0.7–1.25 and tiny).
+                PropertyFactory.iconSize(zoomWidth(10.0, 0.85f, 15.0, 1.5f, 18.0, 1.85f)),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
@@ -610,7 +638,10 @@ class RadarWayMapController {
         try {
             val current = currentMap.cameraPosition
             var zoom = if (!centeredOnDriver) maxOf(current.zoom, zoomOverride ?: DRIVER_ZOOM) else current.zoom
-            if (zoomOverride != null && centeredOnDriver) zoom = maxOf(zoom, zoomOverride)
+            // Navigation passes an explicit zoom (dynamic AutoZoom: tighter in town, wider on big
+            // roads): follow it exactly so the camera can zoom back out as well as in. Free
+            // driving passes null and keeps whatever zoom the user chose.
+            if (zoomOverride != null && centeredOnDriver) zoom = zoomOverride
             centeredOnDriver = true
             // Waze-style rotation: the camera bearing chases the heading with a short lag instead
             // of snapping to it. The cursor arrow is drawn at the true heading, so the arrow and

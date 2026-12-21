@@ -52,10 +52,55 @@ class PhotonClientTest {
     }
 
     @Test
+    fun buildUrl_categoryQueryAddsOsmTagFilter() {
+        val client = PhotonClient()
+        val bakery = client.buildUrl("boulangerie", near, 10)
+        assertTrue(bakery, bakery.contains("&osm_tag=shop%3Abakery"))
+        assertTrue(bakery.contains("q=boulangerie"))
+
+        val gas = client.buildUrl("gas", near, 15)
+        assertTrue(gas, gas.contains("&osm_tag=amenity%3Afuel"))
+        assertTrue(gas.contains("q=gas"))
+
+        val toilets = client.buildUrl("toilettes", near, 15)
+        assertTrue(toilets, toilets.contains("&osm_tag=amenity%3Atoilets"))
+
+        val parking = client.buildUrl("parking", near, 15)
+        assertTrue(parking, parking.contains("&osm_tag=amenity%3Aparking"))
+    }
+
+    @Test
+    fun buildUrl_categoryQueryWithExtraWordsKeepsOsmTag() {
+        val url = PhotonClient().buildUrl("boulangerie Marie", near, 15)
+        assertTrue(url, url.contains("q=boulangerie+Marie"))
+        assertTrue(url, url.contains("&osm_tag=shop%3Abakery"))
+    }
+
+    @Test
+    fun buildUrl_nonCategoryQueryHasNoOsmTag() {
+        val client = PhotonClient()
+        assertTrue(!client.buildUrl("Sergines", near, 5).contains("osm_tag="))
+        assertTrue(!client.buildUrl("Leclerc", near, 5).contains("osm_tag="))
+        assertTrue(!client.buildUrl("TotalEnergies", near, 5).contains("osm_tag="))
+    }
+
+    @Test
+    fun buildUrl_isDeterministicAndHandlesEndpointWithExistingQuery() {
+        val client = PhotonClient(get = { "" }, endpoint = "https://photon.example/api/?key=1")
+        val url = client.buildUrl("boulangerie", near, 10)
+        assertEquals(
+            "https://photon.example/api/?key=1&q=boulangerie&limit=10&lang=fr&osm_tag=shop%3Abakery&lat=48.34170&lon=3.26130",
+            url
+        )
+        assertEquals(url, client.buildUrl("boulangerie", near, 10))
+    }
+
+    @Test
     fun buildUrl_withoutPositionOmitsLatLon() {
         val url = PhotonClient().buildUrl("Sergines", null, 5)
         assertTrue(!url.contains("lat="))
         assertTrue(url.contains("q=Sergines"))
+        assertTrue(!url.contains("osm_tag="))
     }
 
     @Test
@@ -117,6 +162,17 @@ class PhotonClientTest {
         assertTrue(PhotonClient.parseResponse("").isEmpty())
         assertTrue(PhotonClient.parseResponse("<html>403</html>").isEmpty())
         assertTrue(PhotonClient.parseResponse("{\"features\":[]}").isEmpty())
+    }
+
+    @Test
+    fun search_categoryQueryRequestsOsmTagFilteredUrl() = kotlinx.coroutines.runBlocking {
+        val urls = ArrayList<String>()
+        val client = PhotonClient(get = { url -> urls += url; fixture })
+        client.search("gas", near, limit = 15)
+        assertEquals(1, urls.size)
+        assertTrue(urls.single(), urls.single().contains("q=gas"))
+        assertTrue(urls.single(), urls.single().contains("osm_tag=amenity%3Afuel"))
+        assertTrue(urls.single(), urls.single().contains("limit=15"))
     }
 
     @Test

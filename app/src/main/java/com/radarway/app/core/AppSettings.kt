@@ -8,6 +8,14 @@ enum class ProximityLevel(val label: String, val rank: Int) {
     RED("Red", 3)
 }
 
+/** Spoken-directions verbosity, chosen from the map's "Spoken directions" sheet. */
+enum class VoiceMode(val label: String) {
+    NORMAL("Normal"),
+    LESS_CHATTY("Less chatty"),
+    ONLY_ALERTS("Only alerts"),
+    OFF("Off")
+}
+
 /** Selectable alert sounds. */
 enum class AlertSound(val label: String, val description: String) {
     CLASSIC_BEEP("Classic beep", "Single short tone"),
@@ -158,6 +166,12 @@ data class AppSettings(
     val speedLimitLookupEnabled: Boolean = true,
     /** Navigation: avoid toll roads. */
     val avoidTolls: Boolean = true,
+    /**
+     * Navigation: avoid reported road closures sitting on the path (SABRE road-closed / lane-closed
+     * hazards). Routing excludes closures on the path and navigation re-routes automatically when a
+     * closure is detected on the active route. Settings-only option, on by default.
+     */
+    val avoidRoadClosures: Boolean = true,
     /** Navigation: also compute the lowest police/radar-risk route option. */
     val showRiskRoute: Boolean = true,
     /**
@@ -180,6 +194,8 @@ data class AppSettings(
     val onboardingDone: Boolean = false,
     /** Spoken turn-by-turn guidance (TextToSpeech). Opt-in, off by default. */
     val voiceGuidanceEnabled: Boolean = false,
+    /** "Less chatty" spoken directions: only the close cue and the turn itself, no early cue. */
+    val voiceLessChatty: Boolean = false,
     /** Spoken alerts for speed cameras & police reports (uses the same TTS voice). Opt-in. */
     val alertVoiceEnabled: Boolean = false,
     /** Also speak alert announcements when not navigating (free driving). Opt-in. */
@@ -203,6 +219,27 @@ data class AppSettings(
      */
     val updateCheckToken: String? = null
 ) {
+    /**
+     * Spoken-directions mode shown in the map's "Spoken directions" sheet, derived from the
+     * voice switches: Normal (directions + alerts), Less chatty (directions with fewer cues),
+     * Only alerts (no turn-by-turn), Off (nothing spoken).
+     */
+    val voiceMode: VoiceMode
+        get() = when {
+            voiceGuidanceEnabled && voiceLessChatty -> VoiceMode.LESS_CHATTY
+            voiceGuidanceEnabled -> VoiceMode.NORMAL
+            alertVoiceEnabled -> VoiceMode.ONLY_ALERTS
+            else -> VoiceMode.OFF
+        }
+
+    /** Returns a copy with the voice switches set for [mode] (see [voiceMode]). */
+    fun withVoiceMode(mode: VoiceMode): AppSettings = when (mode) {
+        VoiceMode.NORMAL -> copy(voiceGuidanceEnabled = true, voiceLessChatty = false, alertVoiceEnabled = true)
+        VoiceMode.LESS_CHATTY -> copy(voiceGuidanceEnabled = true, voiceLessChatty = true, alertVoiceEnabled = true)
+        VoiceMode.ONLY_ALERTS -> copy(voiceGuidanceEnabled = false, voiceLessChatty = false, alertVoiceEnabled = true)
+        VoiceMode.OFF -> copy(voiceGuidanceEnabled = false, voiceLessChatty = false, alertVoiceEnabled = false)
+    }
+
     companion object {
         /** Default endpoint: the latest release of the RadarWay-Reskin repository. */
         const val DEFAULT_UPDATE_CHECK_URL =

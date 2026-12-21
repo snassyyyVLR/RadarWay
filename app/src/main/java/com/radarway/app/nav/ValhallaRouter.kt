@@ -148,6 +148,20 @@ class ValhallaRouter(
         root.put("locations", locations)
         root.put("costing", if (driving) "auto" else "pedestrian")
 
+        // Avoid reported road closures on the path: Valhalla's `exclude_locations` takes an array
+        // of {lat, lon} points and routes around the road at each point (verified against the
+        // public Valhalla server: a point on the route makes it detour).
+        val excludes = query.excludeLocations.filter { p ->
+            p.lat.isFinite() && p.lon.isFinite() && p.lat in -90.0..90.0 && p.lon in -180.0..180.0
+        }.take(MAX_EXCLUDE_LOCATIONS)
+        if (excludes.isNotEmpty()) {
+            val array = JSONArray()
+            for (p in excludes) {
+                array.put(JSONObject().put("lat", p.lat).put("lon", p.lon))
+            }
+            root.put("exclude_locations", array)
+        }
+
         val directions = JSONObject()
         directions.put("units", "kilometers")
         directions.put("language", language)
@@ -175,6 +189,9 @@ class ValhallaRouter(
 
     internal companion object {
         const val DEFAULT_ENDPOINT = "https://valhalla1.openstreetmap.de/route"
+
+        /** Upper bound of `exclude_locations` points sent in one routing request. */
+        const val MAX_EXCLUDE_LOCATIONS = 25
 
         /**
          * Parses a Valhalla `/route` response body into candidates: the primary trip first, then

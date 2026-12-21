@@ -79,16 +79,21 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.core.app.NotificationManagerCompat
 import com.radarway.app.audio.ProximityState
 import com.radarway.app.core.AlertCategory
+import com.radarway.app.core.AlertInfoFormat
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
+import com.radarway.app.core.DriverLocation
+import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.RiskSnapshot
 import com.radarway.app.core.SabreAlert
 import com.radarway.app.core.SnapMath
 import com.radarway.app.core.SunMath
 import com.radarway.app.core.ThemeMode
+import com.radarway.app.core.VoiceMode
 import com.radarway.app.core.dedupeKey
+import com.radarway.app.core.isRoadClosure
 import com.radarway.app.data.UpdateDownloadState
 import com.radarway.app.data.UpdateInfo
 import com.radarway.app.data.WeatherKind
@@ -99,6 +104,7 @@ import com.radarway.app.data.isoDatePart
 import com.radarway.app.data.radarDatasetLabel
 import com.radarway.app.drive.DriveEngine
 import com.radarway.app.drive.NavHud
+import com.radarway.app.map.AutoZoom
 import com.radarway.app.map.DriverCursorAnimator
 import com.radarway.app.map.RadarWayMapController
 import com.radarway.app.nav.RouteCandidate
@@ -108,6 +114,8 @@ import com.radarway.app.nav.TravelMode
 import com.radarway.app.sabre.SabreStatus
 import com.radarway.app.service.DriveService
 import com.radarway.app.ui.AppGlyph
+import com.radarway.app.ui.AlertCardInfo
+import com.radarway.app.ui.AlertInfoSheet
 import com.radarway.app.ui.GlassPanel
 import com.radarway.app.ui.IncidentIcon
 import com.radarway.app.ui.LevelColors
@@ -120,6 +128,7 @@ import com.radarway.app.ui.RWSectionLabel
 import com.radarway.app.ui.RadarWayTheme
 import com.radarway.app.ui.ReportScreen
 import com.radarway.app.ui.SettingsScreen
+import com.radarway.app.ui.SpokenDirectionsPanel
 import com.radarway.app.update.ApkInstaller
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -149,35 +158,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         engine = (application as RadarWayApplication).engine
         setContent {
-            // Theme mode: Automatic follows the sunset at the driver's position, Dynamic also tints
-            // the palette from the time of day and the weather; Day/Night force the style.
-            val appSettings by engine.settings.collectAsStateWithLifecycle()
-            var themeTick by remember { mutableStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(Unit) {
-                while (true) {
-                    themeTick = System.currentTimeMillis()
-                    kotlinx.coroutines.delay(60_000L)
-                }
-            }
-            val fix = engine.location.value
-            val sunNight = fix?.let { SunMath.isNight(it.lat, it.lon, themeTick) }
-            val darkTheme = appSettings.themeMode.isDark(isSystemInDarkTheme(), sunNight)
-            val dynamicScheme = if (appSettings.themeMode == ThemeMode.DYNAMIC && fix != null) {
-                DynamicTheme.colorScheme(
-                    night = darkTheme,
-                    phase = SunMath.phase(fix.lat, fix.lon, themeTick),
-                    weather = engine.weather.value?.kind ?: WeatherKind.UNKNOWN
-                )
-            } else {
-                null
-            }
-            RadarWayTheme(darkTheme = darkTheme, dynamicScheme = dynamicScheme) {
-                RadarWayApp(
-                    engine = engine,
-                    setBrightness = ::setScreenBrightness,
-                    pip = isInPip
-                )
-            }
+            // Theme (dark/light + dynamic palette) is resolved inside RadarWayApp from the
+            // collected driver position, settings and weather, so the Compose palette and the map
+            // style are always derived from the same night flag (see RadarWayTheme there).
+            RadarWayApp(
+                engine = engine,
+                setBrightness = ::setScreenBrightness,
+                pip = isInPip
+            )
         }
     }
 
@@ -300,8 +288,11 @@ private fun RadarWayApp(
     val updateBannerToken by engine.updateBannerToken.collectAsStateWithLifecycle()
 val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
 
-    // Night vs day style resolved from the ThemeMode setting: Automatic follows the sunset at
-    // the driver's position (system dark mode is the fallback without a fix).
+    // Night vs day style resolved ONCE from the ThemeMode setting, the collected driver position
+    // and the weather: the Compose palette (RadarWayTheme below) and the map style always agree.
+    // (The palette used to read engine.location.value un-collected in setContent, so before the
+    // first fix it fell back to system dark mode and the UI could switch to dark while the map —
+    // driven by this collected flag — stayed rightfully light until the next minute tick.)
     var sunTick by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -311,9 +302,24 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
     }
     val sunIsNight = driver?.let { SunMath.isNight(it.lat, it.lon, sunTick) }
     val nightStyle = settings.themeMode.isDark(isSystemInDarkTheme(), sunIsNight)
+    val weatherState by engine.weather.collectAsStateWithLifecycle()
+    val driverNow = driver
+    val dynamicScheme = if (settings.themeMode == ThemeMode.DYNAMIC && driverNow != null) {
+        DynamicTheme.colorScheme(
+            night = nightStyle,
+            phase = SunMath.phase(driverNow.lat, driverNow.lon, sunTick),
+            weather = weatherState?.kind ?: WeatherKind.UNKNOWN,
+            season = SunMath.season(driverNow.lat, sunTick)
+        )
+    } else {
+        null
+    }
 
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     BackHandler(enabled = overlay != Overlay.NONE) { overlay = Overlay.NONE }
+    // Map overlays: the "Spoken directions" sheet, and the info card of a tapped alert marker.
+    var showVoiceSheet by remember { mutableStateOf(false) }
+    var selectedAlertKey by remember { mutableStateOf<String?>(null) }
 
     val versionName: String = remember {
         try {
@@ -427,7 +433,12 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
     LaunchedEffect(nightStyle) { mapController.setNightMode(nightStyle) }
     DisposableEffect(mapController) {
         engine.attachMapController(mapController)
-        onDispose { engine.detachMapController(mapController) }
+        // Tap on an alert/radar marker → show its info card (dedupe key from the marker feature).
+        mapController.onAlertTap = { key -> selectedAlertKey = key }
+        onDispose {
+            mapController.onAlertTap = null
+            engine.detachMapController(mapController)
+        }
     }
 
     LaunchedEffect(settings.followDriver) { mapController.resetPanLatch() }
@@ -464,6 +475,9 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
         val animator = DriverCursorAnimator()
         var lastFixTimestamp = Long.MIN_VALUE
         var lastCursorSignature = ""
+        // Dynamic driving zoom (navigation): eases towards the zoom of the current road class —
+        // zoomed in inside built-up areas, wider on bigger roads to see further ahead.
+        var navZoom: Double? = null
         // Battery: this 30 Hz loop (map sources, camera follow, snapping) only runs while the UI
         // is at least STARTED — foreground or the PiP window — and pauses when the screen is off
         // or the app is hidden (the engine/service keeps tracking alerts meanwhile).
@@ -527,6 +541,19 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                         } else {
                             current.followDriver && !mapController.userPanned
                         }
+                        var navigationZoom: Double? = null
+                        if (navigating) {
+                            val limitKmh = if (current.speedLimitLookupEnabled) {
+                                engine.speedLimit.value?.limitKmh
+                            } else {
+                                null
+                            }
+                            val target = AutoZoom.targetZoom(speedKmhOf(loc.speedMps), limitKmh)
+                            navZoom = navZoom?.let { AutoZoom.approach(it, target) } ?: target
+                            navigationZoom = navZoom
+                        } else {
+                            navZoom = null
+                        }
                         mapController.showCursor(
                             point = point,
                             headingDeg = headingOut,
@@ -534,7 +561,7 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                             // Waze-style: bearing-up whenever there is a heading (navigating or
                             // driving freely), unless the user turned the rotation off.
                             bearingUp = navigating || current.rotateMapWithHeading,
-                            zoom = if (navigating) RadarWayMapController.NAVIGATION_ZOOM else null
+                            zoom = navigationZoom
                         )
                     }
                     mapController.showRings(point, current)
@@ -615,6 +642,7 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
         engine.muteAlert(alert)
     }
 
+    RadarWayTheme(darkTheme = nightStyle, dynamicScheme = dynamicScheme) {
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -779,6 +807,12 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                         highlighted = sabreStatus is SabreStatus.Ready
                     )
                     RoundGlyphButton(
+                        glyph = "SOUND",
+                        contentDescription = "Spoken directions",
+                        onClick = { showVoiceSheet = true },
+                        highlighted = settings.voiceMode != VoiceMode.OFF
+                    )
+                    RoundGlyphButton(
                         glyph = "SETTINGS",
                         contentDescription = "Settings",
                         onClick = { overlay = Overlay.SETTINGS }
@@ -874,7 +908,10 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                 riskPer100Km = onBuildRisk,
                 onSettingsChange = onSetting,
                 onStartNavigation = onStartNavigation,
-                onBack = { overlay = Overlay.NONE }
+                onBack = { overlay = Overlay.NONE },
+                roadClosures = sabreAlerts
+                    .filter { it.type.isRoadClosure && it.lat.isFinite() && it.lon.isFinite() }
+                    .map { LatLon(it.lat, it.lon) }
             )
 
             Overlay.NONE -> Unit
@@ -916,8 +953,50 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                 onDone = { onSetting(settings.copy(onboardingDone = true)) }
             )
         }
+
+        // ---- Spoken directions sheet (map screen) ----------------------------------------------
+        if (showVoiceSheet && !pip) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { showVoiceSheet = false }
+            )
+            Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                SpokenDirectionsPanel(
+                    mode = settings.voiceMode,
+                    voiceName = settings.voiceName,
+                    voiceOptions = voiceOptions,
+                    onModeSelect = { mode -> onSetting(settings.withVoiceMode(mode)) },
+                    onVoiceSelect = { id -> onSetting(settings.copy(voiceName = id?.trim()?.takeIf { it.isNotBlank() })) },
+                    onDismiss = { showVoiceSheet = false }
+                )
+            }
+        }
+
+        // ---- Alert info card (tap on a map marker) ---------------------------------------------
+        val tappedAlert = selectedAlertKey?.let { key -> engine.alertByKey(key) }
+        if (tappedAlert != null && !pip) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { selectedAlertKey = null }
+            )
+            Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                val fromSabre = tappedAlert.origin == SabreAlert.Origin.SABRE
+                AlertInfoSheet(
+                    info = alertCardInfo(tappedAlert, driver),
+                    onDismiss = { selectedAlertKey = null },
+                    onConfirm = if (fromSabre && canRespondTo(tappedAlert)) ({ onHere(tappedAlert) }) else null,
+                    onNotHere = if (fromSabre) ({ onNotHere(tappedAlert) }) else null,
+                    onMute = { onMuteAlert(tappedAlert) }
+                )
+            }
+        }
         } // !pip
     }
+    } // RadarWayTheme
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1860,9 +1939,37 @@ private fun ignoringBatteryOptimizations(context: Context): Boolean = try {
     true
 }
 
+/**
+ * Builds the map-alert info card model for [alert] seen from [driver]: title from the alert type,
+ * live distance, street name, report age / reporter, confirmation (thumbs-up) count, source label
+ * and the camera speed limit when known.
+ */
+private fun alertCardInfo(alert: SabreAlert, driver: DriverLocation?): AlertCardInfo {
+    val now = System.currentTimeMillis()
+    val distance = driver?.let {
+        Geo.distanceMeters(LatLon(it.lat, it.lon), LatLon(alert.lat, alert.lon))
+    }
+    val street = alert.streetName.trim().takeIf { it.isNotEmpty() }
+    val fromSabre = alert.origin == SabreAlert.Origin.SABRE
+    return AlertCardInfo(
+        alertType = alert.type,
+        title = alert.type.label,
+        distanceMeters = distance,
+        locationLine = street,
+        ageText = AlertInfoFormat.ageText(alert.reportTs, now),
+        reporterText = if (fromSabre) AlertInfoFormat.reporterText(null) else null,
+        confirmations = alert.nConfirmations,
+        sourceLabel = when (alert.origin) {
+            SabreAlert.Origin.SABRE -> if (alert.source.isBlank()) "SABRE" else "${alert.source} · SABRE"
+            SabreAlert.Origin.OFFICIAL_CSV -> "Official radar"
+            SabreAlert.Origin.LOCAL_REPORT -> "Your report"
+        },
+        speedLimitKmh = alert.speedLimitKmh
+    )
+}
+
 /** Opens an external https URL (release page / APK) in the browser; ignores failures. */
-private fun openUrl(context: Context, url: String?) {
-    if (url.isNullOrBlank()) return
+private fun openUrl(context: Context, url: String?) {    if (url.isNullOrBlank()) return
     try {
         context.startActivity(
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

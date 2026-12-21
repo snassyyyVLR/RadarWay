@@ -113,7 +113,12 @@ data class RouteQuery(
     val stops: List<LatLon>,
     val mode: TravelMode,
     val avoidTolls: Boolean,
-    val alternatives: Int = 3
+    val alternatives: Int = 3,
+    /**
+     * Locations (closed roads, reported road closures) the router must avoid: sent to Valhalla as
+     * `exclude_locations`. Empty = no exclusion.
+     */
+    val excludeLocations: List<LatLon> = emptyList()
 )
 
 /**

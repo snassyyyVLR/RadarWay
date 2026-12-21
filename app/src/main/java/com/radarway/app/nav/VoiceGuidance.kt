@@ -36,6 +36,13 @@ data class VoiceCue(val key: String, val text: String)
  * Changing [onProgress]'s `stepIndex` (forward, or back to an earlier index after a reroute)
  * resets the tier state; [reset] forgets everything (new route / nav stopped).
  *
+ * Less-chatty mode (`lessChatty = true` on [onProgress]): the early `far` tier is skipped, only
+ * the `near` cue (with the same distance threshold) and the `now` cue at the manoeuvre are
+ * spoken, plus the arrival cue. The far tier is simply not considered in this mode — it is neither
+ * spoken nor marked as done — so a step that skips its far cue still speaks its near and now cues,
+ * and switching back to normal mid-step can still produce the far cue once. Coalescing and
+ * de-duplication are unchanged: crossing near and now in one tick speaks only `now`.
+ *
  * Pure Kotlin, no Android: unit-testable on the JVM.
  */
 class VoiceAnnouncer(
@@ -71,6 +78,9 @@ class VoiceAnnouncer(
      * @param maneuverType Valhalla manoeuvre type of the current step (see `ManeuverType`).
      * @param arrived true once the driver reached the destination ([VoiceAnnouncer] then emits the
      *   arrival cue once per step index).
+     * @param lessChatty true → skip the early `far` cue; speak only the `near` cue (when the
+     *   distance reaches its threshold) and the `now` cue at the manoeuvre (plus arrival). Defaults
+     *   to false, which keeps the normal three-tier behaviour.
      * @return the cues to speak now (possibly empty; at most one per tick).
      */
     fun onProgress(
@@ -78,7 +88,8 @@ class VoiceAnnouncer(
         distanceToManeuverMeters: Double,
         instruction: String,
         maneuverType: Int,
-        arrived: Boolean = false
+        arrived: Boolean = false,
+        lessChatty: Boolean = false
     ): List<VoiceCue> {
         if (currentStep != stepIndex) {
             currentStep = stepIndex
@@ -106,9 +117,12 @@ class VoiceAnnouncer(
         if (spokenInstruction.isEmpty()) return emptyList()
 
         // Mark every crossed tier as done, but only announce the most urgent one of this tick.
+        // In less-chatty mode the far tier is ignored entirely: neither announced nor consumed,
+        // so the near and now tiers stay armed and are announced as usual.
         var chosen: String? = null
         var chosenThreshold = Double.POSITIVE_INFINITY
         for ((name, threshold) in tiers) {
+            if (lessChatty && name == TIER_FAR) continue
             if (distanceToManeuverMeters <= threshold && spokenTiers.add(name)) {
                 if (threshold <= chosenThreshold) {
                     chosen = name

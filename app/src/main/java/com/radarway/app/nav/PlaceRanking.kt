@@ -31,6 +31,14 @@ object PlaceRanking {
     const val ADDRESS_BONUS = 30.0
     const val OTHER_BONUS = 0.0
 
+    /**
+     * Extra bonus for POIs when the query names a POI category ("gas", "parking", "boulangerie").
+     * Category results usually carry a brand or unrelated name ("Station-service TotalEnergies")
+     * that does not contain the typed word; without this they would rank below any street or
+     * address merely containing it. Name matches still score higher (prefix 600, exact 1000).
+     */
+    const val CATEGORY_POI_BONUS = 400.0
+
     /** Distance penalty: -1 point per km, capped at 100 km. */
     const val DISTANCE_PENALTY_PER_KM = 1.0
     const val DISTANCE_PENALTY_CAP_KM = 100.0
@@ -92,7 +100,12 @@ object PlaceRanking {
             }
         }
 
-        var total = nameBonus + kindBonus(place.kind)
+        val categoryBonus = if (place.kind == PlaceKind.POI && SearchCategories.match(query) != null) {
+            CATEGORY_POI_BONUS
+        } else {
+            0.0
+        }
+        var total = nameBonus + kindBonus(place.kind) + categoryBonus
         if (near != null) {
             val km = Geo.distanceMeters(near, place.latLon) / 1000.0
             total -= min(km, DISTANCE_PENALTY_CAP_KM) * DISTANCE_PENALTY_PER_KM

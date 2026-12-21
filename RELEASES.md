@@ -4,6 +4,47 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.13 — 2026-12-21 (spoken-directions sheet, alert info card, road-closure avoidance, POI search, dynamic zoom, on-road fixes)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.13-arm64-v8a.apk` (15 850 566 B, SHA-256 `C0971D18…7ADC9F`) · `-armeabi-v7a.apk` (`52514014…4D575CA0`) · `-x86_64.apk` (`6DFF51ED…13736F`) · `-universal.apk` (`230A671B…68A43151`) |
+| Debug APK | `dist/RadarWay-dev-0.13.apk` (73 335 422 B, SHA-256 `AB1296C3…583502`) |
+| Package | `com.radarway.app` · versionName `0.13` · versionCode 17 · minSdk 23 · target/compileSdk 36 |
+| Tests | 552 unit tests (41 suites), 0 failed |
+
+- **Spoken directions sheet on the map**: new speaker button (right column) opens a bottom sheet
+  with Normal / Less chatty / Only alerts / Off and a "Current voice" picker. "Less chatty"
+  skips the early ~450 m cue (near ~150 m + at the turn remain); the four modes map onto the
+  existing voice switches (`AppSettings.voiceMode` / `withVoiceMode`).
+- **Tap an alert on the map** → info card: type + icon, live distance, road, "3 days ago · by
+  anonymous", thumbs-up count (SABRE `n_confirmations`), source label, camera speed limit, and
+  Still there / Not there / Mute actions (`ui/AlertInfoSheet.kt`, `core/AlertInfoFormat.kt`).
+- **Avoid road closures** (Settings → Navigation, on by default, not on the planner): routing
+  sends reported road closures / lane closures / roadworks on the path to Valhalla as
+  `exclude_locations` and prefers options clear of them; during navigation a closure detected on
+  the active route triggers an automatic re-route (announced "rerouting…" / "route recalculated")
+  with a 45 s / 300 m retry gate (`nav/ClosureMath.kt`, `AlertType.isRoadClosure`).
+- **POI search overhaul**: far larger FR/EN category table (fuel, charging, parking, toilets,
+  bakery, supermarket, convenience, pharmacy, hospital, restaurant, hotel, ATM…), Overpass now
+  matches `name` OR `brand` OR `operator` with accent-insensitive regexes, keeps name-less POIs
+  (brand/operator/label fallback), bigger result pool, Photon gets `osm_tag` filters, ranking
+  keeps category POIs (e.g. "gas" finds TotalEnergies station-service).
+- **Dynamic zoom**: while navigating the map eases towards the road's class — zoomed in inside
+  built-up areas (≤ 50 km/h), wider on 110/130 km/h roads (`map/AutoZoom.kt`).
+- **Bigger on-road turn arrows** (1.7× glyph + larger icon size).
+- **Theme cohesion + seasons**: dark/light + dynamic palette resolved once from the collected
+  driver/settings/weather so the UI and the map can never disagree (the palette used to fall
+  back to system dark before the first fix); Dynamic palette adds a season tint
+  (`SunMath.season`) on top of phase + weather.
+- **On-road fixes**: removed the stationary low-power location downgrade (it cut location when
+  stopped at lights, re-inserting into traffic after a turn, or doing gates at the start of a
+  route); off-route distance is now measured to road *segments* instead of vertices (endless
+  reroutes on sparse-vertex straights / exits); a speed filter rejects single-sample GPS speed
+  spikes (no random overspeed flashes while under the limit); the manoeuvre arrow glyphs now
+  actually render — Material Symbols path data lives in a 960×960 viewport (`0 -960 960 960`)
+  and the old 24×24 builder pushed every arrow out of the viewport, which is why the direction
+  banner, THEN row, step list and lane arrows showed no arrow.
 ## 0.12 — 2026-12-21 (in-app update download, voice alerts at the yellow ring, search retry, on-road turn arrows, Home/Work, battery)
 
 | | |

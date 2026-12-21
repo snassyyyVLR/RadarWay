@@ -86,6 +86,7 @@ import com.radarway.app.core.AppSettings
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.data.RecentPlacesStore
+import com.radarway.app.nav.ClosureMath
 import com.radarway.app.nav.GeocodingClient
 import com.radarway.app.nav.Place
 import com.radarway.app.nav.PlaceSearch
@@ -126,7 +127,8 @@ private data class RoutedRequest(
     val mode: TravelMode,
     val avoidTolls: Boolean,
     val includeRisk: Boolean,
-    val revision: Int
+    val revision: Int,
+    val closures: List<LatLon> = emptyList()
 )
 
 /** Mutable holder for the in-flight routing job and the last request, without recomposing. */
@@ -160,7 +162,9 @@ fun NavigationScreen(
     riskPer100Km: (RouteCandidate) -> Double,
     onSettingsChange: (AppSettings) -> Unit,
     onStartNavigation: (RoutePlan, RouteOption) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** Reported road-closure positions (SABRE road-closed / lane-closed / roadworks), for "Avoid road closures". */
+    roadClosures: List<LatLon> = emptyList()
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -341,6 +345,8 @@ fun NavigationScreen(
         val modeSnapshot = mode
         val avoidTolls = settings.avoidTolls && modeSnapshot == TravelMode.DRIVING
         val includeRisk = settings.showRiskRoute && modeSnapshot == TravelMode.DRIVING
+        val avoidClosures = settings.avoidRoadClosures && modeSnapshot == TravelMode.DRIVING
+        val closures = if (avoidClosures) roadClosures else emptyList()
         routeSession.lastRequest = RoutedRequest(
             from = from,
             fromIsGps = startPlace == null,
@@ -349,7 +355,8 @@ fun NavigationScreen(
             mode = modeSnapshot,
             avoidTolls = avoidTolls,
             includeRisk = includeRisk,
-            revision = tripRevision
+            revision = tripRevision,
+            closures = closures
         )
         routeSession.generation += 1
         val generation = routeSession.generation
@@ -360,12 +367,23 @@ fun NavigationScreen(
             invalidatePlan()
             try {
                 val stops = stopsSnapshot.map { it.latLon } + dest.latLon
-                val routeQuery = RouteQuery(from, stops, modeSnapshot, avoidTolls)
+                // "Avoid road closures": Valhalla excludes the road at every closure point on the
+                // way (closures off the path have no effect on the route).
+                val routeQuery = RouteQuery(from, stops, modeSnapshot, avoidTolls, excludeLocations = closures)
                 // HTTP + JSON parsing + risk scoring over thousands of radars all run off the main
                 // thread, so planning never freezes the UI while thinking.
                 val options = withContext(Dispatchers.Default) {
                     val candidates = router.route(routeQuery)
-                    RouteMath.buildOptions(candidates, modeSnapshot, includeRisk, avoidTolls, riskPer100Km)
+                    // A closure may still sit on a candidate (the router could not avoid it, or
+                    // the report is slightly off the road): prefer the options that are clear of
+                    // closures, falling back to all candidates when every one is blocked.
+                    val clean = if (closures.isEmpty()) {
+                        candidates
+                    } else {
+                        candidates.filter { ClosureMath.closuresOnPath(closures, it.geometry).isEmpty() }
+                    }
+                    val usable = if (clean.isNotEmpty()) clean else candidates
+                    RouteMath.buildOptions(usable, modeSnapshot, includeRisk, avoidTolls, riskPer100Km)
                 }
                 if (generation != routeSession.generation) return@launch
                 if (options.isEmpty()) {
@@ -453,7 +471,9 @@ fun NavigationScreen(
         viaStops,
         mode,
         settings.avoidTolls,
+        settings.avoidRoadClosures,
         settings.showRiskRoute,
+        roadClosures.hashCode(),
         tripRevision
     ) {
         val dest = destination ?: return@LaunchedEffect
@@ -461,6 +481,7 @@ fun NavigationScreen(
         delay(AUTO_ROUTE_DEBOUNCE_MS)
         val avoidTolls = settings.avoidTolls && mode == TravelMode.DRIVING
         val includeRisk = settings.showRiskRoute && mode == TravelMode.DRIVING
+        val closures = if (settings.avoidRoadClosures && mode == TravelMode.DRIVING) roadClosures else emptyList()
         val last = routeSession.lastRequest
         if (last != null &&
             last.fromIsGps && startPlace == null &&
@@ -469,6 +490,7 @@ fun NavigationScreen(
             last.mode == mode &&
             last.avoidTolls == avoidTolls &&
             last.includeRisk == includeRisk &&
+            last.closures == closures &&
             last.revision == tripRevision &&
             Geo.distanceMeters(last.from, from) < AUTO_ROUTE_GPS_TOLERANCE_M
         ) {
