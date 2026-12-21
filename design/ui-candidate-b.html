@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RadarWay — UI candidate B</title>
+<style>
+  :root{
+    --bg:#0E1320; --blk:#171F2E; --blk2:#1E2839; --road:#2B3649; --roadmain:#7C899D; --hwy:#EDBF45;
+    --surface:#151C29; --surface2:#1D2637; --border:rgba(255,255,255,.08);
+    --text:#F2F5FA; --text2:#93A0B4; --accent:#1FC8FF; --accent-ink:#04202E;
+    --danger:#FF5A5F; --warn:#FFB020; --ok:#39D98A; --police:#2F7DFF; --cam:#A45CFF;
+  }
+  *{box-sizing:border-box}
+  body{background:#05070C;color:var(--text);margin:0;padding:30px 34px 40px;
+       font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  h1{font-size:24px;font-weight:700;margin:0 0 4px}
+  .sub{color:var(--text2);font-size:13px;margin-bottom:22px}
+  .tokens{display:flex;gap:22px;margin-bottom:24px;flex-wrap:wrap;align-items:center}
+  .tok{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--text2)}
+  .sw{width:18px;height:18px;border-radius:6px;border:1px solid var(--border)}
+  .wrap{display:flex;gap:26px;align-items:flex-start}
+  .frame{width:390px;height:844px;border-radius:44px;background:var(--bg);position:relative;overflow:hidden;
+         box-shadow:0 26px 60px rgba(0,0,0,.65);border:1px solid rgba(255,255,255,.07);flex:0 0 auto}
+  .caption{text-align:center;color:var(--text2);font-size:12px;margin-top:10px;letter-spacing:.4px;text-transform:uppercase}
+  .col{display:flex;flex-direction:column}
+  svg.map{position:absolute;inset:0;width:100%;height:100%}
+  .chip{background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:7px 12px;
+        font-size:12px;font-weight:600;display:flex;gap:7px;align-items:center;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .chips{position:absolute;top:54px;left:12px;display:flex;gap:8px}
+  .rbtns{position:absolute;right:12px;top:148px;display:flex;flex-direction:column;gap:10px}
+  .rbtn{width:46px;height:46px;border-radius:50%;background:var(--surface);border:1px solid var(--border);
+        display:grid;place-items:center;box-shadow:0 6px 16px rgba(0,0,0,.4);color:var(--text)}
+  .rbtn.accent{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+  .haz{position:absolute;left:12px;top:290px;display:flex;flex-direction:column;align-items:center;gap:5px}
+  .haz .b{width:54px;height:54px;border-radius:50%;background:var(--warn);display:grid;place-items:center;
+          box-shadow:0 8px 18px rgba(0,0,0,.45);color:#1a1200}
+  .haz .d{background:rgba(10,14,22,.88);border:1px solid var(--border);border-radius:999px;padding:3px 8px;
+          font-size:11px;font-weight:700;letter-spacing:.3px}
+  .handle{position:absolute;bottom:122px;left:50%;transform:translateX(-50%);background:var(--surface);
+          border:1px solid var(--border);border-radius:999px;padding:8px 14px;display:flex;gap:6px;align-items:center;
+          box-shadow:0 6px 16px rgba(0,0,0,.4);color:var(--accent)}
+  .dock{position:absolute;left:12px;right:12px;bottom:16px;background:var(--surface);border:1px solid var(--border);
+        border-radius:32px;padding:12px 12px 12px 20px;display:flex;align-items:center;gap:14px;
+        box-shadow:0 12px 30px rgba(0,0,0,.5)}
+  .speed{display:flex;align-items:baseline;gap:4px}
+  .speed b{font-size:34px;line-height:1;font-weight:800}
+  .speed span{font-size:12px;color:var(--text2);font-weight:600}
+  .road{font-size:11px;color:var(--text2);margin-top:2px;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .limit{width:48px;height:48px;border-radius:50%;border:4px solid var(--danger);display:grid;place-items:center;
+         font-weight:800;font-size:19px;background:#fff;color:#111}
+  .searchpill{margin-left:auto;background:var(--accent);color:var(--accent-ink);border-radius:999px;height:48px;
+              padding:0 18px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+  /* navigation frame */
+  .navcard{position:absolute;left:12px;right:12px;bottom:96px;background:var(--surface);border:1px solid var(--border);
+           border-radius:30px;padding:14px 14px 14px 14px;box-shadow:0 14px 34px rgba(0,0,0,.55)}
+  .navrow{display:flex;align-items:center;gap:12px}
+  .turn{width:56px;height:56px;border-radius:50%;background:var(--accent);display:grid;place-items:center;color:var(--accent-ink);flex:0 0 auto}
+  .dist{font-size:30px;font-weight:800;color:var(--accent);line-height:1}
+  .instr{font-size:16px;font-weight:600;line-height:1.25;margin-top:2px}
+  .naveta{font-size:11px;color:var(--text2);font-weight:600;margin-top:4px;white-space:nowrap}
+  .stop{margin-left:auto;align-self:flex-start;background:var(--surface2);border:1px solid var(--border);border-radius:999px;
+        padding:7px 12px;font-size:12px;font-weight:700;display:flex;gap:6px;align-items:center;color:var(--text)}
+  .navmeta{display:flex;align-items:center;gap:8px;margin-top:10px;padding-left:2px;color:var(--text2);font-size:12px;font-weight:600}
+  .lanes{display:flex;gap:4px}
+  .lane{width:26px;height:26px;border-radius:8px;background:var(--surface2);display:grid;place-items:center;color:var(--text2)}
+  .lane.on{background:rgba(31,200,255,.18);color:var(--accent)}
+  .strip{position:absolute;left:12px;right:12px;bottom:16px;background:var(--surface);border:1px solid var(--border);
+         border-radius:26px;padding:10px 12px 10px 20px;display:flex;align-items:center;gap:12px;box-shadow:0 10px 26px rgba(0,0,0,.5)}
+  .player{position:absolute;left:12px;right:12px;bottom:296px;background:var(--surface);border:1px solid var(--border);
+          border-radius:26px;padding:10px 10px 10px 10px;display:flex;gap:10px;align-items:center;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+  .cover{width:46px;height:46px;border-radius:12px;flex:0 0 auto;
+         background:radial-gradient(circle at 30% 30%,#ff8a65,#c2185b 45%,#311b92 100%)}
+  .ptitle{font-size:13px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .partist{font-size:11px;color:var(--text2)}
+  .pbar{height:4px;border-radius:2px;background:var(--surface2);margin-top:6px;position:relative;overflow:hidden}
+  .pbar i{position:absolute;left:0;top:0;bottom:0;width:34%;background:var(--accent);border-radius:2px}
+  .btn{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--text)}
+  .btn.play{width:38px;height:38px;background:var(--accent);color:var(--accent-ink)}
+  /* hazard expanded */
+  .hazcard{position:absolute;left:12px;right:12px;bottom:296px;background:var(--surface);border:1px solid var(--border);
+           border-radius:28px;padding:14px;box-shadow:0 14px 34px rgba(0,0,0,.55)}
+  .hz-head{display:flex;gap:12px;align-items:center}
+  .hz-ic{width:48px;height:48px;border-radius:50%;background:var(--warn);display:grid;place-items:center;color:#1a1200;flex:0 0 auto}
+  .hz-title{font-size:16px;font-weight:800;letter-spacing:.4px}
+  .hz-sub{font-size:12px;color:var(--text2);margin-top:2px}
+  .hz-d{font-size:26px;font-weight:800;margin-left:auto}
+  .hz-btns{display:flex;gap:8px;margin-top:12px}
+  .hz-b{flex:1;height:40px;border-radius:14px;display:grid;place-items:center;font-size:13px;font-weight:700}
+  .hz-b.primary{background:var(--accent);color:var(--accent-ink)}
+  .hz-b.ghost{background:var(--surface2);color:var(--text);border:1px solid var(--border)}
+  /* settings */
+  .settings{padding:58px 16px 16px;display:flex;flex-direction:column;gap:10px;height:100%;overflow:hidden}
+  .h2{font-size:28px;font-weight:800;margin:0 0 2px}
+  .sec{font-size:11px;letter-spacing:1.6px;color:var(--text2);font-weight:700;margin:12px 4px 2px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:12px;display:flex;gap:12px;align-items:center}
+  .badge{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;flex:0 0 auto}
+  .t{font-size:15px;font-weight:650}
+  .s{font-size:12px;color:var(--text2);margin-top:1px}
+  .chev{margin-left:auto;color:var(--text2)}
+  .toggle{width:42px;height:24px;border-radius:999px;background:var(--accent);position:relative;flex:0 0 auto}
+  .toggle:after{content:"";position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#04202E}
+  .toggle.off{background:var(--surface2)}
+  .toggle.off:after{right:auto;left:3px;background:#8b97ab}
+</style>
+</head>
+<body>
+  <h1>RadarWay — UI candidate B “Night drive”</h1>
+  <div class="sub">Solid surfaces · bigger type hierarchy · bottom driver card · bottom dock with search · incident-colour accents</div>
+  <div class="tokens">
+    <div class="tok"><span class="sw" style="background:#0E1320"></span>map #0E1320</div>
+    <div class="tok"><span class="sw" style="background:#151C29"></span>surface #151C29</div>
+    <div class="tok"><span class="sw" style="background:#1FC8FF"></span>accent #1FC8FF</div>
+    <div class="tok"><span class="sw" style="background:#FFB020"></span>hazard #FFB020</div>
+    <div class="tok"><span class="sw" style="background:#FF5A5F"></span>danger #FF5A5F</div>
+    <div class="tok"><span class="sw" style="background:#39D98A"></span>ok #39D98A</div>
+    <div class="tok">radius 22–32 · no translucent glass</div>
+  </div>
+
+  <div class="wrap">
+
+    <!-- Frame 1: free driving -->
+    <div>
+      <div class="frame">
+        <svg class="map" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <rect width="390" height="844" fill="#0E1320"/>
+          <g fill="#171F2E">
+            <path d="M0 0h120l20 90-70 80L0 190z"/><path d="M170 0h220v120l-90 40-60-70z"/>
+            <path d="M0 300l150-60 60 80-30 120-70 60L0 470z"/><path d="M250 230l140-40v160l-90 60z"/>
+            <path d="M20 560l170-70 40 130-50 130L0 730z"/><path d="M250 520l140-30v220l-110 70z"/>
+            <path d="M60 800h200l20 44H40z"/>
+          </g>
+          <g stroke="#2B3649" stroke-width="10" fill="none" stroke-linecap="round">
+            <path d="M40 0l120 250 30 190-40 210 10 194"/><path d="M390 150L180 260l-60 220 180 120"/>
+            <path d="M0 470l200 20 130 160"/><path d="M120 844l90-180"/>
+          </g>
+          <g stroke="#7C899D" stroke-width="7" fill="none" stroke-linecap="round">
+            <path d="M0 250L190 250 240 440"/><path d="M240 440L390 520"/>
+          </g>
+          <path d="M0 700L390 610" stroke="#EDBF45" stroke-width="12" fill="none"/>
+          <circle cx="196" cy="430" r="128" fill="none" stroke="rgba(255,90,95,.55)" stroke-width="3"/>
+          <circle cx="196" cy="430" r="66" fill="none" stroke="rgba(255,90,95,.35)" stroke-width="2"/>
+          <path d="M196 404l16 44-16-10-16 10z" fill="#1FC8FF" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+        </svg>
+
+        <div class="chips">
+          <div class="chip"><span class="dot" style="background:var(--ok)"></span>GPS · 12</div>
+          <div class="chip"><span class="dot" style="background:var(--ok)"></span>WzSabre · 26</div>
+        </div>
+
+        <div class="rbtns">
+          <div class="rbtn" title="Recenter"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></div>
+          <div class="rbtn accent" title="Report"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 11l14-7-4 7 4 7z"/></svg></div>
+          <div class="rbtn" title="Spoken directions"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></div>
+          <div class="rbtn" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="3"/><path d="M12 2l2 3 3.5-.5.5 3.5 3 1.5-1.5 3 1.5 3-3 1.5-.5 3.5L14 19l-2 3-2-3-3.5.5-.5-3.5-3-1.5L4.5 12 3 9l3-1.5.5-3.5L10 5z"/></svg></div>
+        </div>
+
+        <div class="haz">
+          <div class="b"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg></div>
+          <div class="d">150 m</div>
+        </div>
+
+        <div class="handle"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M9 18V5l10-2v13"/><circle cx="7" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93A0B4" stroke-width="2.6"><path d="M6 15l6-6 6 6"/></svg></div>
+
+        <div class="dock">
+          <div>
+            <div class="speed"><b>0</b><span>km/h</span></div>
+            <div class="road">Rue Henri Fauré</div>
+          </div>
+          <div class="limit">50</div>
+          <div class="searchpill"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Where to?</div>
+        </div>
+      </div>
+      <div class="caption">Free driving</div>
+    </div>
+
+    <!-- Frame 2: navigation -->
+    <div>
+      <div class="frame">
+        <svg class="map" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <rect width="390" height="844" fill="#0E1320"/>
+          <g fill="#171F2E">
+            <path d="M0 0h150l30 110-110 70L0 160z"/><path d="M190 0h200v130l-110 40-50-80z"/>
+            <path d="M0 280l130-40 90 90-40 150-110 70L0 500z"/><path d="M260 230l130-30v180l-100 70z"/>
+            <path d="M30 590l160-60 60 140-60 130L0 760z"/><path d="M270 540l120-20v200l-100 60z"/>
+          </g>
+          <g stroke="#2B3649" stroke-width="11" fill="none" stroke-linecap="round">
+            <path d="M120 0l30 250 40 170-20 150 10 230"/><path d="M390 330L230 400l-40 170"/>
+            <path d="M0 520l190 0 80 180"/>
+          </g>
+          <path d="M120 0l30 250 40 170-20 150 10 230" stroke="#00D1FF" stroke-width="9" fill="none" stroke-linecap="round"/>
+          <path d="M160 330l70 10 30-60" stroke="#00D1FF" stroke-width="9" fill="none" stroke-linecap="round"/>
+          <path d="M0 690L390 600" stroke="#EDBF45" stroke-width="12" fill="none"/>
+          <!-- on-road turn arrow -->
+          <path d="M162 398V330" stroke="#04202E" stroke-width="16" stroke-linecap="round" fill="none"/>
+          <path d="M142 346l20-20 20 20" stroke="#04202E" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <path d="M162 398V330" stroke="#fff" stroke-width="9" stroke-linecap="round" fill="none"/>
+          <path d="M142 346l20-20 20 20" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <path d="M176 470l15 40-15-9-15 9z" fill="#1FC8FF" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+        </svg>
+
+        <div class="chips">
+          <div class="chip"><span class="dot" style="background:var(--ok)"></span>26 alerts</div>
+          <div class="chip"><span class="dot" style="background:var(--warn)"></span>Risk 46 · Moderate</div>
+        </div>
+
+        <div class="rbtns" style="top:128px">
+          <div class="rbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></div>
+          <div class="rbtn accent"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 11l14-7-4 7 4 7z"/></svg></div>
+          <div class="rbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></div>
+          <div class="rbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="3"/><path d="M12 2l2 3 3.5-.5.5 3.5 3 1.5-1.5 3 1.5 3-3 1.5-.5 3.5L14 19l-2 3-2-3-3.5.5-.5-3.5-3-1.5L4.5 12 3 9l3-1.5.5-3.5L10 5z"/></svg></div>
+        </div>
+
+        <div class="haz" style="top:330px">
+          <div class="b" style="background:var(--police);color:#fff"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 18v-6a7 7 0 0 1 14 0v6"/><path d="M3 21h18v-2H3z"/></svg></div>
+          <div class="d">480 m</div>
+        </div>
+
+        <div class="player">
+          <div class="cover"></div>
+          <div style="flex:1;min-width:0">
+            <div class="ptitle">Dreadful Existence</div>
+            <div class="partist">Brainsucker · 0:30 / 2:39</div>
+            <div class="pbar"><i></i></div>
+          </div>
+          <div class="btn"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h3v14H6zM20 5l-9 7 9 7z"/></svg></div>
+          <div class="btn play"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg></div>
+          <div class="btn"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M15 5h3v14h-3zM4 5l9 7-9 7z"/></svg></div>
+        </div>
+
+        <div class="navcard">
+          <div class="navrow">
+            <div class="turn"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V11a3 3 0 0 0-3-3H6"/><path d="M10 4L6 8l4 4"/></svg></div>
+            <div style="min-width:0;flex:1">
+              <div class="dist">72 m</div>
+              <div class="instr">Turn left onto Rue des Ramonèdes</div>
+              <div class="naveta">1 h 32 · 114.3 km · ETA 23:02</div>
+            </div>
+            <div class="stop"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg>Stop</div>
+          </div>
+          <div class="navmeta">
+            <div class="lanes">
+              <div class="lane on"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 20V5"/><path d="M7 10l5-5 5 5"/></svg></div>
+              <div class="lane on"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 20V9a4 4 0 0 0-4-4"/><path d="M4 9l4-4 4 4"/></svg></div>
+              <div class="lane"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 20V9a4 4 0 0 1 4-4"/><path d="M20 9l-4-4-4 4"/></svg></div>
+            </div>
+            <span>THEN ↩ D 323</span>
+          </div>
+        </div>
+
+        <div class="strip">
+          <div>
+            <div class="speed"><b>0</b><span>km/h</span></div>
+            <div class="road">Rue Henri Fauré</div>
+          </div>
+          <div class="limit">50</div>
+          <div style="margin-left:auto;color:var(--text2);font-size:12px;font-weight:600;text-align:right;line-height:1.35">Above limit stays<br>clear of the map · ETA 23:02</div>
+        </div>
+      </div>
+      <div class="caption">Navigation + player</div>
+    </div>
+
+    <!-- Frame 3: hazard expanded -->
+    <div>
+      <div class="frame">
+        <svg class="map" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <rect width="390" height="844" fill="#0E1320"/>
+          <g fill="#171F2E">
+            <path d="M0 0h150l30 110-110 70L0 160z"/><path d="M190 0h200v130l-110 40-50-80z"/>
+            <path d="M0 280l130-40 90 90-40 150-110 70L0 500z"/><path d="M260 230l130-30v180l-100 70z"/>
+            <path d="M30 590l160-60 60 140-60 130L0 760z"/><path d="M270 540l120-20v200l-100 60z"/>
+          </g>
+          <g stroke="#2B3649" stroke-width="11" fill="none" stroke-linecap="round">
+            <path d="M120 0l30 250 40 170-20 150 10 230"/><path d="M390 330L230 400l-40 170"/><path d="M0 520l190 0 80 180"/>
+          </g>
+          <path d="M120 0l30 250 40 170-20 150 10 230" stroke="#00D1FF" stroke-width="9" fill="none" stroke-linecap="round"/>
+          <path d="M160 330l70 10 30-60" stroke="#00D1FF" stroke-width="9" fill="none" stroke-linecap="round"/>
+          <path d="M0 690L390 600" stroke="#EDBF45" stroke-width="12" fill="none"/>
+          <circle cx="178" cy="322" r="26" fill="#FFB020" stroke="#fff" stroke-width="4"/>
+          <path d="M178 312l8 18h-16z" fill="#1a1200"/>
+        </svg>
+
+        <div class="chips"><div class="chip"><span class="dot" style="background:var(--ok)"></span>26 alerts</div><div class="chip"><span class="dot" style="background:var(--warn)"></span>Risk 46 · Moderate</div></div>
+
+        <div class="hazcard">
+          <div class="hz-head">
+            <div class="hz-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg></div>
+            <div>
+              <div class="hz-title">POTHOLE</div>
+              <div class="hz-sub">Rue du Chemin Vert · 3 days ago</div>
+            </div>
+            <div class="hz-d">150 m</div>
+          </div>
+          <div class="hz-btns">
+            <div class="hz-b primary">✓ Still there</div>
+            <div class="hz-b ghost">Not there</div>
+            <div class="hz-b ghost" style="flex:0 0 74px">Mute</div>
+          </div>
+        </div>
+
+        <div class="navcard" style="bottom:96px">
+          <div class="navrow">
+            <div class="turn"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V11a3 3 0 0 0-3-3H6"/><path d="M10 4L6 8l4 4"/></svg></div>
+            <div style="min-width:0;flex:1"><div class="dist">72 m</div><div class="instr">Turn left onto Rue des Ramonèdes</div></div>
+            <div class="stop"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg>Stop</div>
+          </div>
+          <div class="navmeta"><span>1 h 32 min · 114.3 km</span><span style="margin-left:auto;color:var(--text)">ETA 23:02</span></div>
+        </div>
+
+        <div class="strip">
+          <div><div class="speed"><b>0</b><span>km/h</span></div><div class="road">Rue Henri Fauré</div></div>
+          <div class="limit">50</div>
+        </div>
+      </div>
+      <div class="caption">Hazard card (expanded or dismissed to a side chip)</div>
+    </div>
+
+    <!-- Frame 4: settings -->
+    <div>
+      <div class="frame">
+        <div class="settings">
+          <div class="h2">Settings</div>
+          <div class="sec">DRIVING</div>
+          <div class="card"><div class="badge" style="background:rgba(31,200,255,.16);color:#1FC8FF"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></div><div><div class="t">Alerts &amp; beeps</div><div class="s">Proximity rings, sounds, vibration</div></div><div class="chev">›</div></div>
+          <div class="card"><div class="badge" style="background:rgba(255,176,32,.16);color:#FFB020"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/></svg></div><div><div class="t">Driving aids</div><div class="s">Speed limits, overspeed alert</div></div><div class="chev">›</div></div>
+          <div class="card"><div class="badge" style="background:rgba(57,217,138,.16);color:#39D98A"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 18l6-12 4 7 3-4 3 9z"/></svg></div><div><div class="t">Navigation</div><div class="s">Tolls, road closures, risk route, voice</div></div><div class="chev">›</div></div>
+          <div class="card"><div class="badge" style="background:rgba(164,92,255,.18);color:#A45CFF"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18V5l10-2v13"/><circle cx="7" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></div><div><div class="t">Music</div><div class="s">Now Playing banner &amp; controls</div></div><div class="toggle"></div></div>
+          <div class="sec">DISPLAY</div>
+          <div class="card"><div class="badge" style="background:rgba(31,200,255,.16);color:#1FC8FF"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/></svg></div><div><div class="t">Map &amp; display</div><div class="s">Theme, buildings, rings, radars</div></div><div class="chev">›</div></div>
+          <div class="card"><div class="badge" style="background:rgba(255,90,95,.16);color:#FF5A5F"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div><div><div class="t">Location</div><div class="s">Play Services fused location</div></div><div class="toggle off"></div></div>
+          <div class="sec">SYSTEM</div>
+          <div class="card"><div class="badge" style="background:rgba(147,160,180,.16);color:#93A0B4"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 18v-6a7 7 0 0 1 14 0v6"/><path d="M3 21h18"/></svg></div><div><div class="t">SABRE plugins</div><div class="s">WzSabre · connected</div></div><div class="chev">›</div></div>
+          <div class="card"><div class="badge" style="background:rgba(57,217,138,.16);color:#39D98A"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16v.5"/></svg></div><div><div class="t">About &amp; updates</div><div class="s">RadarWay 0.14 · up to date</div></div><div class="chev">›</div></div>
+        </div>
+      </div>
+      <div class="caption">Settings</div>
+    </div>
+
+  </div>
+</body>
+</html>

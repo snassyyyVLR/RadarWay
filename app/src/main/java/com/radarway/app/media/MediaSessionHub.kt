@@ -214,7 +214,8 @@ object MediaSessionHub {
                 actions = actions,
                 positionMs = state?.position?.coerceAtLeast(0L) ?: 0L,
                 durationMs = duration.coerceAtLeast(0L),
-                positionUpdatedAtElapsedMs = state?.lastPositionUpdateTime ?: 0L
+                positionUpdatedAtElapsedMs = state?.lastPositionUpdateTime ?: 0L,
+                art = artworkOf(metadata)
             )
         } else {
             null
@@ -265,4 +266,24 @@ object MediaSessionHub {
     } catch (_: Throwable) {
         null
     }
+
+    /** Album cover from the session metadata (ALBUM_ART, else ART), scaled down for the banner. */
+    private fun artworkOf(metadata: MediaMetadata?): android.graphics.Bitmap? = try {
+        val raw = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        when {
+            raw == null -> null
+            raw.width > ART_MAX_PX || raw.height > ART_MAX_PX -> {
+                val scale = ART_MAX_PX.toFloat() / maxOf(raw.width, raw.height)
+                val w = (raw.width * scale).toInt().coerceAtLeast(1)
+                val h = (raw.height * scale).toInt().coerceAtLeast(1)
+                android.graphics.Bitmap.createScaledBitmap(raw, w, h, true)
+            }
+            else -> raw
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    private const val ART_MAX_PX = 192
 }

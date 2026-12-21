@@ -1,15 +1,23 @@
 package com.radarway.app.ui
 
 import android.os.SystemClock
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -29,6 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,10 +49,9 @@ import com.radarway.app.media.NowPlayingFormat
 import kotlinx.coroutines.delay
 
 /**
- * "Now playing" toast shown for a few seconds over the map whenever the track changes (or when
- * the user opens it from [NowPlayingHandle]): music glyph, title + artist, position / duration
- * with a thin progress bar, and — when the media session advertises them — previous, play-pause
- * and next buttons.
+ * "Now playing" mini-player shown for a few seconds over the map whenever the track changes (or
+ * opened from [NowPlayingHandle]): album cover on the left, title + artist, elapsed / total time
+ * with a progress bar, compact previous / play-pause / next buttons and a collapse chevron.
  */
 @Composable
 fun NowPlayingBanner(
@@ -61,65 +71,118 @@ fun NowPlayingBanner(
         }
     }
     val positionMs = if (item.isPlaying) item.positionAt(nowElapsed) else item.positionMs.coerceAtLeast(0L)
-    val progress = NowPlayingFormat.progressText(positionMs, item.durationMs)
+    val elapsedText = NowPlayingFormat.timeText(positionMs) ?: "0:00"
+    val totalText = NowPlayingFormat.timeText(item.durationMs)
     val fraction = NowPlayingFormat.fraction(positionMs, item.durationMs)
 
     GlassPanel(
         modifier = modifier.fillMaxWidth(),
         corner = RW.panelCorner,
-        padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        padding = PaddingValues(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Filled.MusicNote,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
+        // Header line: title + collapse chevron.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = item.title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = item.title,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = "Hide the player",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onCollapse)
+                    .padding(3.dp)
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        // Main line: album cover, artist + timeline, transport buttons.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                val art = item.art
+                if (art != null && !art.isRecycled) {
+                    Image(
+                        bitmap = art.asImageBitmap(),
+                        contentDescription = "Album cover",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
-                    if (progress != null) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = progress,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                }
-                if (item.artist.isNotBlank()) {
-                    Text(
-                        text = item.artist,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.artist.ifBlank { "Unknown artist" },
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = elapsedText,
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    if (fraction != null) {
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = totalText ?: "--:--",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(Modifier.width(6.dp))
             if (item.actions.previous) {
-                IconButton(onClick = onPrevious, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onPrevious, modifier = Modifier.size(32.dp)) {
                     Icon(
                         imageVector = Icons.Filled.SkipPrevious,
                         contentDescription = "Previous track",
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
             if (item.actions.playPause) {
-                IconButton(onClick = onPlayPause, modifier = Modifier.size(38.dp)) {
+                IconButton(onClick = onPlayPause, modifier = Modifier.size(36.dp)) {
                     Icon(
                         imageVector = if (item.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (item.isPlaying) "Pause" else "Play",
@@ -129,30 +192,15 @@ fun NowPlayingBanner(
                 }
             }
             if (item.actions.next) {
-                IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
                     Icon(
                         imageVector = Icons.Filled.SkipNext,
                         contentDescription = "Next track",
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
-            IconButton(onClick = onCollapse, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowUp,
-                    contentDescription = "Hide the player",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-        if (fraction != null) {
-            Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(
-                progress = { fraction },
-                modifier = Modifier.fillMaxWidth().height(3.dp)
-            )
         }
     }
 }

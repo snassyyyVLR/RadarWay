@@ -1,5 +1,6 @@
 package com.radarway.app.media
 
+import android.graphics.Bitmap
 import android.media.session.PlaybackState
 import java.util.Locale
 
@@ -15,7 +16,9 @@ data class NowPlaying(
     /** Track duration (ms), or <= 0 when the session does not report one. */
     val durationMs: Long = 0L,
     /** `SystemClock.elapsedRealtime()` when [positionMs] was valid (0 when unknown). */
-    val positionUpdatedAtElapsedMs: Long = 0L
+    val positionUpdatedAtElapsedMs: Long = 0L,
+    /** Album cover from the session metadata (small bitmap), or null when the player gives none. */
+    val art: Bitmap? = null
 ) {
     /** "Title — Artist", or just the title when the session gives no artist. */
     val line: String get() = if (artist.isBlank()) title else "$title — $artist"
