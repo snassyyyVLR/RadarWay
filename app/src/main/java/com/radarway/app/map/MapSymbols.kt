@@ -34,8 +34,14 @@ object MapSymbols {
     /** Side length in pixels of every marker bitmap. */
     const val SIZE: Int = 96
 
-    /** Side length in pixels of the upcoming-manoeuvre arrow bitmaps. */
-    const val MANEUVER_SIZE: Int = 72
+    /** Side length in pixels of the upcoming-manoeuvre arrow bitmaps (chunky, road-wide arrows). */
+    const val MANEUVER_SIZE: Int = 96
+
+    /**
+     * Stroke width (bitmap pixels) of the on-road turn arrow. The map layer sizes the icon so this
+     * stroke renders exactly as wide as the route line it is painted over.
+     */
+    const val MANEUVER_STROKE_PX: Float = 30f
 
     /** Fill colour of the upcoming-manoeuvre arrow disc (primary-style blue). */
     const val COLOR_MANEUVER: Int = 0xFF1B6FD8.toInt()
@@ -387,27 +393,23 @@ object MapSymbols {
     }
 
     /**
-     * Upcoming-manoeuvre marker: a white turn arrow drawn directly on the road (transparent
-     * background, dark halo so it stays readable on the cyan route line) for [kind] (the suffix
-     * of `rw_maneuver_<kind>`; unknown kinds draw the straight arrow). The map layer rotates it
-     * to the approach road's heading (`rotation` property), so the stem follows the road being
+     * Upcoming-manoeuvre marker: a chunky white turn arrow painted over the route, as wide as the
+     * route line itself (see [MANEUVER_STROKE_PX] — the map layer sizes the icon so the stroke
+     * matches the line width), transparent background with a thin dark halo. [kind] is the suffix
+     * of `rw_maneuver_<kind>`; unknown kinds draw the straight arrow. The map layer rotates it to
+     * the approach road's heading (`rotation` property), so the stem follows the road being
      * driven and the head shows the turn.
      */
     fun createManeuverIcon(kind: String): Bitmap {
         val bitmap = Bitmap.createBitmap(MANEUVER_SIZE, MANEUVER_SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.save()
-        // Fill the 72 px canvas with the arrow (the 72 px path box only uses its middle ~40 px, and
-        // at iconSize 1 the arrow looked tiny against the route stroke it is drawn over).
-        canvas.scale(1.7f, 1.7f, MANEUVER_SIZE / 2f, MANEUVER_SIZE / 2f)
-        // Dark halo (route casing colour) underneath the white arrow.
-        drawArrow(canvas, kind, COLOR_MANEUVER_OUTLINE, 9f)
-        drawArrow(canvas, kind, WHITE, 4.5f)
-        canvas.restore()
+        // Thin dark halo (route casing colour) slightly wider than the arrow, then white on top.
+        drawArrow(canvas, kind, COLOR_MANEUVER_OUTLINE, MANEUVER_STROKE_PX + 7f)
+        drawArrow(canvas, kind, WHITE, MANEUVER_STROKE_PX)
         return bitmap
     }
 
-    /** Draws the white arrow glyph for [kind] on the 72 px manoeuvre canvas. */
+    /** Draws the chunky arrow glyph for [kind] on the 96 px manoeuvre canvas with [strokeWidth]. */
     private fun drawArrow(canvas: Canvas, kind: String, color: Int, strokeWidth: Float) {
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -420,22 +422,32 @@ object MapSymbols {
             style = Paint.Style.FILL
             setColor(color)
         }
+        // Arrowhead a little wider and longer than the stem so it reads as an arrow at a glance.
+        val headLen = strokeWidth * 1.25f
+        val headHalf = strokeWidth * 0.95f
         when (kind) {
-            "left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(50f, 56f, 50f, 36f, 22f, 36f))
-            "right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(22f, 56f, 22f, 36f, 50f, 36f))
-            "slight_left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(44f, 56f, 44f, 38f, 24f, 18f))
-            "slight_right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(28f, 56f, 28f, 38f, 48f, 18f))
-            "sharp_left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(48f, 54f, 48f, 30f, 22f, 40f))
-            "sharp_right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(24f, 54f, 24f, 30f, 50f, 40f))
-            "uturn" -> drawUturnArrow(canvas, stroke, fill)
-            "roundabout" -> drawRoundaboutArrow(canvas, stroke, fill)
-            "merge" -> drawMergeArrow(canvas, stroke, fill)
-            else -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(36f, 56f, 36f, 22f))
+            "left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(70f, 96f, 70f, 54f, 8f, 54f), headLen, headHalf)
+            "right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(26f, 96f, 26f, 54f, 88f, 54f), headLen, headHalf)
+            "slight_left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(66f, 96f, 66f, 72f, 30f, 34f), headLen, headHalf)
+            "slight_right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(30f, 96f, 30f, 72f, 66f, 34f), headLen, headHalf)
+            "sharp_left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(70f, 96f, 70f, 62f, 16f, 46f), headLen, headHalf)
+            "sharp_right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(26f, 96f, 26f, 62f, 80f, 46f), headLen, headHalf)
+            "uturn" -> drawUturnArrow(canvas, stroke, fill, strokeWidth, headLen, headHalf)
+            "roundabout" -> drawRoundaboutArrow(canvas, stroke, fill, strokeWidth, headLen, headHalf)
+            "merge" -> drawMergeArrow(canvas, stroke, fill, strokeWidth, headLen, headHalf)
+            else -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(48f, 96f, 48f, 8f), headLen, headHalf)
         }
     }
 
     /** Polyline `[x0, y0, x1, y1, …]` stroked in white with a filled arrowhead at its last point. */
-    private fun drawArrowPolyline(canvas: Canvas, stroke: Paint, fill: Paint, pts: FloatArray) {
+    private fun drawArrowPolyline(
+        canvas: Canvas,
+        stroke: Paint,
+        fill: Paint,
+        pts: FloatArray,
+        headLen: Float,
+        headHalf: Float
+    ) {
         val n = pts.size / 2
         if (n < 2) return
         val tipX = pts[(n - 1) * 2]
@@ -448,7 +460,6 @@ object MapSymbols {
         if (len < 0.001f) return
         dx /= len
         dy /= len
-        val headLen = 11f
         // End the stroke inside the arrowhead so the round cap never pokes past the tip.
         val baseX = tipX - dx * headLen * 0.8f
         val baseY = tipY - dy * headLen * 0.8f
@@ -457,7 +468,7 @@ object MapSymbols {
         for (i in 1 until n - 1) path.lineTo(pts[i * 2], pts[i * 2 + 1])
         path.lineTo(baseX, baseY)
         canvas.drawPath(path, stroke)
-        drawArrowHead(canvas, fill, tipX, tipY, dx, dy, headLen, 7.5f)
+        drawArrowHead(canvas, fill, tipX, tipY, dx, dy, headLen, headHalf)
     }
 
     /** Filled triangular arrowhead with its tip at ([tipX], [tipY]) pointing along ([dirX], [dirY]). */
@@ -485,39 +496,67 @@ object MapSymbols {
         canvas.drawPath(head, fill)
     }
 
-    private fun drawUturnArrow(canvas: Canvas, stroke: Paint, fill: Paint) {
-        val path = Path()
-        path.moveTo(26f, 56f)
-        path.lineTo(26f, 36f)
-        path.cubicTo(26f, 18f, 46f, 18f, 46f, 36f)
-        path.lineTo(46f, 40f)
+    private fun drawUturnArrow(
+        canvas: Canvas,
+        stroke: Paint,
+        fill: Paint,
+        strokeWidth: Float,
+        headLen: Float,
+        headHalf: Float
+    ) {
+        // Chunky U: up the left leg, across the top, down the right leg into the arrowhead.
+        val left = 38f
+        val right = 62f
+        val top = 36f
+        val path = Path().apply {
+            moveTo(left, 96f)
+            lineTo(left, top)
+            lineTo(right, top)
+            lineTo(right, 68f)
+        }
         canvas.drawPath(path, stroke)
-        drawArrowHead(canvas, fill, 46f, 50f, 0f, 1f, 11f, 7.5f)
+        drawArrowHead(canvas, fill, right, 94f, 0f, 1f, headLen, headHalf.coerceAtMost(27f))
     }
 
-    private fun drawRoundaboutArrow(canvas: Canvas, stroke: Paint, fill: Paint) {
-        // Entry stem from the bottom, then a ring turning left (anticlockwise) with an arrowhead.
-        canvas.drawLine(36f, 56f, 36f, 48f, stroke)
+    private fun drawRoundaboutArrow(
+        canvas: Canvas,
+        stroke: Paint,
+        fill: Paint,
+        strokeWidth: Float,
+        headLen: Float,
+        headHalf: Float
+    ) {
+        // Entry stem from the bottom, then a ring with an arrowhead at its end.
+        canvas.drawLine(48f, 96f, 48f, 74f, stroke)
         val ring = Path()
-        ring.addArc(RectF(23f, 22f, 49f, 48f), -45f, -270f)
+        ring.addArc(RectF(24f, 20f, 72f, 68f), 150f, 250f)
         canvas.drawPath(ring, stroke)
-        // Ring end is at 45° (bottom-right of the ring); tangent points up-right.
-        drawArrowHead(canvas, fill, 50.9f, 38.5f, 0.707f, -0.707f, 11f, 7.5f)
+        // End of the arc at 40° (bottom-right of the ring); tangent points down-left.
+        val angle = Math.toRadians(40.0)
+        val ex = (48f + 24f * Math.cos(angle)).toFloat()
+        val ey = (44f + 24f * Math.sin(angle)).toFloat()
+        val tx = (-Math.sin(angle)).toFloat()
+        val ty = Math.cos(angle).toFloat()
+        drawArrowHead(
+            canvas, fill,
+            ex + tx * headLen * 0.55f, ey + ty * headLen * 0.55f,
+            tx, ty, headLen, headHalf.coerceAtMost(28f)
+        )
     }
 
-    private fun drawMergeArrow(canvas: Canvas, stroke: Paint, fill: Paint) {
-        // Two lanes converging into the straight-ahead arrow.
-        val leftLane = Path().apply {
-            moveTo(22f, 54f)
-            lineTo(34f, 36f)
-        }
-        val rightLane = Path().apply {
-            moveTo(50f, 54f)
-            lineTo(38f, 36f)
-        }
-        canvas.drawPath(leftLane, stroke)
-        canvas.drawPath(rightLane, stroke)
-        drawArrowPolyline(canvas, stroke, fill, floatArrayOf(36f, 56f, 36f, 22f))
+    private fun drawMergeArrow(
+        canvas: Canvas,
+        stroke: Paint,
+        fill: Paint,
+        strokeWidth: Float,
+        headLen: Float,
+        headHalf: Float
+    ) {
+        // Two thinner side lanes converging into the straight-ahead arrow.
+        val thin = Paint(stroke).apply { this.strokeWidth = strokeWidth * 0.42f }
+        canvas.drawLine(20f, 92f, 38f, 48f, thin)
+        canvas.drawLine(76f, 92f, 58f, 48f, thin)
+        drawArrowPolyline(canvas, stroke, fill, floatArrayOf(48f, 96f, 48f, 14f), headLen, headHalf)
     }
 
     /** Generic fallback alert marker (grey disc with "?"). */

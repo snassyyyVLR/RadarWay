@@ -649,7 +649,13 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
             factory = { view ->
                 mapView.also { mv ->
                     mv.getMapAsync { map ->
-                        mapController.attach(map, libertyJson, initialBuildings2d, night = initialNight)
+                        mapController.attach(
+                            map,
+                            libertyJson,
+                            initialBuildings2d,
+                            night = initialNight,
+                            density = context.resources.displayMetrics.density
+                        )
                     }
                 }
             }

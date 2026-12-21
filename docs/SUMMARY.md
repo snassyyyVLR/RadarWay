@@ -1,8 +1,12 @@
-# RadarWay — reskin fork summary (v0.13)
+# RadarWay — reskin fork summary (v0.13-hotfix-1)
 
-**Artifact (this fork, 0.13):** `dist/RadarWay-0.13-arm64-v8a.apk` (15.9 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.13.apk`. `com.radarway.app` ·
-versionName `0.13` · versionCode 17 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.13-hotfix-1):** `dist/RadarWay-0.13-hotfix-1-arm64-v8a.apk` (15.9 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.13-hotfix-1.apk`. `com.radarway.app` ·
+versionName `0.13-hotfix-1` · versionCode 18 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.13-hotfix-1 — hotfix
+
+- On-road turn arrows: chunky 96 px glyph (30 px stroke, wider arrowhead, dark halo); `RadarWayMapController.attach(..., density)` sizes the icon as route width (dp) × density ÷ stroke so the white arrow matches the route width exactly; anchor centred, rotated to the approach heading.
 
 ## v0.13 additions
 

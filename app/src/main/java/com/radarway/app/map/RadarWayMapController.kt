@@ -133,6 +133,13 @@ class RadarWayMapController {
     /** Invoked with the alert dedupe key (`properties.id`) when the user taps an alert/radar marker. */
     var onAlertTap: ((String) -> Unit)? = null
 
+    /**
+     * Screen density (dp → px factor), used to size the on-road turn arrow so its stroke is
+     * exactly as wide as the route line it is painted over (route width is in dp, icon bitmaps
+     * are drawn in pixels × iconSize). Defaults to a typical 2.625 until [attach] supplies it.
+     */
+    private var screenDensity: Float = 2.625f
+
     // -----------------------------------------------------------------------------------------
     // Attach / style
     // -----------------------------------------------------------------------------------------
@@ -149,9 +156,11 @@ class RadarWayMapController {
         mapLibreMap: MapLibreMap,
         libertyStyleJson: String,
         buildings2d: Boolean,
-        night: Boolean = true
+        night: Boolean = true,
+        density: Float = 0f
     ) {
         if (map != null) return
+        if (density.isFinite() && density > 0f) screenDensity = density.coerceIn(1f, 5f)
         map = mapLibreMap
         libertyJson = libertyStyleJson
         configureUi(mapLibreMap)
@@ -374,10 +383,14 @@ class RadarWayMapController {
             )
         }
         addLayer(style, LAYER_MANEUVER) {
+            // The white turn arrow is painted over the route at the same width as the route's
+            // cyan line: stroke px (bitmap) × iconSize = route width (dp) × screen density.
+            val arrowScale = screenDensity / MapSymbols.MANEUVER_STROKE_PX
             SymbolLayer(LAYER_MANEUVER, SOURCE_MANEUVER).withProperties(
                 PropertyFactory.iconImage(Expression.get("icon")),
-                // Large enough to read at a glance over the route stroke (was 0.7–1.25 and tiny).
-                PropertyFactory.iconSize(zoomWidth(10.0, 0.85f, 15.0, 1.5f, 18.0, 1.85f)),
+                PropertyFactory.iconSize(
+                    zoomWidth(10.0, 4.5f * arrowScale, 15.0, 8.5f * arrowScale, 18.0, 12f * arrowScale)
+                ),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),

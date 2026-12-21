@@ -4,6 +4,20 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.13-hotfix-1 — 2026-12-21 (road-wide on-road turn arrows)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.13-hotfix-1-arm64-v8a.apk` (15 850 573 B, SHA-256 `FF24E596…2A45DBD6`) · `-armeabi-v7a.apk` (`743D7C7E…F14E42B`) · `-x86_64.apk` (`643FC1A0…45DD5F5`) · `-universal.apk` (`0AAC4F1E…8FB0198`) |
+| Debug APK | `dist/RadarWay-dev-0.13-hotfix-1.apk` (73 335 429 B, SHA-256 `94489235…C10810`) |
+| Package | `com.radarway.app` · versionName `0.13-hotfix-1` · versionCode 18 · minSdk 23 · target/compileSdk 36 |
+| Tests | 552 unit tests (41 suites), 0 failed |
+
+- The on-road turn arrow is now **as wide as the route line it sits on**: the manoeuvre glyph was
+  redrawn on a 96 px canvas as a chunky arrow (30 px stroke, arrowhead 1.25× the stroke, thin
+  dark halo) and the map layer now sizes the icon from the route-width expression × screen
+  density ÷ stroke width, so the white arrow exactly covers the cyan route line at every zoom
+  (centred on the manoeuvre point, rotated to the approach heading). Fixes the thin/tiny arrow.
 ## 0.13 — 2026-12-21 (spoken-directions sheet, alert info card, road-closure avoidance, POI search, dynamic zoom, on-road fixes)
 
 | | |
