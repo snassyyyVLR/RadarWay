@@ -4,6 +4,24 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.14-hotfix-1 — 2026-12-21 (album cover in the Now Playing banner, redesigned mini-player)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.14-hotfix-1-arm64-v8a.apk` (15 867 110 B, SHA-256 `D98077C4…01016B39C5`) · `-armeabi-v7a.apk` (`37CBF759…925D6BD2A0`) · `-x86_64.apk` (`E9A99C4B…2A19EDAA`) · `-universal.apk` (`FC9A32B9…9F8D63E8`) |
+| Debug APK | `dist/RadarWay-dev-0.14-hotfix-1.apk` (73 384 880 B, SHA-256 `AAF0D80E…96D802A0`) |
+| Package | `com.radarway.app` · versionName `0.14-hotfix-1` · versionCode 21 · minSdk 23 · target/compileSdk 36 |
+| Tests | 566 unit tests (43 suites), 0 failed |
+
+- **Album cover in the Now Playing banner**: `NowPlaying.art` (Bitmap read in `MediaSessionHub.artworkOf`
+  from `METADATA_KEY_ALBUM_ART`, else `METADATA_KEY_ART`, downscaled to ≤ 192 px) is drawn 54 dp,
+  rounded 12 dp, on the left of the banner; the music-note glyph stays as the fallback when the
+  player gives no artwork.
+- **Banner redesign**: title row + collapse chevron, then cover · artist · `elapsed / total`
+  ("1:23 / 2:49") with the thin progress bar · compact previous / play-pause / next buttons.
+- Verified on the device over adb (YT Music Morphe, "Deathwish — LOCKED YEARS"): the cover art
+  renders in the banner next to the live position / duration.
+
 ## 0.14 — 2026-12-21 (Now Playing banner with timestamps & controls, hazard banner collapses to a side chip, compact nearby-alerts card)
 
 | | |

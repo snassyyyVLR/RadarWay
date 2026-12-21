@@ -1,8 +1,18 @@
-# RadarWay — reskin fork summary (v0.14)
+# RadarWay — reskin fork summary (v0.14-hotfix-1)
 
-**Artifact (this fork, 0.14):** `dist/RadarWay-0.14-arm64-v8a.apk` (15.9 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.14.apk`. `com.radarway.app` ·
-versionName `0.14` · versionCode 20 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.14-hotfix-1):** `dist/RadarWay-0.14-hotfix-1-arm64-v8a.apk` (15.9 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.14-hotfix-1.apk`. `com.radarway.app` ·
+versionName `0.14-hotfix-1` · versionCode 21 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.14-hotfix-1 — hotfix
+
+- **Album cover in the Now Playing banner**: `NowPlaying.art` (Bitmap from `MediaSessionHub.artworkOf`,
+  `METADATA_KEY_ALBUM_ART` else `METADATA_KEY_ART`, downscaled ≤ 192 px), rendered 54 dp / 12 dp radius on
+  the left, music-note fallback when the player has no artwork.
+- **Banner redesign**: title row + collapse chevron; cover · artist · `elapsed / total` with progress bar ·
+  compact previous / play-pause / next. Verified on the phone over adb (YT Music Morphe).
+- `design/ui-candidate-b.html` + `design/ui-b-01.png`: UI candidate B ("Night drive") mockup — solid
+  surfaces, larger type, bottom driver card, bottom dock with search, incident-colour accents.
 
 ## v0.14 additions
 
