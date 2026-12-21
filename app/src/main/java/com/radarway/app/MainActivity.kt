@@ -46,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,6 +75,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.core.app.NotificationManagerCompat
 import com.radarway.app.audio.ProximityState
 import com.radarway.app.core.AlertCategory
@@ -87,6 +89,7 @@ import com.radarway.app.core.SnapMath
 import com.radarway.app.core.SunMath
 import com.radarway.app.core.ThemeMode
 import com.radarway.app.core.dedupeKey
+import com.radarway.app.data.UpdateDownloadState
 import com.radarway.app.data.UpdateInfo
 import com.radarway.app.data.WeatherKind
 import com.radarway.app.nav.LaneDirection
@@ -117,6 +120,7 @@ import com.radarway.app.ui.RWSectionLabel
 import com.radarway.app.ui.RadarWayTheme
 import com.radarway.app.ui.ReportScreen
 import com.radarway.app.ui.SettingsScreen
+import com.radarway.app.update.ApkInstaller
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -294,6 +298,7 @@ private fun RadarWayApp(
     val updateStatus by engine.updateStatus.collectAsStateWithLifecycle()
     val updateChecking by engine.updateChecking.collectAsStateWithLifecycle()
     val updateBannerToken by engine.updateBannerToken.collectAsStateWithLifecycle()
+val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
 
     // Night vs day style resolved from the ThemeMode setting: Automatic follows the sunset at
     // the driver's position (system dark mode is the fallback without a fix).
@@ -459,6 +464,10 @@ private fun RadarWayApp(
         val animator = DriverCursorAnimator()
         var lastFixTimestamp = Long.MIN_VALUE
         var lastCursorSignature = ""
+        // Battery: this 30 Hz loop (map sources, camera follow, snapping) only runs while the UI
+        // is at least STARTED — foreground or the PiP window — and pauses when the screen is off
+        // or the app is hidden (the engine/service keeps tracking alerts meanwhile).
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
         while (isActive) {
             val loc = engine.location.value
             val now = System.currentTimeMillis()
@@ -483,7 +492,9 @@ private fun RadarWayApp(
                     }
                     var point = state.latLon
                     var headingOut = compassHeading ?: state.headingDeg
-                    if (current.snapToRoad) {
+                    // Snapping runs over the whole route / road polylines, so skip it while parked
+                    // (the raw interpolated position is already right when not moving).
+                    if (current.snapToRoad && state.isMoving) {
                         if (nav != null) {
                             if (nav.plan.mode == TravelMode.DRIVING) {
                                 val snap = SnapMath.nearestPointOnPolyline(point, nav.option.geometry, 35.0)
@@ -527,11 +538,14 @@ private fun RadarWayApp(
                         )
                     }
                     mapController.showRings(point, current)
-                    // Turn-arrow marker at the upcoming manoeuvre while navigating.
-                    val hudNow = navHud
+                    // White turn arrow painted on the road at the upcoming manoeuvre while
+                    // navigating. Read live from the engine (a value captured from the first
+                    // composition would stay stale forever inside this LaunchedEffect).
+                    val hudNow = engine.navHud.value
                     mapController.showManeuverMarker(
                         if (navigating) hudNow?.maneuverPoint else null,
-                        hudNow?.nextManeuverType ?: 0
+                        hudNow?.maneuverType ?: 0,
+                        hudNow?.maneuverRotationDeg ?: 0.0
                     )
                 }
             } else if (lastCursorSignature.isNotEmpty()) {
@@ -541,6 +555,7 @@ private fun RadarWayApp(
                 lastCursorSignature = ""
             }
             delay(FRAME_MS)
+        }
         }
     }
 
@@ -646,7 +661,18 @@ private fun RadarWayApp(
             if (pendingUpdate != null && !updateDismissed) {
                 UpdateBanner(
                     info = pendingUpdate,
-                    onOpen = { openUrl(context, pendingUpdate.pageUrl ?: pendingUpdate.apkUrl) },
+                    state = updateDownload,
+                    onDownload = { engine.downloadUpdate() },
+                    onInstall = {
+                        val ready = updateDownload as? UpdateDownloadState.Ready
+                        if (ready != null) {
+                            // Opens the system installer, or the "install unknown apps" settings
+                            // page once when the permission is still missing.
+                            ApkInstaller.install(context, ready.apkFile)
+                        } else {
+                            engine.downloadUpdate()
+                        }
+                    },
                     onDismiss = { updateDismissed = true }
                 )
             }
@@ -818,6 +844,13 @@ private fun RadarWayApp(
                 updateStatus = updateStatus,
                 updateChecking = updateChecking,
                 onCheckUpdate = { engine.checkForUpdatesNow() },
+                updateInfo = updateInfo,
+                updateDownload = updateDownload,
+                onDownloadUpdate = { engine.downloadUpdate() },
+                onInstallUpdate = {
+                    val ready = updateDownload as? UpdateDownloadState.Ready
+                    if (ready != null) ApkInstaller.install(context, ready.apkFile)
+                },
                 updateToken = settings.updateCheckToken,
                 onUpdateTokenChange = { token ->
                     onSetting(settings.copy(updateCheckToken = token.trim().takeIf { it.isNotBlank() }))
@@ -1342,6 +1375,12 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
                     color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(Modifier.width(8.dp))
+                ManeuverGlyph(
+                    type = hud.nextManeuverType,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = next,
                     fontSize = 12.sp,
@@ -1711,13 +1750,43 @@ private fun formatDuration(seconds: Double): String {
     return if (hours <= 0) "$minutes min" else "$hours h $minutes min"
 }
 
-/** Update-available banner: tap to open the release page, × to dismiss. */
+/**
+ * Update-available banner: tap to download the newer APK inside the app (progress shown), then
+ * tap again when it is downloaded to open the system installer; × dismisses the notice.
+ */
 @Composable
-private fun UpdateBanner(info: UpdateInfo, onOpen: () -> Unit, onDismiss: () -> Unit) {
+private fun UpdateBanner(
+    info: UpdateInfo,
+    state: UpdateDownloadState,
+    onDownload: () -> Unit,
+    onInstall: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val downloading = state as? UpdateDownloadState.Downloading
+    val ready = state as? UpdateDownloadState.Ready
+    val failed = state as? UpdateDownloadState.Failed
+    val subtitle = when {
+        downloading != null -> {
+            val fraction = downloading.fraction
+            if (fraction >= 0f) {
+                "Downloading v${info.version}… ${(fraction * 100).roundToInt()}%"
+            } else {
+                "Downloading v${info.version}…"
+            }
+        }
+        ready != null -> "Downloaded — tap to install v${ready.version}"
+        failed != null -> "Download failed — tap to retry"
+        else -> "Tap to download & install v${info.version}"
+    }
+    val onClick: (() -> Unit)? = when {
+        downloading != null -> null
+        ready != null -> onInstall
+        else -> onDownload
+    }
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         corner = RW.panelCorner,
-        onClick = onOpen,
+        onClick = onClick,
         padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1743,10 +1812,22 @@ private fun UpdateBanner(info: UpdateInfo, onOpen: () -> Unit, onDismiss: () -> 
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (downloading != null) {
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { if (downloading.fraction >= 0f) downloading.fraction else 0f },
+                        modifier = Modifier.fillMaxWidth().height(4.dp)
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
                 Text(
-                    text = "Tap to open the release page",
+                    text = subtitle,
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (failed != null) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

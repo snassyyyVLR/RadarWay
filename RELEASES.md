@@ -4,6 +4,50 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.12 — 2026-12-21 (in-app update download, voice alerts at the yellow ring, search retry, on-road turn arrows, Home/Work, battery)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.12-arm64-v8a.apk` (15 834 173 B, SHA-256 `A333AC6D…835E4D9`) · `-armeabi-v7a.apk` (`55DAF461…87A9E95`) · `-x86_64.apk` (`B6F4ED84…1E5155`) · `-universal.apk` (`83E9EDE1…B95D6148`) |
+| Debug APK | `dist/RadarWay-dev-0.12.apk` (73 368 744 B, SHA-256 `E45476D4…B0118CC`) |
+| Package | `com.radarway.app` · versionName `0.12` · versionCode 16 · minSdk 23 · target/compileSdk 36 |
+| Tests | 482 unit tests (36 suites), 0 failed |
+
+- **Updates download and install from inside the app** (users never open GitHub): the update
+  banner now says "Tap to download & install vX" and downloads the APK matching the device ABI
+  directly from the private release with the built-in token (GitHub asset API,
+  `Accept: application/octet-stream`, redirect followed without leaking the token to the storage
+  host), with a progress bar; when done the banner (and Settings → About) offers "Install vX" and
+  opens the system installer through a FileProvider. `REQUEST_INSTALL_PACKAGES` is declared and
+  the "install unknown apps" settings page is opened once when that permission is still missing.
+  New: `data/UpdateDownloader.kt`, `update/ApkInstaller.kt`, `res/xml/file_paths.xml`; `UpdateInfo`
+  now carries every `.apk` asset (name, API URL, browser URL, size) and `pickApk(abis)`.
+- **Spoken camera/police alerts** now fire once per alert, at the YELLOW proximity threshold
+  (the "Yellow (m)" distance setting) instead of fixed 800 m / 300 m tiers — one announcement
+  with the distance and the section speed limit when known, no reminder.
+- **Search reliability**: `PlaceSearch` retries a source once on an empty/failed/timed-out
+  answer (sources that returned results are not retried) and reports whether every source
+  failed; the planner then shows "Search failed — check your connection" with a **Retry**
+  button (same query re-run) instead of "Nothing found". 8 new `PlaceSearchTest` cases.
+- **Turn-by-turn directions**: the top banner now always shows the manoeuvre it counts down to
+  (instruction + arrow + distance match; the "THEN" row got its own arrow glyph), so the first
+  instruction has an arrow too. On the map the upcoming manoeuvre is drawn as a **white turn
+  arrow painted on the road**, rotated to the approach heading (`nav/TurnArrowMath.kt`,
+  `MapSymbols.createManeuverIcon` now renders a transparent-background arrow with a dark halo,
+  layer uses `rotation`), and the marker is read live from the engine (it was captured stale
+  before, so the marker barely showed up).
+- **Home / Work and recents**: Home and Work can now be set, changed and removed at any time —
+  search results carry "save as Home / Work" buttons, the search screen lists Home/Work under
+  SAVED PLACES with Change/Remove and the recents under RECENT SEARCHES; recents only appear in
+  the search screen, no longer on the main planner page, and Home/Work taps no longer pollute
+  recents. Changing a shortcut does not change the trip destination.
+- **Battery optimisations**: the 30 Hz cursor/map loop is lifecycle-bound (`STARTED`, so it
+  pauses with the screen off and keeps running in PiP), road/route snapping is skipped while
+  parked, the alert relevance filter over the whole national radar list is cached and only
+  recomputed after 20 m of movement, a 20° turn (free driving) or a change of alerts/route/roads,
+  the risk scan only refreshes when the driver moved 25 m or inputs changed, weather is only
+  polled on the Dynamic theme, and the on-map manoeuvre marker is de-duplicated before
+  re-sending it to the map.
 ## 0.11 — 2026-12-21 (engine/service ownership, PiP, lanes, alternatives, search, voice alerts, themes, Android Auto)
 
 | | |

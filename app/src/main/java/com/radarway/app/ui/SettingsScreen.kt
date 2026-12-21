@@ -37,6 +37,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -75,9 +76,12 @@ import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
 import com.radarway.app.core.ProximityLevel
+import com.radarway.app.data.UpdateDownloadState
+import com.radarway.app.data.UpdateInfo
 import com.radarway.app.sabre.InstalledPlugin
 import com.radarway.app.sabre.PluginInfo
 import com.radarway.app.sabre.SabreStatus
+import kotlin.math.roundToInt
 
 private const val MIN_BEEP_DISTANCE_M = 50
 private const val MAX_BEEP_DISTANCE_M = 5000
@@ -128,7 +132,11 @@ fun SettingsScreen(
     updateChecking: Boolean = false,
     onCheckUpdate: () -> Unit = {},
     updateToken: String? = null,
-    onUpdateTokenChange: (String) -> Unit = {}
+    onUpdateTokenChange: (String) -> Unit = {},
+    updateInfo: UpdateInfo? = null,
+    updateDownload: UpdateDownloadState = UpdateDownloadState.Idle,
+    onDownloadUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {}
 ) {
     val alertsByCategory = remember { reportableByCategory() }
     val expanded = remember {
@@ -289,7 +297,8 @@ fun SettingsScreen(
                         AboutSection(
                             appVersion, datasetLabel, datasetLastUpdate,
                             updateStatus, updateChecking, onCheckUpdate,
-                            updateToken, onUpdateTokenChange
+                            updateToken, onUpdateTokenChange,
+                            updateInfo, updateDownload, onDownloadUpdate, onInstallUpdate
                         )
                     }
                 }
@@ -386,7 +395,11 @@ private fun AboutSection(
     updateChecking: Boolean = false,
     onCheckUpdate: () -> Unit = {},
     updateToken: String? = null,
-    onUpdateTokenChange: (String) -> Unit = {}
+    onUpdateTokenChange: (String) -> Unit = {},
+    updateInfo: UpdateInfo? = null,
+    updateDownload: UpdateDownloadState = UpdateDownloadState.Idle,
+    onDownloadUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {}
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -420,6 +433,53 @@ private fun AboutSection(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+            if (updateInfo != null) {
+                val downloading = updateDownload as? UpdateDownloadState.Downloading
+                val ready = updateDownload as? UpdateDownloadState.Ready
+                val failed = updateDownload as? UpdateDownloadState.Failed
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when {
+                        downloading != null -> {
+                            val fraction = downloading.fraction
+                            LinearProgressIndicator(
+                                progress = { if (fraction >= 0f) fraction else 0f },
+                                modifier = Modifier.fillMaxWidth().height(4.dp)
+                            )
+                            Text(
+                                text = if (fraction >= 0f) {
+                                    "Downloading v${updateInfo.version}… ${(fraction * 100).roundToInt()}%"
+                                } else {
+                                    "Downloading v${updateInfo.version}…"
+                                },
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        ready != null -> OutlinedButton(
+                            onClick = onInstallUpdate,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Install v${ready.version}")
+                        }
+                        else -> OutlinedButton(
+                            onClick = onDownloadUpdate,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                if (failed != null) "Retry download v${updateInfo.version}"
+                                else "Download & install v${updateInfo.version}"
+                            )
+                        }
+                    }
+                    if (failed != null && downloading == null) {
+                        Text(
+                            text = "Download failed: ${failed.message}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
             OutlinedTextField(
@@ -862,7 +922,7 @@ private fun NavigationSection(
             SwitchRow("Also announce outside navigation", settings.alertVoiceOutsideNavigation) {
                 onSetting(settings.copy(alertVoiceOutsideNavigation = it))
             }
-            HintText("Spoken early, about 800 m before the camera (with the speed limit of its section) and again at 300 m — and right at the start of the route when one is ahead.")
+            HintText("Spoken once per alert, when it enters the Yellow proximity ring (Yellow distance in Alerts & beeps — currently ${settings.yellowDistanceMeters} m), with the speed limit of the camera's section when known.")
         }
     }
 }

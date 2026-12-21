@@ -34,11 +34,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -111,6 +114,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Which trip field the search view is currently filling. */
 private enum class SearchTarget { FROM, TO, STOP }
 
+/** A saved shortcut the search view can (re)assign when picking a place. */
+private enum class ShortcutSlot { HOME, WORK }
+
 /** What the last auto-routing request was computed for (used to ignore pure GPS drift). */
 private data class RoutedRequest(
     val from: LatLon,
@@ -166,6 +172,12 @@ fun NavigationScreen(
     var searching by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var searchError by remember { mutableStateOf<String?>(null) }
+    // Bumped by the Retry button so the search LaunchedEffect re-runs for the same query.
+    var searchNonce by remember { mutableStateOf(0) }
+    // Non-null while the search view is picking a new address for Home or Work.
+    var savingShortcut by remember { mutableStateOf<ShortcutSlot?>(null) }
+    // Short confirmation shown after saving a search result as Home / Work.
+    var shortcutNotice by remember { mutableStateOf<String?>(null) }
     var startPlace by remember { mutableStateOf<Place?>(null) }
     var destination by remember { mutableStateOf<Place?>(null) }
     var viaStops by remember { mutableStateOf<List<Place>>(emptyList()) }
@@ -211,11 +223,10 @@ fun NavigationScreen(
         tripRevision += 1
     }
 
-    /** Picks a destination from a Home / Work / recent shortcut: same effect as choosing it in TO. */
+    /** Picks a saved Home / Work shortcut as the trip destination (never added to recents). */
     fun chooseDestination(place: Place) {
         destination = place
         onTripEdited()
-        scope.launch { recentsStore.addRecent(place) }
     }
 
     fun beginTarget(target: SearchTarget, stopIndex: Int? = null) {
@@ -225,6 +236,8 @@ fun NavigationScreen(
         results = emptyList()
         searchError = null
         error = null
+        savingShortcut = null
+        shortcutNotice = null
     }
 
     /** Opens the full-screen search for [target] (results sit right under the field). */
@@ -236,10 +249,57 @@ fun NavigationScreen(
     fun closeSearch() {
         searchMode = false
         editingStopIndex = null
+        savingShortcut = null
+        shortcutNotice = null
         focusManager.clearFocus()
     }
 
-    fun pick(place: Place) {
+    /** Starts picking a new address for the Home or Work shortcut from the search view. */
+    fun editShortcut(slot: ShortcutSlot) {
+        savingShortcut = slot
+        query = ""
+        results = emptyList()
+        searchError = null
+        shortcutNotice = null
+        try {
+            focusRequester.requestFocus()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Saves [place] as Home or Work from the live search results (stays in the search view). */
+    fun saveShortcut(slot: ShortcutSlot, place: Place) {
+        scope.launch {
+            when (slot) {
+                ShortcutSlot.HOME -> recentsStore.setHome(place)
+                ShortcutSlot.WORK -> recentsStore.setWork(place)
+            }
+        }
+        shortcutNotice = "Saved \"${place.name}\" as " +
+            (if (slot == ShortcutSlot.HOME) "Home" else "Work")
+    }
+
+    fun pick(place: Place, rememberAsRecent: Boolean = true) {
+        val shortcutSlot = savingShortcut
+        if (shortcutSlot != null) {
+            // Picking while editing a shortcut assigns Home/Work and returns to the trip editor
+            // without touching the trip destination.
+            savingShortcut = null
+            scope.launch {
+                when (shortcutSlot) {
+                    ShortcutSlot.HOME -> recentsStore.setHome(place)
+                    ShortcutSlot.WORK -> recentsStore.setWork(place)
+                }
+            }
+            editingStopIndex = null
+            query = ""
+            results = emptyList()
+            searchError = null
+            shortcutNotice = null
+            searchMode = false
+            focusManager.clearFocus()
+            return
+        }
         when (searchTarget) {
             SearchTarget.FROM -> {
                 startPlace = place
@@ -247,7 +307,7 @@ fun NavigationScreen(
             }
             SearchTarget.TO -> {
                 destination = place
-                scope.launch { recentsStore.addRecent(place) }
+                if (rememberAsRecent) scope.launch { recentsStore.addRecent(place) }
             }
             SearchTarget.STOP -> {
                 val editIndex = editingStopIndex
@@ -262,6 +322,7 @@ fun NavigationScreen(
         query = ""
         results = emptyList()
         searchError = null
+        shortcutNotice = null
         searchMode = false
         onTripEdited()
         focusManager.clearFocus()
@@ -338,10 +399,11 @@ fun NavigationScreen(
     }
 
     // Waze-style search-as-you-type: debounce, then query Photon + Nominatim + Overpass
-    // concurrently (PlaceSearch) and rank the merged results (towns first for a town name, POIs
-    // near the trip start for generic queries). Bounded by a timeout, and `searching` is always
-    // cleared in `finally` so the spinner can never spin forever.
-    LaunchedEffect(query, searchTarget) {
+    // concurrently (PlaceSearch, which retries each source once) and rank the merged results
+    // (towns first for a town name, POIs near the trip start for generic queries). The outer
+    // timeout covers two 6 s source attempts plus the retry delay. `searchNonce` lets the Retry
+    // button re-run the same query. `searching` is always cleared in `finally`.
+    LaunchedEffect(query, searchTarget, searchNonce) {
         val trimmed = query.trim().take(80)
         if (trimmed.length < 2) {
             results = emptyList()
@@ -353,6 +415,7 @@ fun NavigationScreen(
         delay(300)
         searching = true
         searchError = null
+        shortcutNotice = null
         try {
             val near = startLatLon
             // When a route is already planned, search POIs along that route instead of only
@@ -360,9 +423,14 @@ fun NavigationScreen(
             val corridor: List<LatLon>? =
                 (plan?.options?.firstOrNull { it.kind == selectedKind } ?: plan?.options?.firstOrNull())?.geometry
             corridorUsed = !corridor.isNullOrEmpty()
-            val found = withTimeoutOrNull(8_000) { placeSearch.search(trimmed, near, 12, corridor) } ?: emptyList()
-            results = found
-            if (results.isEmpty()) searchError = "Nothing found for \"$trimmed\""
+            val outcome = withTimeoutOrNull(20_000) { placeSearch.search(trimmed, near, 12, corridor) }
+            if (outcome == null || outcome.allSourcesFailed) {
+                results = emptyList()
+                searchError = "Search failed — check your connection"
+            } else {
+                results = outcome.places
+                if (outcome.places.isEmpty()) searchError = "Nothing found for \"$trimmed\""
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -436,6 +504,8 @@ fun NavigationScreen(
                     // ---- full-screen search: only search UI in the list, so results sit right
                     // under the field and stay visible above the keyboard -----------------------
                     item(key = "search") {
+                        val trimmedQuery = query.trim()
+                        val editingShortcut = savingShortcut != null
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -446,10 +516,14 @@ fun NavigationScreen(
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search")
                                 }
                                 Text(
-                                    text = when (searchTarget) {
-                                        SearchTarget.FROM -> "Choose departure"
-                                        SearchTarget.TO -> "Choose destination"
-                                        SearchTarget.STOP -> "Add a stop"
+                                    text = when (savingShortcut) {
+                                        ShortcutSlot.HOME -> "Set Home address"
+                                        ShortcutSlot.WORK -> "Set Work address"
+                                        null -> when (searchTarget) {
+                                            SearchTarget.FROM -> "Choose departure"
+                                            SearchTarget.TO -> "Choose destination"
+                                            SearchTarget.STOP -> "Add a stop"
+                                        }
                                     },
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -458,11 +532,19 @@ fun NavigationScreen(
                             }
                             OutlinedTextField(
                                 value = query,
-                                onValueChange = { query = it; searchError = null },
+                                onValueChange = { query = it; searchError = null; shortcutNotice = null },
                                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                                 singleLine = true,
                                 shape = RoundedCornerShape(16.dp),
-                                placeholder = { Text("Address, town or POI") },
+                                placeholder = {
+                                    Text(
+                                        when (savingShortcut) {
+                                            ShortcutSlot.HOME -> "New Home address"
+                                            ShortcutSlot.WORK -> "New Work address"
+                                            null -> "Address, town or POI"
+                                        }
+                                    )
+                                },
                                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                                 trailingIcon = {
                                     when {
@@ -470,7 +552,12 @@ fun NavigationScreen(
                                             modifier = Modifier.size(18.dp),
                                             strokeWidth = 2.dp
                                         )
-                                        query.isNotEmpty() -> IconButton(onClick = { query = ""; results = emptyList() }) {
+                                        query.isNotEmpty() -> IconButton(onClick = {
+                                            query = ""
+                                            results = emptyList()
+                                            searchError = null
+                                            shortcutNotice = null
+                                        }) {
                                             Icon(Icons.Filled.Close, contentDescription = "Clear search")
                                         }
                                     }
@@ -478,29 +565,96 @@ fun NavigationScreen(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })
                             )
-                            Text(
-                                text = when {
-                                    searching -> "Searching…"
-                                    searchError != null -> searchError.orEmpty()
-                                    results.isNotEmpty() -> "Closest first · ${results.size} results" +
-                                        if (corridorUsed) " · along route" else ""
-                                    query.trim().length == 1 -> "Type at least 2 characters"
-                                    else -> "Addresses, towns and POIs near the trip start"
-                                },
-                                fontSize = 11.sp,
-                                color = if (searchError != null) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                            results.forEach { place ->
-                                SearchResultRow(
-                                    place = place,
-                                    icon = if (searchTarget == SearchTarget.TO) Icons.Filled.Flag else Icons.Filled.LocationOn,
-                                    distanceMeters = startLatLon?.let { Geo.distanceMeters(it, place.latLon) },
-                                    onClick = { pick(place) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = when {
+                                        searching -> "Searching…"
+                                        searchError != null -> searchError.orEmpty()
+                                        shortcutNotice != null -> shortcutNotice.orEmpty()
+                                        results.isNotEmpty() -> "Closest first · ${results.size} results" +
+                                            if (corridorUsed) " · along route" else ""
+                                        query.trim().length == 1 -> "Type at least 2 characters"
+                                        editingShortcut -> "Search for the new address, or pick a recent search"
+                                        else -> "Addresses, towns and POIs near the trip start"
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 11.sp,
+                                    color = when {
+                                        searchError != null -> MaterialTheme.colorScheme.error
+                                        shortcutNotice != null && !searching -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
+                                if (searchError != null && !searching) {
+                                    TextButton(onClick = { searchNonce += 1 }) {
+                                        Text("Retry")
+                                    }
+                                }
+                            }
+                            if (trimmedQuery.length < 2) {
+                                // ---- no live search yet: saved shortcuts + recent searches -----
+                                if (editingShortcut) {
+                                    Text(
+                                        text = if (savingShortcut == ShortcutSlot.HOME) {
+                                            "Pick the new Home address from the results, or from your recent searches."
+                                        } else {
+                                            "Pick the new Work address from the results, or from your recent searches."
+                                        },
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    RWSectionLabel("SAVED PLACES")
+                                    SavedPlaceRow(
+                                        label = "Home",
+                                        icon = Icons.Filled.Home,
+                                        place = homePlace,
+                                        placeholder = "Not set",
+                                        onUse = { homePlace?.let { pick(it, rememberAsRecent = false) } },
+                                        onChange = { editShortcut(ShortcutSlot.HOME) },
+                                        onClear = { scope.launch { recentsStore.setHome(null) } }
+                                    )
+                                    SavedPlaceRow(
+                                        label = "Work",
+                                        icon = Icons.Filled.Work,
+                                        place = workPlace,
+                                        placeholder = "Not set",
+                                        onUse = { workPlace?.let { pick(it, rememberAsRecent = false) } },
+                                        onChange = { editShortcut(ShortcutSlot.WORK) },
+                                        onClear = { scope.launch { recentsStore.setWork(null) } }
+                                    )
+                                }
+                                if (recents.isNotEmpty()) {
+                                    RWSectionLabel("RECENT SEARCHES")
+                                    recents.forEach { place ->
+                                        SearchResultRow(
+                                            place = place,
+                                            icon = Icons.Filled.History,
+                                            distanceMeters = startLatLon?.let { Geo.distanceMeters(it, place.latLon) },
+                                            onClick = { pick(place) }
+                                        )
+                                    }
+                                }
+                            } else {
+                                // ---- live results: tap to pick, trailing icons save Home / Work -
+                                results.forEach { place ->
+                                    SearchResultRow(
+                                        place = place,
+                                        icon = when {
+                                            savingShortcut == ShortcutSlot.HOME -> Icons.Filled.Home
+                                            savingShortcut == ShortcutSlot.WORK -> Icons.Filled.Work
+                                            searchTarget == SearchTarget.TO -> Icons.Filled.Flag
+                                            else -> Icons.Filled.LocationOn
+                                        },
+                                        distanceMeters = startLatLon?.let { Geo.distanceMeters(it, place.latLon) },
+                                        onClick = { pick(place) },
+                                        onSaveHome = if (editingShortcut) null else ({ saveShortcut(ShortcutSlot.HOME, place) }),
+                                        onSaveWork = if (editingShortcut) null else ({ saveShortcut(ShortcutSlot.WORK, place) })
+                                    )
+                                }
                             }
                         }
                     }
@@ -618,39 +772,39 @@ fun NavigationScreen(
                         }
                     }
 
-                    // ---- Home / Work / recent destinations chips -------------------------------
-                    if (homePlace != null || workPlace != null || recents.isNotEmpty() || destination != null) {
+                    // ---- saved Home / Work shortcuts (recents live only in the search view) ----
+                    if (homePlace != null || workPlace != null || destination != null) {
                         item(key = "shortcuts") {
                             val home = homePlace
                             val work = workPlace
                             val dest = destination
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (home != null) {
-                                    QuickPlaceChip(text = "Home") { chooseDestination(home) }
-                                }
-                                if (work != null) {
-                                    QuickPlaceChip(text = "Work") { chooseDestination(work) }
-                                }
-                                if (dest != null) {
-                                    if (home == null) {
-                                        QuickPlaceChip(text = "Set Home") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RWSectionLabel("SAVED PLACES")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (home != null) {
+                                        QuickPlaceChip(
+                                            text = "Home",
+                                            icon = Icons.Filled.Home,
+                                            subtitle = chipLabel(home.displayName.ifBlank { home.name })
+                                        ) { chooseDestination(home) }
+                                    } else if (dest != null) {
+                                        QuickPlaceChip(text = "Set Home", icon = Icons.Filled.Home) {
                                             scope.launch { recentsStore.setHome(dest) }
                                         }
                                     }
-                                    if (work == null) {
-                                        QuickPlaceChip(text = "Set Work") {
+                                    if (work != null) {
+                                        QuickPlaceChip(
+                                            text = "Work",
+                                            icon = Icons.Filled.Work,
+                                            subtitle = chipLabel(work.displayName.ifBlank { work.name })
+                                        ) { chooseDestination(work) }
+                                    } else if (dest != null) {
+                                        QuickPlaceChip(text = "Set Work", icon = Icons.Filled.Work) {
                                             scope.launch { recentsStore.setWork(dest) }
-                                        }
-                                    }
-                                }
-                                recents.take(8).forEach { place ->
-                                    if (place.name != home?.name && place.name != work?.name) {
-                                        QuickPlaceChip(text = chipLabel(place.name)) {
-                                            chooseDestination(place)
                                         }
                                     }
                                 }
@@ -883,9 +1037,14 @@ private fun TripDivider() {
     )
 }
 
-/** Small tappable chip for Home / Work / recent destinations under the trip card. */
+/** Small tappable chip for a saved Home / Work shortcut under the trip card. */
 @Composable
-private fun QuickPlaceChip(text: String, onClick: () -> Unit) {
+private fun QuickPlaceChip(
+    text: String,
+    icon: ImageVector? = null,
+    subtitle: String? = null,
+    onClick: () -> Unit
+) {
     Surface(
         modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
@@ -893,14 +1052,119 @@ private fun QuickPlaceChip(text: String, onClick: () -> Unit) {
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = RW.glassBorder
     ) {
-        Text(
-            text = text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Column {
+                Text(
+                    text = text,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Row of the search view's "SAVED PLACES" section: a Home / Work shortcut with its address, a
+ * Change (or Set) button and, when set, a remove button. Tapping the row picks it for the field
+ * the search was opened for.
+ */
+@Composable
+private fun SavedPlaceRow(
+    label: String,
+    icon: ImageVector,
+    place: Place?,
+    placeholder: String,
+    onUse: () -> Unit,
+    onChange: () -> Unit,
+    onClear: () -> Unit
+) {
+    val address = place?.let { p ->
+        if (p.displayName.isBlank() || p.displayName.equals(p.name, ignoreCase = true)) {
+            p.name
+        } else {
+            "${p.name} · ${p.displayName}"
+        }
+    } ?: placeholder
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        corner = RW.panelCorner,
+        onClick = if (place != null) onUse else null,
+        padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = address,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TextButton(onClick = onChange) {
+                Text(if (place == null) "Set $label" else "Change $label")
+            }
+            if (place != null) {
+                IconButton(onClick = onClear, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "Remove $label",
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -984,7 +1248,9 @@ private fun SearchResultRow(
     place: Place,
     icon: ImageVector,
     distanceMeters: Double?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onSaveHome: (() -> Unit)? = null,
+    onSaveWork: (() -> Unit)? = null
 ) {
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
@@ -1029,12 +1295,32 @@ private fun SearchResultRow(
                 )
             }
             if (distanceMeters != null) {
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 RWChip(
                     text = formatDistance(distanceMeters),
                     container = MaterialTheme.colorScheme.surfaceContainerLow,
                     content = MaterialTheme.colorScheme.primary
                 )
+            }
+            if (onSaveHome != null) {
+                IconButton(onClick = onSaveHome, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Filled.Home,
+                        contentDescription = "Save \"${place.name}\" as Home",
+                        modifier = Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (onSaveWork != null) {
+                IconButton(onClick = onSaveWork, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Filled.Work,
+                        contentDescription = "Save \"${place.name}\" as Work",
+                        modifier = Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

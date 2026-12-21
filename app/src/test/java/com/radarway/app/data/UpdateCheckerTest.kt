@@ -299,4 +299,73 @@ class UpdateCheckerTest {
         assertEquals(2, anonymousCalls)
         assertEquals(0, authorizedCalls)
     }
+
+    // --- In-app download metadata (apkAssets / pickApk) -----------------------------------
+
+    private val releaseWithAssets = """
+        {
+          "tag_name": "v0.11",
+          "name": "RadarWay 0.11",
+          "html_url": "https://github.com/example/radarway/releases/tag/v0.11",
+          "assets": [
+            {"name": "RadarWay-0.11-arm64-v8a.apk", "url": "https://api.github.com/repos/example/radarway/releases/assets/11",
+             "browser_download_url": "https://github.com/example/radarway/releases/download/v0.11/RadarWay-0.11-arm64-v8a.apk",
+             "size": 15800827},
+            {"name": "RadarWay-0.11-armeabi-v7a.apk", "url": "https://api.github.com/repos/example/radarway/releases/assets/12",
+             "browser_download_url": "https://github.com/example/radarway/releases/download/v0.11/RadarWay-0.11-armeabi-v7a.apk",
+             "size": 12375221},
+            {"name": "RadarWay-0.11-x86_64.apk", "url": "https://api.github.com/repos/example/radarway/releases/assets/13",
+             "browser_download_url": "https://github.com/example/radarway/releases/download/v0.11/RadarWay-0.11-x86_64.apk",
+             "size": 16387027},
+            {"name": "RadarWay-0.11-universal.apk", "url": "https://api.github.com/repos/example/radarway/releases/assets/14",
+             "browser_download_url": "https://github.com/example/radarway/releases/download/v0.11/RadarWay-0.11-universal.apk",
+             "size": 52662710},
+            {"name": "RadarWay-dev-0.11.apk", "url": "https://api.github.com/repos/example/radarway/releases/assets/15",
+             "browser_download_url": "https://github.com/example/radarway/releases/download/v0.11/RadarWay-dev-0.11.apk",
+             "size": 73220098},
+            {"name": "checksums.txt", "url": "https://api.github.com/repos/example/radarway/releases/assets/16",
+             "browser_download_url": "https://example.com/checksums.txt", "size": 100}
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun parse_githubJson_keepsEveryApkAssetWithApiUrlAndSize() {
+        val info = UpdateChecker.parse(releaseWithAssets)!!
+        assertEquals(5, info.apkAssets.size)
+        assertTrue(info.apkAssets.none { it.name == "checksums.txt" })
+        val arm64 = info.apkAssets.first { "arm64-v8a" in it.name }
+        assertEquals(
+            "https://api.github.com/repos/example/radarway/releases/assets/11",
+            arm64.apiUrl
+        )
+        assertEquals(15800827L, arm64.sizeBytes)
+        // The API asset URL is preferred for the authenticated download.
+        assertEquals(arm64.apiUrl, arm64.downloadUrl)
+    }
+
+    @Test
+    fun pickApk_matchesTheDeviceAbiAndFallsBackToUniversalThenAny() {
+        val info = UpdateChecker.parse(releaseWithAssets)!!
+        assertTrue(info.pickApk(listOf("arm64-v8a", "armeabi-v7a"))!!.name.endsWith("arm64-v8a.apk"))
+        assertTrue(info.pickApk(listOf("armeabi-v7a", "armeabi"))!!.name.endsWith("armeabi-v7a.apk"))
+        assertTrue(info.pickApk(listOf("x86_64"))!!.name.endsWith("x86_64.apk"))
+        // No matching per-ABI build: the universal APK wins over the other splits.
+        assertTrue(info.pickApk(listOf("mips"))!!.name.endsWith("universal.apk"))
+        // Empty list: universal, then any APK.
+        assertTrue(info.pickApk(emptyList())!!.name.endsWith("universal.apk"))
+        // Only non-matching APKs: the first APK asset is the last resort.
+        val onlyArm64 = """{"tag_name":"0.12","assets":[{"name":"RadarWay-0.12-arm64-v8a.apk","url":"https://api.github.com/x/1"}]}"""
+        assertEquals("RadarWay-0.12-arm64-v8a.apk", UpdateChecker.parse(onlyArm64)!!.pickApk(listOf("mips"))!!.name)
+        assertEquals(null, UpdateChecker.parse("""{"tag_name":"0.12"}""")!!.pickApk(listOf("arm64-v8a")))
+    }
+
+    @Test
+    fun parse_customManifest_exposesItsSingleApkAsDownloadableAsset() {
+        val info = UpdateChecker.parse(manifestJson)!!
+        assertEquals(1, info.apkAssets.size)
+        assertEquals("RadarWay-dev-0.10.apk", info.apkAssets[0].name)
+        assertEquals(null, info.apkAssets[0].apiUrl)
+        assertEquals("https://example.com/RadarWay-dev-0.10.apk", info.apkDownloadUrl(listOf("arm64-v8a")))
+    }
 }

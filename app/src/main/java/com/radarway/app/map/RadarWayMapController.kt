@@ -349,11 +349,15 @@ class RadarWayMapController {
         addLayer(style, LAYER_MANEUVER) {
             SymbolLayer(LAYER_MANEUVER, SOURCE_MANEUVER).withProperties(
                 PropertyFactory.iconImage(Expression.get("icon")),
-                PropertyFactory.iconSize(zoomWidth(10.0, 0.8f, 15.0, 1.05f, 18.0, 1.3f)),
+                PropertyFactory.iconSize(zoomWidth(10.0, 0.7f, 15.0, 1.0f, 18.0, 1.25f)),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
-                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
-                PropertyFactory.iconOffset(arrayOf(0f, -6f)),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
+                // White turn arrow painted on the road: rotated to the approach heading (the
+                // `rotation` property, degrees clockwise from north) so the stem follows the road
+                // being driven and the head shows the turn.
+                PropertyFactory.iconRotate(Expression.get("rotation")),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
             )
         }
@@ -519,15 +523,22 @@ class RadarWayMapController {
     }
 
     /**
-     * Places (or hides with null) the upcoming-manoeuvre arrow marker at [point], drawn from a
-     * maneuver [type] (Valhalla type: 0 straight, 10-16 turns, 18-24 ramps/merges/stays,
-     * 26-27 roundabout, 37-38 merges, else straight).
+     * Places (or hides with null) the on-road turn arrow at [point], drawn from a maneuver [type]
+     * (Valhalla type: 0 straight, 9/23-24 slight turns, 10-16 turns/U-turns, 18-21 ramps/exits,
+     * 25/37-38 merges, 26-27 roundabout, else straight) and rotated to [rotationDeg] (heading of
+     * the road approached before the manoeuvre, degrees clockwise from true north).
+     *
+     * The GeoJSON is rebuilt only when the arrow actually changes (point, type or rotation), so
+     * calling this every frame is cheap.
      */
-    fun showManeuverMarker(point: LatLon?, type: Int) {
+    fun showManeuverMarker(point: LatLon?, type: Int, rotationDeg: Double = 0.0) {
         try {
-            val json = point?.let { buildManeuverFeatureCollection(it, type, MapSymbols.markerIconId(type)) }
+            val json = point?.let {
+                buildManeuverFeatureCollection(it, type, MapSymbols.markerIconId(type), rotationDeg)
+            } ?: emptyFeatureCollection()
+            if (json == lastManeuverJson) return
             lastManeuverJson = json
-            setJson(SOURCE_MANEUVER, json ?: emptyFeatureCollection())
+            setJson(SOURCE_MANEUVER, json)
         } catch (_: Throwable) {
         }
     }

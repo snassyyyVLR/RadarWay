@@ -326,17 +326,26 @@ fun buildAltRouteFeatureCollection(
 }
 
 /**
- * GeoJSON `FeatureCollection` holding the single upcoming-manoeuvre marker point.
+ * GeoJSON `FeatureCollection` holding the single upcoming-manoeuvre point.
  *
- * Properties: `kind` (`maneuver`), `type` (raw Valhalla maneuver type), `icon` (marker image id
- * resolved by [MapSymbols.markerIconId] and registered by [MapSymbols.registerMarkerImages]).
+ * Properties: `kind` (`maneuver`), `type` (raw Valhalla maneuver type), `rotation` (degrees
+ * clockwise from true north the white arrow glyph is rotated to — the approach road heading),
+ * `icon` (marker image id resolved by [MapSymbols.markerIconId] and registered by
+ * [MapSymbols.registerMarkerImages]).
  */
-fun buildManeuverFeatureCollection(point: LatLon, type: Int, iconId: String): String {
+fun buildManeuverFeatureCollection(
+    point: LatLon,
+    type: Int,
+    iconId: String,
+    rotationDeg: Double = 0.0
+): String {
     val lat = if (point.lat.isFinite()) point.lat else 0.0
     val lon = if (point.lon.isFinite()) point.lon else 0.0
+    val rotation = if (rotationDeg.isFinite()) ((rotationDeg % 360.0) + 360.0) % 360.0 else 0.0
     val properties = JSONObject()
         .put("kind", MapMarkers.KIND_MANEUVER)
         .put("type", type)
+        .put("rotation", rotation)
         .put("icon", iconId)
     val feature = feature(pointGeometry(lon, lat), properties)
     return featureCollection(JSONArray().put(feature))

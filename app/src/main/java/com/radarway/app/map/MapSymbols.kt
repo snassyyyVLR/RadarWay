@@ -40,6 +40,9 @@ object MapSymbols {
     /** Fill colour of the upcoming-manoeuvre arrow disc (primary-style blue). */
     const val COLOR_MANEUVER: Int = 0xFF1B6FD8.toInt()
 
+    /** Dark halo behind the white on-road turn arrow (matches the route casing colour). */
+    const val COLOR_MANEUVER_OUTLINE: Int = 0xFF04202E.toInt()
+
     // Category fill colours.
     const val COLOR_POLICE: Int = 0xFF1E6BFF.toInt()
     const val COLOR_CAMERA: Int = 0xFF8E24AA.toInt()
@@ -366,63 +369,55 @@ object MapSymbols {
     // --- upcoming manoeuvre ----------------------------------------------------------------
 
     /**
-     * Marker image id for a Valhalla maneuver [type]: 0 straight, 10-16 turns, 18-24
-     * ramps/merges/stays, 26-27 roundabout, 37-38 merges; anything else is drawn straight.
+     * Marker image id for a Valhalla maneuver [type]: 0/1-3/7/8/17/22 straight, 9/23-24 slight
+     * turns, 10-16 turns/U-turns, 18-21 ramp/exit left-right, 25/37/38 merge, 26-27 roundabout;
+     * anything else is drawn straight.
      */
     fun markerIconId(type: Int): String = when (type) {
-        0 -> MarkerImages.MANEUVER_STRAIGHT
-        10 -> MarkerImages.MANEUVER_RIGHT
+        9, 23 -> MarkerImages.MANEUVER_SLIGHT_RIGHT
+        10, 18, 20 -> MarkerImages.MANEUVER_RIGHT
         11 -> MarkerImages.MANEUVER_SHARP_RIGHT
         12, 13 -> MarkerImages.MANEUVER_UTURN
         14 -> MarkerImages.MANEUVER_SHARP_LEFT
-        15 -> MarkerImages.MANEUVER_LEFT
-        16 -> MarkerImages.MANEUVER_SLIGHT_LEFT
-        18, 20 -> MarkerImages.MANEUVER_RIGHT
-        19, 21 -> MarkerImages.MANEUVER_LEFT
-        22 -> MarkerImages.MANEUVER_STRAIGHT
-        23 -> MarkerImages.MANEUVER_SLIGHT_RIGHT
-        24 -> MarkerImages.MANEUVER_SLIGHT_LEFT
+        15, 19, 21 -> MarkerImages.MANEUVER_LEFT
+        16, 24 -> MarkerImages.MANEUVER_SLIGHT_LEFT
+        25, 37, 38 -> MarkerImages.MANEUVER_MERGE
         26, 27 -> MarkerImages.MANEUVER_ROUNDABOUT
-        37, 38 -> MarkerImages.MANEUVER_MERGE
         else -> MarkerImages.MANEUVER_STRAIGHT
     }
 
     /**
-     * Upcoming-manoeuvre marker: primary-blue disc with a white arrow glyph for [kind] (the
-     * suffix of `rw_maneuver_<kind>`; unknown kinds draw the straight arrow).
+     * Upcoming-manoeuvre marker: a white turn arrow drawn directly on the road (transparent
+     * background, dark halo so it stays readable on the cyan route line) for [kind] (the suffix
+     * of `rw_maneuver_<kind>`; unknown kinds draw the straight arrow). The map layer rotates it
+     * to the approach road's heading (`rotation` property), so the stem follows the road being
+     * driven and the head shows the turn.
      */
     fun createManeuverIcon(kind: String): Bitmap {
         val bitmap = Bitmap.createBitmap(MANEUVER_SIZE, MANEUVER_SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val cx = MANEUVER_SIZE / 2f
-        val cy = MANEUVER_SIZE / 2f
-        val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            setColor(COLOR_MANEUVER)
-        }
-        canvas.drawCircle(cx, cy, cx - 2f, disc)
-        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            setColor(WHITE)
-            strokeWidth = 2.5f
-        }
-        canvas.drawCircle(cx, cy, cx - 3f, outline)
-        drawArrow(canvas, kind)
+        canvas.save()
+        // Slightly enlarge the 72 px glyph so it covers the route stroke it is drawn over.
+        canvas.scale(1.12f, 1.12f, MANEUVER_SIZE / 2f, MANEUVER_SIZE / 2f)
+        // Dark halo (route casing colour) underneath the white arrow.
+        drawArrow(canvas, kind, COLOR_MANEUVER_OUTLINE, 12f)
+        drawArrow(canvas, kind, WHITE, 6f)
+        canvas.restore()
         return bitmap
     }
 
-    /** Draws the white arrow glyph for [kind] on the 72 px manoeuvre disc. */
-    private fun drawArrow(canvas: Canvas, kind: String) {
+    /** Draws the white arrow glyph for [kind] on the 72 px manoeuvre canvas. */
+    private fun drawArrow(canvas: Canvas, kind: String, color: Int, strokeWidth: Float) {
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            setColor(WHITE)
-            strokeWidth = 6f
+            setColor(color)
+            this.strokeWidth = strokeWidth
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            setColor(WHITE)
+            setColor(color)
         }
         when (kind) {
             "left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(50f, 56f, 50f, 36f, 22f, 36f))

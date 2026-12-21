@@ -2,6 +2,7 @@ package com.radarway.app.drive
 
 import android.content.Context
 import android.hardware.GeomagneticField
+import android.os.Build
 import com.radarway.app.BuildConfig
 import com.radarway.app.audio.AlertBeeper
 import com.radarway.app.audio.BeeperPolicy
@@ -25,12 +26,15 @@ import com.radarway.app.core.RiskModel
 import com.radarway.app.core.RiskSnapshot
 import com.radarway.app.core.RoadLine
 import com.radarway.app.core.SabreAlert
+import com.radarway.app.core.ThemeMode
 import com.radarway.app.core.dedupeKey
 import com.radarway.app.data.RadarRepository
 import com.radarway.app.data.SettingsStore
 import com.radarway.app.data.SpeedLimit
 import com.radarway.app.data.SpeedLimitProvider
 import com.radarway.app.data.UpdateChecker
+import com.radarway.app.data.UpdateDownloadState
+import com.radarway.app.data.UpdateDownloader
 import com.radarway.app.data.UpdateInfo
 import com.radarway.app.location.DeviceHeadingSensor
 import com.radarway.app.location.DriverLocationProvider
@@ -65,6 +69,7 @@ import com.radarway.app.sabre.SabreHost
 import com.radarway.app.sabre.SabreStatus
 import com.radarway.app.service.DriveNotificationContent
 import com.radarway.app.service.DriveService
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,6 +77,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -219,6 +225,12 @@ class DriveEngine(context: Context) {
     private val _updateBannerToken = MutableStateFlow(0)
     val updateBannerToken: StateFlow<Int> = _updateBannerToken.asStateFlow()
 
+    /** In-app APK download state (idle / downloading with progress / ready to install / failed). */
+    private val _updateDownload = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
+    val updateDownload: StateFlow<UpdateDownloadState> = _updateDownload.asStateFlow()
+    private val updateDownloader = UpdateDownloader()
+    private var updateDownloadJob: Job? = null
+
     private val weatherClient = WeatherClient()
 
     private val _weather = MutableStateFlow<WeatherSnapshot?>(null)
@@ -247,10 +259,14 @@ class DriveEngine(context: Context) {
         scope.launch {
             while (true) {
                 try {
-                    val loc = provider.location.value
-                    if (loc != null) {
-                        val snap = weatherClient.current(loc.lat, loc.lon)
-                        if (snap != null) _weather.value = snap
+                    // Battery: weather only feeds the Dynamic (weather & time) theme — do not
+                    // poll Open-Meteo for users on the other themes.
+                    if (settingsStore.settings.value.themeMode == ThemeMode.DYNAMIC) {
+                        val loc = provider.location.value
+                        if (loc != null) {
+                            val snap = weatherClient.current(loc.lat, loc.lon)
+                            if (snap != null) _weather.value = snap
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -459,6 +475,67 @@ class DriveEngine(context: Context) {
 
     fun checkForUpdatesNow() {
         updateCheckNonce.value = updateCheckNonce.value + 1
+    }
+
+    /**
+     * Downloads the newest release's APK matching this device's ABI into the app cache, using
+     * the built-in (or overridden) update token — users never open GitHub. Progress and result
+     * are exposed on [updateDownload]; the UI hands the finished file to the system installer.
+     * No-op while a download is already running or when no update is known.
+     */
+    fun downloadUpdate() {
+        val info = _updateInfo.value ?: return
+        if (_updateDownload.value is UpdateDownloadState.Downloading) return
+        val abis = try {
+            Build.SUPPORTED_ABIS.toList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val asset = info.pickApk(abis) ?: return
+        val url = asset.downloadUrl ?: return
+        val version = info.version
+        val expected = asset.sizeBytes ?: -1L
+        val target = File(UpdateDownloader.apkDir(appContext.cacheDir), UpdateDownloader.apkFileName(version))
+        // A complete download from an earlier attempt/session is reused as-is.
+        if (target.exists() && target.length() > 0L && (expected <= 0L || target.length() == expected)) {
+            _updateDownload.value = UpdateDownloadState.Ready(target, version)
+            return
+        }
+        val current = settingsStore.settings.value
+        val token = current.updateCheckToken?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.UPDATE_TOKEN.takeIf { it.isNotBlank() }
+        _updateDownload.value = UpdateDownloadState.Downloading(0L, expected)
+        updateDownloadJob?.cancel()
+        updateDownloadJob = scope.launch {
+            try {
+                updateDownloader.downloadTo(
+                    file = target,
+                    url = url,
+                    token = token,
+                    expectedSizeBytes = expected,
+                    onProgress = { done, total ->
+                        _updateDownload.value = UpdateDownloadState.Downloading(done, total)
+                    }
+                )
+                _updateDownload.value = UpdateDownloadState.Ready(target, version)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _updateDownload.value = UpdateDownloadState.Failed(e.message ?: "network error")
+            }
+        }
+    }
+
+    /** Cancels a running download and forgets its state (e.g. a newer release was found). */
+    private fun resetUpdateDownload() {
+        try {
+            updateDownloadJob?.cancel()
+        } catch (_: Throwable) {
+        }
+        updateDownloadJob = null
+        if (_updateDownload.value !is UpdateDownloadState.Idle) {
+            _updateDownload.value = UpdateDownloadState.Idle
+        }
     }
 
     /** Risk per 100 km of [candidate] against the current official radars and SABRE alerts. */
@@ -734,6 +811,21 @@ class DriveEngine(context: Context) {
             var stationarySinceMs = 0L
             var lowPowerActive = false
             val counters = SessionCounters()
+            // Relevance-filter cache: the filter projects the whole national alert list on the
+            // route/current road, which is far too heavy for the 100 ms tick. It is recomputed
+            // only when its inputs change: driver moved [RELEVANCE_REFRESH_METERS] metres, the
+            // free-driving heading turned [RELEVANCE_HEADING_TURN_DEG] degrees, or the alert /
+            // route / road lists changed.
+            var relevant: List<SabreAlert> = emptyList()
+            var relevanceDriver: LatLon? = null
+            var relevanceAlerts: List<SabreAlert>? = null
+            var relevanceRoute: List<LatLon>? = null
+            var relevanceRoads: List<RoadLine>? = null
+            var relevanceHeading: Double? = null
+            var riskDriver: LatLon? = null
+            var riskSpeeding = false
+            var riskRadars: List<Radar>? = null
+            var riskAlerts: List<SabreAlert>? = null
             while (isActive) {
                 try {
                     val loc = provider.location.value
@@ -742,12 +834,27 @@ class DriveEngine(context: Context) {
                     val now = System.currentTimeMillis()
                     if (loc != null) {
                         val driverPoint = LatLon(loc.lat, loc.lon)
-                        // Relevance filter: only alerts on my road matter.
+                        // Relevance filter: only alerts on my road matter (cached, see above).
                         val nav = _activeNav.value
-                        val relevant = if (nav != null) {
-                            AlertRelevance.forRoute(driverPoint, alerts, nav.option.geometry)
-                        } else {
-                            AlertRelevance.forRoad(driverPoint, loc.headingDeg, alerts, speedLimitProvider.roads)
+                        val route = nav?.option?.geometry
+                        val roads = speedLimitProvider.roads
+                        val heading = loc.headingDeg
+                        val movedForRelevance = relevanceDriver == null ||
+                            Geo.distanceMeters(relevanceDriver!!, driverPoint) >= RELEVANCE_REFRESH_METERS
+                        val turnedForRelevance = route == null && relevanceHeadingTurned(relevanceHeading, heading)
+                        if (movedForRelevance || turnedForRelevance ||
+                            relevanceAlerts !== alerts || relevanceRoute !== route || relevanceRoads !== roads
+                        ) {
+                            relevant = if (nav != null && route != null) {
+                                AlertRelevance.forRoute(driverPoint, alerts, route)
+                            } else {
+                                AlertRelevance.forRoad(driverPoint, heading, alerts, roads)
+                            }
+                            relevanceDriver = driverPoint
+                            relevanceAlerts = alerts
+                            relevanceRoute = route
+                            relevanceRoads = roads
+                            relevanceHeading = heading
                         }
                         val states = proximityEngine.evaluate(driverPoint, relevant, current, now)
                         _proximityStates.value = states
@@ -816,19 +923,33 @@ class DriveEngine(context: Context) {
                             beeper.play(event.sound, event.level, current.vibrationEnabled)
                         }
 
-                        // Spoken alerts (opt-in): cameras & police, announced early (about 800 m),
-                        // also when not navigating if the user opted in.
+                        // Spoken alerts (opt-in): cameras & police, announced once when they reach
+                        // the YELLOW proximity threshold (the Yellow distance setting); also when
+                        // not navigating if the user opted in.
                         if (current.alertVoiceEnabled &&
                             (_activeNav.value != null || current.alertVoiceOutsideNavigation)
                         ) {
                             alertVoiceAnnouncer.language = current.directionsLanguage.tag
-                            val cues = alertVoiceAnnouncer.onStates(audibleStates)
+                            val cues = alertVoiceAnnouncer.onStates(
+                                audibleStates,
+                                current.yellowDistanceMeters.toDouble()
+                            )
                             for (cue in cues) ttsSpeaker.speak(cue.text)
                         }
 
-                        // The risk snapshot does not need the 10 Hz beep tick: refresh it twice a second.
-                        if (now - lastRiskMs >= RISK_REFRESH_MS) {
+                        // The risk snapshot does not need the 10 Hz beep tick, and its scan of every
+                        // radar is skipped while parked: refresh at most twice a second, and only
+                        // when the driver moved [RISK_MIN_MOVE_METERS] metres or the inputs changed.
+                        val riskInputsChanged = riskDriver == null || riskAlerts !== alerts ||
+                            riskRadars !== _radars.value || riskSpeeding != isOver
+                        val riskMoved = riskDriver != null &&
+                            Geo.distanceMeters(riskDriver!!, driverPoint) >= RISK_MIN_MOVE_METERS
+                        if (now - lastRiskMs >= RISK_REFRESH_MS && (riskInputsChanged || riskMoved)) {
                             lastRiskMs = now
+                            riskDriver = driverPoint
+                            riskAlerts = alerts
+                            riskRadars = _radars.value
+                            riskSpeeding = isOver
                             _riskSnapshot.value = RiskModel.nearbyRisk(
                                 radars = _radars.value,
                                 alerts = alerts,
@@ -989,17 +1110,26 @@ class DriveEngine(context: Context) {
                                 }
                             }
                             val currentStep = route.steps.getOrNull(progress.currentStepIndex)
+                            // The banner shows the manoeuvre its distance counts down to: the NEXT
+                            // step (so instruction, arrow and distance always match). On the last
+                            // leg (no next step) it falls back to the current step's instruction.
                             val nextStep = route.steps.getOrNull(progress.currentStepIndex + 1)
-                            val guidance = nextStep?.laneGuidance ?: com.radarway.app.nav.LaneGuidance()
+                            val afterNextStep = route.steps.getOrNull(progress.currentStepIndex + 2)
+                            val bannerStep = nextStep ?: currentStep
+                            val guidance = bannerStep?.laneGuidance ?: com.radarway.app.nav.LaneGuidance()
+                            val rotation = nextStep?.beginIndex?.let { idx ->
+                                com.radarway.app.nav.TurnArrowMath.approachHeadingDeg(route.geometry, idx)
+                            } ?: 0.0
                             _navHud.value = NavHud(
-                                instruction = progress.currentInstruction.ifBlank { "Continue on the route" },
+                                instruction = bannerStep?.instruction?.takeIf { it.isNotBlank() }
+                                    ?: progress.currentInstruction.ifBlank { "Continue on the route" },
                                 distanceToManeuverMeters = progress.distanceToNextManeuverMeters,
                                 remainingMeters = progress.remainingMeters,
                                 remainingSeconds = progress.remainingSeconds,
                                 offRoute = offRoute,
-                                maneuverType = currentStep?.type ?: 0,
-                                nextManeuverType = nextStep?.type ?: 0,
-                                nextInstruction = nextStep?.instruction?.takeIf { it.isNotBlank() },
+                                maneuverType = bannerStep?.type ?: 0,
+                                nextManeuverType = afterNextStep?.type ?: 0,
+                                nextInstruction = afterNextStep?.instruction?.takeIf { it.isNotBlank() },
                                 lanes = guidance,
                                 laneSign = if (guidance.isEmpty) {
                                     null
@@ -1007,7 +1137,8 @@ class DriveEngine(context: Context) {
                                     LaneGuidanceParser.signText(guidance, settingsStore.settings.value.directionsLanguage.tag)
                                 },
                                 maneuverPoint = nextStep
-                                    ?.let { st -> route.geometry.getOrNull(st.beginIndex) }
+                                    ?.let { st -> route.geometry.getOrNull(st.beginIndex) },
+                                maneuverRotationDeg = rotation
                             )
                             // Voice guidance (opt-in).
                             val voiceSettings = settingsStore.settings.value
@@ -1067,6 +1198,9 @@ class DriveEngine(context: Context) {
                             val token = tokenOverride?.takeIf { it.isNotBlank() }
                                 ?: BuildConfig.UPDATE_TOKEN.takeIf { it.isNotBlank() }
                             val found = updateChecker.check(url, versionName, token)
+                            if (found?.version != _updateInfo.value?.version) {
+                                resetUpdateDownload()
+                            }
                             _updateInfo.value = found
                             _updateStatus.value = if (found != null) {
                                 "Update available: v${found.version}"
@@ -1107,6 +1241,22 @@ private const val PROXIMITY_TICK_MS: Long = 100L
 
 /** How often the (heavier) risk snapshot is recomputed — every other half second. */
 private const val RISK_REFRESH_MS: Long = 500L
+
+/** Risk snapshot is only recomputed after the driver moved this many metres (or inputs changed). */
+private const val RISK_MIN_MOVE_METERS: Double = 25.0
+
+/** Relevance filter is recomputed after the driver moved this many metres (not on every tick). */
+private const val RELEVANCE_REFRESH_METERS: Double = 20.0
+
+/** Free-driving relevance is also recomputed when the heading turned by this many degrees. */
+private const val RELEVANCE_HEADING_TURN_DEG: Double = 20.0
+
+/** True when a free-driving heading changed enough to require a new relevance filter pass. */
+private fun relevanceHeadingTurned(previous: Double?, current: Double?): Boolean {
+    if (current == null || !current.isFinite()) return false
+    if (previous == null || !previous.isFinite()) return true
+    return kotlin.math.abs(Geo.angleDeltaDeg(previous, current)) >= RELEVANCE_HEADING_TURN_DEG
+}
 
 /** Speed-limit prefetch: how far ahead of the driver the cells are warmed, in what step. */
 private const val PREFETCH_LOOKAHEAD_M: Double = 1_500.0

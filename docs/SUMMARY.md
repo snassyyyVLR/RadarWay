@@ -1,8 +1,18 @@
-# RadarWay — reskin fork summary (v0.11)
+# RadarWay — reskin fork summary (v0.12)
 
-**Artifact (this fork, 0.11):** `dist/RadarWay-0.11-arm64-v8a.apk` (15.8 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.11.apk`. `com.radarway.app` ·
-versionName `0.11` · versionCode 15 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.12):** `dist/RadarWay-0.12-arm64-v8a.apk` (15.8 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.12.apk`. `com.radarway.app` ·
+versionName `0.12` · versionCode 16 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.12 additions
+
+- In-app update download & install: `UpdateChecker` keeps every `.apk` asset (`apiUrl`, `size`), `pickApk(SupportedAbis)`; `data/UpdateDownloader.kt` streams the APK (token-authenticated GitHub asset API, redirects without forwarding auth to storage hosts, progress, size check, `.part` temp file); `update/ApkInstaller.kt` opens the system installer via FileProvider (`res/xml/file_paths.xml`, `REQUEST_INSTALL_PACKAGES`, unknown-sources settings fallback); DriveEngine exposes `updateDownload`/`downloadUpdate()`; update banner + Settings → About show progress and "Install vX".
+- Voice alerts: `AlertVoiceAnnouncer` announces camera/police once, at the YELLOW threshold passed by the engine (`settings.yellowDistanceMeters`), no far/near tiers; settings hint updated.
+- Search: `PlaceSearch` retries empty/failed sources once (injectable `retryDelayMs`), returns `SearchOutcome(places, anySourceSucceeded, allSourcesFailed)`; planner shows "Search failed — check your connection" + Retry button (`searchNonce`), 20 s outer timeout; `PlaceSearchTest` (8 cases).
+- Navigation HUD/map: banner shows the upcoming manoeuvre (instruction + arrow + distance aligned), THEN row has a glyph; on-road white turn arrow (`MapSymbols.createManeuverIcon` transparent + halo, `rotation` property, `TurnArrowMath.approachHeadingDeg`, live `engine.navHud.value` in the cursor loop, de-duplicated `showManeuverMarker`).
+- Home/Work: editable/removable shortcuts (search result buttons, SAVED PLACES list with Change/Remove, RECENT SEARCHES only in search; planner shows only Home/Work chips; Home/Work picks no longer add to recents).
+- Battery: cursor/map loop wrapped in `repeatOnLifecycle(STARTED)`, snapping skipped when not moving, relevance filter cached (20 m / 20° / list identity), risk snapshot only on 25 m movement or input change, weather poll only on the Dynamic theme.
+- 482 unit tests green.
 
 ## v0.11 additions
 
