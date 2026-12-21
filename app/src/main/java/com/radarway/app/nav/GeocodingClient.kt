@@ -103,10 +103,60 @@ class GeocodingClient(
                 val cleaned = parts.joinToString(" · ")
                 val subtitle = cleaned.ifEmpty { displayName }
 
-                places += Place(name = name, displayName = subtitle, lat = lat, lon = lon)
+                val importance = item.optDouble("importance", 0.0).let { if (it.isFinite()) it else 0.0 }
+                places += Place(
+                    name = name,
+                    displayName = subtitle,
+                    lat = lat,
+                    lon = lon,
+                    kind = placeKind(item),
+                    importance = importance
+                )
             }
             return places
         }
+
+        /**
+         * Maps Nominatim's `category` (older: `class`) + `type` onto a [PlaceKind]. Administrative
+         * `boundary` results use `place_rank` (16 = city, 18 = town, 20 = village, 22 = hamlet).
+         */
+        fun placeKind(item: org.json.JSONObject): PlaceKind {
+            val category = item.optString("category").trim().ifEmpty { item.optString("class").trim() }
+                .lowercase(java.util.Locale.ROOT)
+            val type = item.optString("type").trim().lowercase(java.util.Locale.ROOT)
+            return when (category) {
+                "" -> placeKindOf(type)
+                "place" -> placeKindOf(type)
+                "highway" -> PlaceKind.STREET
+                "building", "house" -> PlaceKind.ADDRESS
+                "boundary" -> if (type == "administrative") placeKindOfRank(item.optInt("place_rank", 30)) else PlaceKind.OTHER
+                in POI_CATEGORIES -> PlaceKind.POI
+                else -> PlaceKind.OTHER
+            }
+        }
+
+        private fun placeKindOf(value: String): PlaceKind = when (value) {
+            "city" -> PlaceKind.CITY
+            "town" -> PlaceKind.TOWN
+            "village" -> PlaceKind.VILLAGE
+            "hamlet" -> PlaceKind.HAMLET
+            "suburb", "neighbourhood", "neighborhood", "quarter", "city_district", "district", "borough" -> PlaceKind.SUBURB
+            "house", "house_number" -> PlaceKind.ADDRESS
+            else -> PlaceKind.OTHER
+        }
+
+        private fun placeKindOfRank(rank: Int): PlaceKind = when {
+            rank <= 16 -> PlaceKind.CITY
+            rank <= 18 -> PlaceKind.TOWN
+            rank <= 20 -> PlaceKind.VILLAGE
+            rank <= 22 -> PlaceKind.HAMLET
+            else -> PlaceKind.OTHER
+        }
+
+        private val POI_CATEGORIES = setOf(
+            "amenity", "shop", "tourism", "leisure", "office", "healthcare", "historic", "craft",
+            "aeroway", "railway", "public_transport", "emergency", "education", "sport"
+        )
 
         private val CITY_KEYS = listOf("city", "town", "village", "municipality", "hamlet", "suburb", "county")
     }

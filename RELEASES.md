@@ -4,6 +4,54 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.10 — 2026-12-21 (feature release: foreground service, POI search, voice guidance, release builds)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.10-arm64-v8a.apk` (15 671 182 B) · `dist/RadarWay-0.10-armeabi-v7a.apk` (12 245 570 B) · `dist/RadarWay-0.10-x86_64.apk` (16 257 382 B) · `dist/RadarWay-0.10-universal.apk` (52 533 058 B) |
+| SHA-256 | arm64-v8a `2E8FCBF621AB038B37007995F20B6B4F74095D6DC3D403281F823B9D36E9198E` · armeabi-v7a `D598BB2E3B0B1D82C28219F40A4C0333507E6B1D84EE8CE903FCCA2042245284` · x86_64 `96D9AB06B528D3C2348B6FD0F325E47CF611CB6ED1FC493B99A2AC7DDD143D72` · universal `C4BDB98311C98D2E89C26F09DC45FD03FF151E785DC167C8D03D7F34D1501769` |
+| Debug APK | `dist/RadarWay-dev-0.10.apk` (71 730 284 B) · `com.radarway.app.dev` · versionName `0.10-dev` |
+| Release package | `com.radarway.app` · versionName `0.10` · versionCode 12 · minSdk 23 · targetSdk/compileSdk 36 · signed with the RadarWay release key (CN=RadarWay, cert SHA-256 `c238dab56baecf5cd9f02ed652312330ae102a5c7b1f47b7531710c189ba64ad`) |
+| Tests | 386 unit tests, 0 failed (`testDebugUnitTest`) |
+
+Install the APK matching the phone's ABI (almost every recent phone is `arm64-v8a`):
+
+```powershell
+adb install -r dist\RadarWay-0.10-arm64-v8a.apk
+```
+
+### Changes
+
+- **Foreground service** (`service/DriveService.kt`, `DriveNotification.kt`): location, alerts and
+  navigation keep running while the app is in the background; persistent notification shows the
+  current instruction (or "watching for alerts") plus speed / speed limit, updates once a second,
+  has a **Stop** action (stops location tracking too) and opens the app on tap. New permissions:
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`.
+- **Keep screen on**: while RadarWay is in front the display stays on (`FLAG_KEEP_SCREEN_ON`),
+  toggle in Settings › Map & display.
+- **First-run onboarding** (`ui/OnboardingScreen.kt`): explains precise location, notifications
+  and battery optimisation with status cards + buttons; shown until "Start driving / Continue".
+- **POI search & ranking**: Photon + Nominatim + a new **Overpass POI** source
+  (`nav/OverpassPoiClient.kt`) queried concurrently, merged and ranked by `nav/PlaceRanking.kt`
+  (exact name ≫ prefix ≫ contains, city/town/village kind bonus, distance penalty, near-duplicate
+  merge). Searching "Sens" now puts the city of Sens first. `Place` gained `kind` + `importance`.
+- **Voice guidance (TTS, opt-in)** (`nav/VoiceGuidance.kt`, `audio/TtsSpeaker.kt`): announces the
+  manoeuvre ≈450 m before, again at 150 m, at the turn and on arrival; picks the highest-quality
+  installed voice of the language (neural/network voices preferred; offline wins ties); Settings
+  voice picker + "Test voice".
+- **Directions language**: new setting (Français, English, Deutsch, Español, Italiano, Português,
+  Nederlands, Polski) applied to the Valhalla instructions (`directions_options.language`) and to
+  the spoken guidance (voice + phrase templates). The UI stays English for now.
+- **Update check** (`data/UpdateChecker.kt`): reads the GitHub "latest release" API (or a simple
+  JSON manifest), compares versions (`0.10` > `0.9`, `-hotfix-N` ordering), shows an "Update
+  available" banner on the map and a "Check for updates" button in Settings › About.
+- **Release engineering**: release signing from the environment (`RADARWAY_KEYSTORE_FILE`,
+  `RADARWAY_KEYSTORE_PASSWORD`, `RADARWAY_KEY_ALIAS`, `RADARWAY_KEY_PASSWORD`), R8 code shrinking +
+  resource shrinking, per-ABI splits and a `packageReleaseApk` Gradle task. The signed release
+  APKs are 12–16 MB per ABI (universal 52 MB) instead of the 71 MB debug APK.
+- **UI fixes from feedback**: the trip editor is back to the 0.9 glass card (chevrons, red pin)
+  with a full-width "Add a stop" pill; the route option cards are back to the compact 0.8 design
+  (kind icon, description, duration right, badges row).
 ## 0.9-hotfix-1 — 2026-12-21 (hotfix on 0.9)
 
 | | |

@@ -2,6 +2,7 @@ package com.radarway.app.data
 
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AppSettings
+import com.radarway.app.core.DirectionsLanguage
 import com.radarway.app.core.ThemeMode
 import org.json.JSONArray
 import org.json.JSONException
@@ -60,6 +61,12 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_USE_FUSED_LOCATION, useFusedLocation)
     obj.put(KEY_THEME_MODE, themeMode.name)
     obj.put(KEY_ROTATE_MAP_WITH_HEADING, rotateMapWithHeading)
+    obj.put(KEY_KEEP_SCREEN_ON, keepScreenOn)
+    obj.put(KEY_ONBOARDING_DONE, onboardingDone)
+    obj.put(KEY_VOICE_GUIDANCE_ENABLED, voiceGuidanceEnabled)
+    obj.put(KEY_VOICE_NAME, voiceName ?: JSONObject.NULL)
+    obj.put(KEY_DIRECTIONS_LANGUAGE, directionsLanguage.tag)
+    obj.put(KEY_UPDATE_CHECK_URL, updateCheckUrl)
     return obj.toString()
 }
 
@@ -106,7 +113,13 @@ fun settingsFromJson(json: String?): AppSettings {
         showRiskRoute = obj.bool(KEY_SHOW_RISK_ROUTE, defaults.showRiskRoute),
         useFusedLocation = obj.bool(KEY_USE_FUSED_LOCATION, defaults.useFusedLocation),
         themeMode = ThemeMode.fromName(obj.nullableText(KEY_THEME_MODE)),
-        rotateMapWithHeading = obj.bool(KEY_ROTATE_MAP_WITH_HEADING, defaults.rotateMapWithHeading)
+        rotateMapWithHeading = obj.bool(KEY_ROTATE_MAP_WITH_HEADING, defaults.rotateMapWithHeading),
+        keepScreenOn = obj.bool(KEY_KEEP_SCREEN_ON, defaults.keepScreenOn),
+        onboardingDone = obj.bool(KEY_ONBOARDING_DONE, defaults.onboardingDone),
+        voiceGuidanceEnabled = obj.bool(KEY_VOICE_GUIDANCE_ENABLED, defaults.voiceGuidanceEnabled),
+        voiceName = obj.nullableText(KEY_VOICE_NAME)?.takeIf { it.isNotBlank() },
+        directionsLanguage = DirectionsLanguage.fromTag(obj.nullableText(KEY_DIRECTIONS_LANGUAGE)),
+        updateCheckUrl = obj.nullableText(KEY_UPDATE_CHECK_URL) ?: defaults.updateCheckUrl
     )
 }
 
@@ -151,6 +164,12 @@ private const val KEY_SHOW_RISK_ROUTE = "showRiskRoute"
 private const val KEY_USE_FUSED_LOCATION = "useFusedLocation"
 private const val KEY_THEME_MODE = "themeMode"
 private const val KEY_ROTATE_MAP_WITH_HEADING = "rotateMapWithHeading"
+private const val KEY_KEEP_SCREEN_ON = "keepScreenOn"
+private const val KEY_ONBOARDING_DONE = "onboardingDone"
+private const val KEY_VOICE_GUIDANCE_ENABLED = "voiceGuidanceEnabled"
+private const val KEY_VOICE_NAME = "voiceName"
+private const val KEY_DIRECTIONS_LANGUAGE = "directionsLanguage"
+private const val KEY_UPDATE_CHECK_URL = "updateCheckUrl"
 
 // -------------------------------------------------------------------------------------------
 // Field readers: wrong types behave like missing fields (default is returned)

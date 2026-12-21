@@ -116,9 +116,46 @@ class PhotonClient(
                 if (cityLine.isNotEmpty()) parts += cityLine
                 val subtitle = parts.joinToString(" · ").ifEmpty { props.optString("country").ifBlank { "Place" } }
 
-                out += Place(name = title, displayName = subtitle, lat = lat, lon = lon)
+                val importance = props.optDouble("importance", 0.0).let { if (it.isFinite()) it else 0.0 }
+                out += Place(
+                    name = title,
+                    displayName = subtitle,
+                    lat = lat,
+                    lon = lon,
+                    kind = placeKind(props),
+                    importance = importance
+                )
             }
             return out
+        }
+
+        /**
+         * Maps Photon's `osm_key`/`osm_value`/`type` onto a [PlaceKind]: towns and villages get
+         * their administrative kind, roads are STREET, houses/addresses are ADDRESS, any other
+         * tagged feature (amenity, shop, tourism…) is a POI, everything else OTHER.
+         */
+        fun placeKind(props: JSONObject): PlaceKind {
+            val key = props.optString("osm_key").trim().lowercase(Locale.ROOT)
+            val value = props.optString("osm_value").trim().lowercase(Locale.ROOT)
+            val type = props.optString("type").trim().lowercase(Locale.ROOT)
+            return when {
+                type == "house" || type == "address" || key == "house" || key == "address" -> PlaceKind.ADDRESS
+                key == "place" -> placeKindOf(value.ifEmpty { type })
+                key == "highway" -> PlaceKind.STREET
+                key.isNotEmpty() -> PlaceKind.POI
+                type == "street" || type == "road" -> PlaceKind.STREET
+                type == "district" || type == "locality" -> PlaceKind.SUBURB
+                else -> placeKindOf(type)
+            }
+        }
+
+        private fun placeKindOf(value: String): PlaceKind = when (value) {
+            "city" -> PlaceKind.CITY
+            "town" -> PlaceKind.TOWN
+            "village" -> PlaceKind.VILLAGE
+            "hamlet" -> PlaceKind.HAMLET
+            "suburb", "neighbourhood", "neighborhood", "quarter", "city_district", "district", "borough" -> PlaceKind.SUBURB
+            else -> PlaceKind.OTHER
         }
 
         private fun kindLabel(props: JSONObject): String {

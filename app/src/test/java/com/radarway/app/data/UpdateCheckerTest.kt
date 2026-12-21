@@ -1,0 +1,271 @@
+package com.radarway.app.data
+
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/**
+ * Pure JVM tests for [VersionMath], [UpdateChecker.parse] and [UpdateChecker.check]: no network,
+ * the fetch lambda is injected in every check test.
+ */
+class UpdateCheckerTest {
+
+    private val githubJson = """
+        {
+          "tag_name": "v0.10",
+          "name": "RadarWay 0.10",
+          "body": "  Night map, lane hints, and a new update checker.\n",
+          "html_url": "https://github.com/example/radarway/releases/tag/v0.10",
+          "assets": [
+            {"name": "RadarWay-dev-0.10.aab", "browser_download_url": "https://example.com/RadarWay-dev-0.10.aab"},
+            {"name": "RadarWay-dev-0.10.apk", "browser_download_url": "https://example.com/RadarWay-dev-0.10.apk"},
+            {"name": "RadarWay-dev-0.10-arm64-v8a.apk", "browser_download_url": "https://example.com/RadarWay-dev-0.10-arm64-v8a.apk"}
+          ]
+        }
+    """.trimIndent()
+
+    private val manifestJson = """
+        {
+          "version": "0.10",
+          "name": "RadarWay 0.10",
+          "notes": "Night map and update checker.",
+          "url": "https://example.com/radarway/0.10",
+          "apk_url": "https://example.com/RadarWay-dev-0.10.apk"
+        }
+    """.trimIndent()
+
+    // --- VersionMath.compare -------------------------------------------------------------
+
+    @Test
+    fun compare_numericPartsAreComparedAsNumbers() {
+        assertTrue(VersionMath.compare("0.10", "0.9") > 0)
+        assertTrue(VersionMath.compare("0.9", "0.10") < 0)
+        assertEquals(0, VersionMath.compare("0.10", "0.10"))
+        assertTrue(VersionMath.compare("1.0", "0.10") > 0)
+        assertTrue(VersionMath.compare("0.9.1", "0.9") > 0)
+    }
+
+    @Test
+    fun compare_missingPartsCountAsZero() {
+        assertEquals(0, VersionMath.compare("0.10", "0.10.0"))
+        assertEquals(0, VersionMath.compare("0.10.0", "0.10"))
+        assertTrue(VersionMath.compare("0.10.1", "0.10") > 0)
+    }
+
+    @Test
+    fun compare_hotfixOrdering() {
+        assertTrue(VersionMath.compare("0.9-hotfix-1", "0.9") > 0)
+        assertTrue(VersionMath.compare("0.9-hotfix-2", "0.9-hotfix-1") > 0)
+        assertTrue(VersionMath.compare("0.9-hotfix-1", "0.9-hotfix-2") < 0)
+        assertEquals(0, VersionMath.compare("0.9-hotfix-2", "0.9-hotfix-2"))
+        assertTrue(VersionMath.compare("0.10", "0.9-hotfix-5") > 0)
+        assertTrue(VersionMath.compare("1.0", "0.9-hotfix-5") > 0)
+        assertTrue(VersionMath.compare("0.9-hotfix-5", "1.0") < 0)
+    }
+
+    @Test
+    fun compare_ignoresLeadingVPrefix() {
+        assertEquals(0, VersionMath.compare("v0.10", "0.10"))
+        assertEquals(0, VersionMath.compare("0.10", "V0.10"))
+        assertTrue(VersionMath.compare("v0.10", "v0.9") > 0)
+        assertTrue(VersionMath.compare("v0.9-hotfix-2", "v0.9-hotfix-1") > 0)
+        assertTrue(VersionMath.isNewer("v0.10", "v0.9"))
+    }
+
+    @Test
+    fun compare_ignoresDevAndOtherSuffixText() {
+        assertEquals(0, VersionMath.compare("0.9", "0.9-dev"))
+        assertEquals(0, VersionMath.compare("0.9-dev", "0.9"))
+        assertFalse(VersionMath.isNewer("0.9", "0.9-dev"))
+        assertTrue(VersionMath.isNewer("0.10", "0.9-dev"))
+        assertTrue(VersionMath.isNewer("0.9-hotfix-1", "0.9-dev"))
+        assertEquals(0, VersionMath.compare("0.9-rc1", "0.9"))
+        assertEquals(0, VersionMath.compare("0.10-beta", "0.10.0"))
+    }
+
+    @Test
+    fun isNewer_returnsFalseForEqualOrOlder() {
+        assertTrue(VersionMath.isNewer("0.10", "0.9"))
+        assertFalse(VersionMath.isNewer("0.9", "0.9"))
+        assertFalse(VersionMath.isNewer("0.9", "0.10"))
+        assertFalse(VersionMath.isNewer("0.9-hotfix-1", "0.9-hotfix-1"))
+    }
+
+    // --- UpdateChecker.parse -------------------------------------------------------------
+
+    @Test
+    fun parse_githubJson_stripsVAndPrefersArm64Apk() {
+        val info = UpdateChecker.parse(githubJson)
+        assertNotNull(info)
+        assertEquals("0.10", info!!.version)
+        assertEquals("RadarWay 0.10", info.name)
+        assertEquals("Night map, lane hints, and a new update checker.", info.notes)
+        assertEquals("https://github.com/example/radarway/releases/tag/v0.10", info.pageUrl)
+        assertEquals("https://example.com/RadarWay-dev-0.10-arm64-v8a.apk", info.apkUrl)
+    }
+
+    @Test
+    fun parse_githubJson_prefersUniversalOverOtherAbisAndFallsBackToAnyApk() {
+        val universal = """
+            {
+              "tag_name": "0.10",
+              "assets": [
+                {"name": "RadarWay-0.10-armeabi-v7a.apk", "browser_download_url": "https://example.com/v7a.apk"},
+                {"name": "RadarWay-0.10-universal.apk", "browser_download_url": "https://example.com/universal.apk"}
+              ]
+            }
+        """.trimIndent()
+        assertEquals("https://example.com/universal.apk", UpdateChecker.parse(universal)!!.apkUrl)
+
+        val anyApk = """
+            {
+              "tag_name": "0.10",
+              "assets": [
+                {"name": "RadarWay-0.10.aab", "browser_download_url": "https://example.com/app.aab"},
+                {"name": "RadarWay-0.10-armeabi-v7a.apk", "browser_download_url": "https://example.com/v7a.apk"}
+              ]
+            }
+        """.trimIndent()
+        assertEquals("https://example.com/v7a.apk", UpdateChecker.parse(anyApk)!!.apkUrl)
+    }
+
+    @Test
+    fun parse_githubJson_nullApkWhenNoApkAsset() {
+        val noAssets = """{"tag_name":"v0.11","name":"Next","body":"Notes","html_url":"https://example.com/r"}"""
+        val info = UpdateChecker.parse(noAssets)!!
+        assertEquals("0.11", info.version)
+        assertEquals("Next", info.name)
+        assertNull(info.apkUrl)
+
+        val onlyAab = """
+            {"tag_name":"v0.11","assets":[{"name":"RadarWay.aab","browser_download_url":"https://example.com/a.aab"}]}
+        """.trimIndent()
+        assertNull(UpdateChecker.parse(onlyAab)!!.apkUrl)
+    }
+
+    @Test
+    fun parse_githubJson_keepsHotfixTagAndTrimsNotesToMaxLength() {
+        val longBody = "x".repeat(1000)
+        val json = """{"tag_name":"v0.9-hotfix-2","name":"Hotfix","body":"$longBody","html_url":"https://example.com"}"""
+        val info = UpdateChecker.parse(json)!!
+        assertEquals("0.9-hotfix-2", info.version)
+        assertNotNull(info.notes)
+        assertTrue(info.notes!!.length <= UpdateChecker.MAX_NOTES_CHARS)
+        assertTrue(info.notes!!.endsWith("…"))
+    }
+
+    @Test
+    fun parse_githubJson_explicitNullFieldsAreNullNotTheStringNull() {
+        val json = """{"tag_name":"v0.10","name":null,"body":null,"html_url":null,"assets":null}"""
+        val info = UpdateChecker.parse(json)!!
+        assertEquals("0.10", info.version)
+        assertNull(info.name)
+        assertNull(info.notes)
+        assertNull(info.pageUrl)
+        assertNull(info.apkUrl)
+    }
+
+    @Test
+    fun parse_customManifest() {
+        val info = UpdateChecker.parse(manifestJson)!!
+        assertEquals("0.10", info.version)
+        assertEquals("RadarWay 0.10", info.name)
+        assertEquals("Night map and update checker.", info.notes)
+        assertEquals("https://example.com/radarway/0.10", info.pageUrl)
+        assertEquals("https://example.com/RadarWay-dev-0.10.apk", info.apkUrl)
+
+        val vPrefixed = """{"version":"v0.9-hotfix-1","name":"Fix","notes":"  trimmed  ","url":"u","apk_url":"a"}"""
+        val prefixed = UpdateChecker.parse(vPrefixed)!!
+        assertEquals("0.9-hotfix-1", prefixed.version)
+        assertEquals("trimmed", prefixed.notes)
+    }
+
+    @Test
+    fun parse_garbageAndUnknownShapesReturnNull() {
+        assertNull(UpdateChecker.parse("not json at all"))
+        assertNull(UpdateChecker.parse(""))
+        assertNull(UpdateChecker.parse("[]"))
+        assertNull(UpdateChecker.parse("{}"))
+        assertNull(UpdateChecker.parse("""{"foo":"bar"}"""))
+        assertNull(UpdateChecker.parse("""{"tag_name":null,"version":null}"""))
+        assertNull(UpdateChecker.parse("""{"tag_name":123,"version":true}"""))
+    }
+
+    // --- UpdateChecker.check -------------------------------------------------------------
+
+    @Test
+    fun check_newerRelease_returnsInfoAndPassesUrlToFetch() = runBlocking {
+        var requested: String? = null
+        val checker = UpdateChecker { url ->
+            requested = url
+            githubJson
+        }
+        val info = checker.check("https://api.github.com/repos/example/radarway/releases/latest", "0.9-dev")
+        assertEquals("https://api.github.com/repos/example/radarway/releases/latest", requested)
+        assertNotNull(info)
+        assertEquals("0.10", info!!.version)
+        assertEquals("https://example.com/RadarWay-dev-0.10-arm64-v8a.apk", info.apkUrl)
+    }
+
+    @Test
+    fun check_customManifestNewer_returnsInfo() = runBlocking {
+        val checker = UpdateChecker { manifestJson }
+        val info = checker.check("https://example.com/latest.json", "0.9")
+        assertNotNull(info)
+        assertEquals("0.10", info!!.version)
+        assertEquals("https://example.com/RadarWay-dev-0.10.apk", info.apkUrl)
+    }
+
+    @Test
+    fun check_hotfixOverSameBaseIsNewer() = runBlocking {
+        val json = """{"tag_name":"v0.9-hotfix-1","name":"Hotfix 1","body":"Fixes","html_url":"https://example.com"}"""
+        val checker = UpdateChecker { json }
+        val info = checker.check("https://example.com/latest.json", "0.9-dev")
+        assertNotNull(info)
+        assertEquals("0.9-hotfix-1", info!!.version)
+    }
+
+    @Test
+    fun check_currentEqualsLatest_returnsNull() = runBlocking {
+        val checker = UpdateChecker { githubJson }
+        assertNull(checker.check("https://example.com/latest.json", "0.10-dev"))
+        assertNull(checker.check("https://example.com/latest.json", "v0.10"))
+    }
+
+    @Test
+    fun check_olderReleaseThanCurrent_returnsNull() = runBlocking {
+        val checker = UpdateChecker { githubJson }
+        assertNull(checker.check("https://example.com/latest.json", "0.11-dev"))
+        assertNull(checker.check("https://example.com/latest.json", "1.0"))
+    }
+
+    @Test
+    fun check_garbageOrUnknownJson_returnsNull() = runBlocking {
+        assertNull(UpdateChecker { "<html>error</html>" }.check("https://example.com/latest.json", "0.9"))
+        assertNull(UpdateChecker { "{}" }.check("https://example.com/latest.json", "0.9"))
+    }
+
+    @Test
+    fun check_fetchThrows_returnsNull() = runBlocking {
+        val offline = UpdateChecker { throw IOException("offline") }
+        assertNull(offline.check("https://example.com/latest.json", "0.9"))
+    }
+
+    @Test
+    fun check_rethrowsCancellation() = runBlocking {
+        val cancelled = UpdateChecker { throw CancellationException("cancelled") }
+        try {
+            cancelled.check("https://example.com/latest.json", "0.9")
+            fail("expected CancellationException")
+        } catch (e: CancellationException) {
+            // Expected: cancellation is propagated, not swallowed as a failed check.
+        }
+    }
+}

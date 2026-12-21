@@ -57,6 +57,41 @@ enum class ThemeMode(val label: String) {
 }
 
 /**
+ * Language of the routing instructions (Valhalla `directions_options.language`) and of the spoken
+ * voice guidance (TTS voice + phrase templates). The app UI itself stays English.
+ */
+enum class DirectionsLanguage(val tag: String, val label: String) {
+    FRENCH("fr-FR", "Français"),
+    ENGLISH("en-US", "English"),
+    GERMAN("de-DE", "Deutsch"),
+    SPANISH("es-ES", "Español"),
+    ITALIAN("it-IT", "Italiano"),
+    PORTUGUESE("pt-PT", "Português"),
+    DUTCH("nl-NL", "Nederlands"),
+    POLISH("pl-PL", "Polski");
+
+    /** ISO-639-1 code used for phrase templates and TTS voice lookup. */
+    val languageCode: String get() = tag.substringBefore('-').lowercase()
+
+    /** Next language in the Settings stepper cycle. */
+    fun next(): DirectionsLanguage = entries[(ordinal + 1) % entries.size]
+
+    /** Previous language in the Settings stepper cycle. */
+    fun previous(): DirectionsLanguage = entries[(ordinal + entries.size - 1) % entries.size]
+
+    companion object {
+        /** Forgiving parse: full tag (`fr-FR`), bare code (`fr`) or anything unknown → French. */
+        fun fromTag(raw: String?): DirectionsLanguage {
+            val cleaned = raw?.trim()?.replace('_', '-').orEmpty()
+            if (cleaned.isEmpty()) return FRENCH
+            entries.firstOrNull { it.tag.equals(cleaned, ignoreCase = true) }?.let { return it }
+            val code = cleaned.substringBefore('-').lowercase()
+            return entries.firstOrNull { it.languageCode == code } ?: FRENCH
+        }
+    }
+}
+
+/**
  * All user preferences. Defaults are the values used before the user changes anything.
  *
  * Proximity thresholds, in metres: an alert at distance <= [redDistanceMeters] is RED,
@@ -130,8 +165,29 @@ data class AppSettings(
      * not navigating. The camera bearing chases the heading with a short lag, so the arrow and
      * the map rotate together without being rigidly glued (the arrow leads a turn slightly).
      */
-    val rotateMapWithHeading: Boolean = true
+    val rotateMapWithHeading: Boolean = true,
+    /** Keep the screen on while the RadarWay window is in front. */
+    val keepScreenOn: Boolean = true,
+    /** First-run onboarding / permission screen completed. */
+    val onboardingDone: Boolean = false,
+    /** Spoken turn-by-turn guidance (TextToSpeech). Opt-in, off by default. */
+    val voiceGuidanceEnabled: Boolean = false,
+    /** Chosen TTS voice id (`android.speech.tts.Voice.name`); null = best French voice automatically. */
+    val voiceName: String? = null,
+    /** Directions / voice guidance language (routing instructions + TTS); the UI stays English. */
+    val directionsLanguage: DirectionsLanguage = DirectionsLanguage.FRENCH,
+    /**
+     * Update-check endpoint: the GitHub "latest release" API JSON (or a simple JSON manifest
+     * `{ "version", "name", "notes", "url", "apk_url" }`). Blank disables the check.
+     */
+    val updateCheckUrl: String = DEFAULT_UPDATE_CHECK_URL
 ) {
+    companion object {
+        /** Default endpoint: the latest release of the RadarWay-Reskin repository. */
+        const val DEFAULT_UPDATE_CHECK_URL =
+            "https://api.github.com/repos/snassyyyVLR/RadarWay-Reskin/releases/latest"
+    }
+
     fun isBeepEnabledFor(type: AlertType): Boolean = perAlertBeep[type.code] ?: true
     fun soundFor(type: AlertType): AlertSound = perAlertSound[type.code] ?: AlertSound.CLASSIC_BEEP
     fun isSabreSourceEnabled(source: String): Boolean = sabreEnabledSources.isEmpty() || source in sabreEnabledSources

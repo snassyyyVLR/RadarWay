@@ -1,8 +1,15 @@
 package com.radarway.app
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.hardware.GeomagneticField
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -65,12 +72,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.app.NotificationManagerCompat
 import com.radarway.app.audio.AlertBeeper
 import com.radarway.app.audio.BeeperPolicy
 import com.radarway.app.audio.ProximityEngine
 import com.radarway.app.audio.ProximityState
+import com.radarway.app.audio.TtsSpeaker
 import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertRelevance
 import com.radarway.app.core.AlertSound
@@ -91,6 +101,8 @@ import com.radarway.app.data.RadarRepository
 import com.radarway.app.data.SettingsStore
 import com.radarway.app.data.SpeedLimit
 import com.radarway.app.data.SpeedLimitProvider
+import com.radarway.app.data.UpdateChecker
+import com.radarway.app.data.UpdateInfo
 import com.radarway.app.data.isoDatePart
 import com.radarway.app.data.radarDatasetLabel
 import com.radarway.app.location.DeviceHeadingSensor
@@ -106,18 +118,23 @@ import com.radarway.app.nav.RoutePlan
 import com.radarway.app.nav.RouteQuery
 import com.radarway.app.nav.RouteMath
 import com.radarway.app.nav.TravelMode
+import com.radarway.app.nav.VoiceAnnouncer
 import com.radarway.app.nav.ValhallaRouter
+import com.radarway.app.nav.testSentence
 import com.radarway.app.sabre.AndroidPluginInventory
 import com.radarway.app.sabre.AndroidPluginLauncher
 import com.radarway.app.sabre.AndroidSabreTransport
 import com.radarway.app.sabre.SabreHost
 import com.radarway.app.sabre.SabreStatus
+import com.radarway.app.service.DriveNotificationContent
+import com.radarway.app.service.DriveService
 import com.radarway.app.ui.AppGlyph
 import com.radarway.app.ui.GlassPanel
 import com.radarway.app.ui.IncidentIcon
 import com.radarway.app.ui.LevelColors
 import com.radarway.app.ui.ManeuverGlyph
 import com.radarway.app.ui.NavigationScreen
+import com.radarway.app.ui.OnboardingScreen
 import com.radarway.app.ui.RW
 import com.radarway.app.ui.RoundGlyphButton
 import com.radarway.app.ui.RWSectionLabel
@@ -164,6 +181,15 @@ class MainActivity : ComponentActivity() {
         provider = DriverLocationProvider(applicationContext)
         beeper = AlertBeeper(applicationContext)
         settingsStore = SettingsStore(applicationContext)
+        // Notification action "Stop": stop location tracking as well (the service stops itself).
+        DriveService.stopListener = {
+            runOnUiThread {
+                try {
+                    provider.stop()
+                } catch (_: Throwable) {
+                }
+            }
+        }
         setContent {
             // Theme mode: Automatic follows the system dark-mode setting, Day/Night force it.
             val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
@@ -183,16 +209,28 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         provider.refreshPermission()
         provider.start()
+        // Foreground service: keeps location, alerts and navigation alive while the app is in the
+        // background, with a persistent notification carrying the current guidance.
+        if (provider.permissionGranted.value) DriveService.start(applicationContext)
     }
 
     override fun onStop() {
         super.onStop()
-        beeper.stop()
-        provider.stop()
+        // The location provider deliberately keeps running here: the foreground service holds the
+        // process alive so alerts and navigation continue in the background. The notification's
+        // "Stop" action (or closing the app) ends it.
         setScreenBrightness(false)
     }
 
     override fun onDestroy() {
+        DriveService.stopListener = null
+        if (isFinishing) {
+            DriveService.stop(applicationContext)
+            try {
+                provider.stop()
+            } catch (_: Throwable) {
+            }
+        }
         try {
             beeper.release()
         } catch (_: Throwable) {
@@ -300,7 +338,7 @@ private fun RadarWayApp(
         provider.start()
     }
     LaunchedEffect(Unit) {
-        if (!provider.hasPermission()) {
+        if (!provider.hasPermission() && settings.onboardingDone) {
             permissionLauncher.launch(
                 arrayOf(
                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -312,6 +350,84 @@ private fun RadarWayApp(
             provider.start()
         }
     }
+
+    // --- Onboarding / notifications / battery --------------------------------------------------
+    val notificationsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    var notificationsGranted by remember { mutableStateOf(true) }
+    var batteryUnrestricted by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        // Re-read on every resume: the user may be coming back from the system settings.
+        notificationsGranted = notificationsEnabled(context)
+        batteryUnrestricted = ignoringBatteryOptimizations(context)
+        onPauseOrDispose { }
+    }
+
+    // --- Keep the screen on while the app is in front -----------------------------------------
+    LaunchedEffect(settings.keepScreenOn) {
+        try {
+            val activity = context as? Activity
+            if (activity != null) {
+                if (settings.keepScreenOn) {
+                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    // --- Update check ---------------------------------------------------------------------------
+    val updateChecker = remember { UpdateChecker() }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var updateDismissed by remember { mutableStateOf(false) }
+    var updateCheckNonce by remember { mutableStateOf(0) }
+    var updateChecking by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.updateCheckUrl, updateCheckNonce) {
+        val url = settings.updateCheckUrl.trim()
+        if (url.isEmpty()) {
+            updateInfo = null
+            updateStatus = null
+            return@LaunchedEffect
+        }
+        if (updateCheckNonce == 0) delay(4_000L)
+        updateChecking = true
+        try {
+            val found = updateChecker.check(url, versionName)
+            updateInfo = found
+            updateStatus = if (found != null) {
+                "Update available: v${found.version}"
+            } else {
+                "Up to date (v$versionName)"
+            }
+            if (found != null) updateDismissed = false
+        } finally {
+            updateChecking = false
+        }
+    }
+
+    // --- Voice guidance (TTS, opt-in) ----------------------------------------------------------
+    val ttsSpeaker = remember { TtsSpeaker(context) }
+    val voiceAnnouncer = remember { VoiceAnnouncer() }
+    var voiceOptions by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(settings.directionsLanguage, settings.voiceGuidanceEnabled, settings.voiceName) {
+        val tag = settings.directionsLanguage.tag
+        // Directions language drives both the Valhalla instructions and the spoken guidance.
+        voiceAnnouncer.language = tag
+        ttsSpeaker.setLanguage(tag)
+        if (settings.voiceGuidanceEnabled) {
+            ttsSpeaker.selectVoice(settings.voiceName)
+            // The engine applies the language asynchronously; read the voice list once it settled.
+            delay(400)
+            voiceOptions = ttsSpeaker.availableVoiceIds()
+        } else {
+            ttsSpeaker.stop()
+        }
+    }
+    DisposableEffect(Unit) { onDispose { ttsSpeaker.shutdown() } }
 
     // --- Map ----------------------------------------------------------------------------------
     val mapController = remember { RadarWayMapController() }
@@ -446,6 +562,8 @@ private fun RadarWayApp(
 
     // --- Navigation state ---------------------------------------------------------------------
     val router = remember { ValhallaRouter() }
+    // Routing instructions in the user's directions language (fr-FR, en-US, de-DE, …).
+    LaunchedEffect(settings.directionsLanguage) { router.language = settings.directionsLanguage.tag }
     val geocoding = remember { GeocodingClient() }
     val photon = remember { PhotonClient() }
     var activeNav by remember { mutableStateOf<ActiveNavigation?>(null) }
@@ -641,6 +759,7 @@ private fun RadarWayApp(
     LaunchedEffect(Unit) {
         var lastAlertSignature = ""
         var lastRiskMs = 0L
+        var lastNotifMs = 0L
         while (isActive) {
             val loc = provider.location.value
             val current = settingsStore.settings.value
@@ -722,6 +841,41 @@ private fun RadarWayApp(
                     lastAlertSignature = signature
                     mapController.showAlerts(alerts, driverPoint, current)
                 }
+
+                // Persistent foreground notification: current instruction / status + speed (1 Hz).
+                if (now - lastNotifMs >= 1_000L) {
+                    lastNotifMs = now
+                    val speed = speedKmhOf(loc.speedMps)
+                    val limit = speedLimitRef.get()?.limitKmh
+                    val speedLine = buildString {
+                        if (speed != null && speed >= 0.0) append("${speed.roundToInt()} km/h")
+                        if (limit != null) {
+                            if (isNotEmpty()) append(" · ")
+                            append("limit $limit")
+                        }
+                    }.ifEmpty { null }
+                    val hud = navHud
+                    val content = if (hud != null) {
+                        DriveNotificationContent(
+                            title = hud.instruction,
+                            text = "${formatDistance(hud.distanceToManeuverMeters)} · " +
+                                "${formatDuration(hud.remainingSeconds)} · " +
+                                "${formatDistance(hud.remainingMeters)} · ETA ${formatEta(hud.remainingSeconds)}",
+                            subText = speedLine
+                        )
+                    } else {
+                        DriveNotificationContent(
+                            title = "RadarWay — watching for alerts",
+                            text = if (states.isNotEmpty()) {
+                                "${states.sumOf { it.groupCount }} alert${if (states.sumOf { it.groupCount } == 1) "" else "s"} nearby"
+                            } else {
+                                "Free driving · speed cameras and SABRE alerts on"
+                            },
+                            subText = speedLine
+                        )
+                    }
+                    DriveService.update(context.applicationContext, content)
+                }
             } else {
                 if (proximityStates.isNotEmpty()) proximityStates = emptyList()
                 if (mutedAlerts.isNotEmpty()) mutedAlerts.clear()
@@ -754,6 +908,16 @@ private fun RadarWayApp(
                     totalDurationSeconds = route.durationSeconds
                 )
                 if (progress.arrived) {
+                    if (settingsStore.settings.value.voiceGuidanceEnabled) {
+                        val cues = voiceAnnouncer.onProgress(
+                            stepIndex = progress.currentStepIndex,
+                            distanceToManeuverMeters = 0.0,
+                            instruction = "",
+                            maneuverType = 2,
+                            arrived = true
+                        )
+                        for (cue in cues) ttsSpeaker.speak(cue.text)
+                    }
                     navMessage = "Arrived at destination"
                     navHud = null
                     activeNav = null
@@ -786,6 +950,7 @@ private fun RadarWayApp(
                                 activeNav = nav.copy(plan = newPlan, option = best)
                                 mapController.showRoute(best.geometry, emptyList(), nav.plan.destination)
                                 navMessage = "Route recalculated"
+                                voiceAnnouncer.reset()
                             } else {
                                 navMessage = "Reroute failed"
                             }
@@ -806,6 +971,16 @@ private fun RadarWayApp(
                         maneuverType = currentStep?.type ?: 0,
                         nextInstruction = nextStep?.instruction?.takeIf { it.isNotBlank() }
                     )
+                    // Voice guidance (opt-in): speak the cue for the tier just crossed.
+                    if (settingsStore.settings.value.voiceGuidanceEnabled) {
+                        val cues = voiceAnnouncer.onProgress(
+                            stepIndex = progress.currentStepIndex,
+                            distanceToManeuverMeters = progress.distanceToNextManeuverMeters,
+                            instruction = progress.currentInstruction,
+                            maneuverType = currentStep?.type ?: 0
+                        )
+                        for (cue in cues) ttsSpeaker.speak(cue.text)
+                    }
                 }
             } else if (nav == null && navHud != null) {
                 navHud = null
@@ -834,6 +1009,7 @@ private fun RadarWayApp(
         activeNav = ActiveNavigation(plan = plan, option = option, startedAtMs = System.currentTimeMillis())
         overlay = Overlay.NONE
         navMessage = null
+        voiceAnnouncer.reset()
         val alternates = plan.options.filter { it.kind != option.kind }.map { it.geometry }
         mapController.resetPanLatch()
         mapController.showRoute(option.geometry, alternates, plan.destination)
@@ -845,6 +1021,8 @@ private fun RadarWayApp(
         activeNav = null
         navHud = null
         navMessage = null
+        voiceAnnouncer.reset()
+        ttsSpeaker.stop()
         mapController.clearRoute()
         mapController.resetBearing()
     }
@@ -929,6 +1107,14 @@ private fun RadarWayApp(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val pendingUpdate = updateInfo
+            if (pendingUpdate != null && !updateDismissed) {
+                UpdateBanner(
+                    info = pendingUpdate,
+                    onOpen = { openUrl(context, pendingUpdate.pageUrl ?: pendingUpdate.apkUrl) },
+                    onDismiss = { updateDismissed = true }
+                )
+            }
             if (navHud == null) {
                 GlassPanel(
                     modifier = Modifier.fillMaxWidth(),
@@ -1088,7 +1274,14 @@ private fun RadarWayApp(
                 onConnectPlugin = onConnectPlugin,
                 onTestBeep = onTestBeep,
                 onBack = { overlay = Overlay.NONE },
-                fusedLocationAvailable = provider.fusedAvailable
+                fusedLocationAvailable = provider.fusedAvailable,
+                voiceOptions = voiceOptions,
+                selectedVoice = settings.voiceName,
+                onSelectVoice = { id -> onSetting(settings.copy(voiceName = id)) },
+                onTestVoice = { ttsSpeaker.speak(testSentence(settings.directionsLanguage.tag)) },
+                updateStatus = updateStatus,
+                updateChecking = updateChecking,
+                onCheckUpdate = { updateCheckNonce++ }
             )
 
             Overlay.REPORT -> ReportScreen(
@@ -1112,6 +1305,43 @@ private fun RadarWayApp(
             )
 
             Overlay.NONE -> Unit
+        }
+
+        // ---- first-run onboarding / permissions -------------------------------------------------
+        if (!settings.onboardingDone) {
+            OnboardingScreen(
+                appVersion = versionName,
+                locationGranted = permissionGranted,
+                preciseLocation = permissionGranted && !approximateOnly,
+                notificationsGranted = notificationsGranted,
+                batteryOptimizationIgnored = batteryUnrestricted,
+                onRequestLocation = {
+                    permissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                },
+                onRequestNotifications = {
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    } catch (_: Throwable) {
+                    }
+                },
+                onOpenBatterySettings = {
+                    try {
+                        context.startActivity(
+                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: Throwable) {
+                    }
+                },
+                onDone = { onSetting(settings.copy(onboardingDone = true)) }
+            )
         }
     }
 }
@@ -1939,6 +2169,85 @@ private fun formatDuration(seconds: Double): String {
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60
     return if (hours <= 0) "$minutes min" else "$hours h $minutes min"
+}
+
+/** Update-available banner: tap to open the release page, × to dismiss. */
+@Composable
+private fun UpdateBanner(info: UpdateInfo, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        corner = RW.panelCorner,
+        onClick = onOpen,
+        padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                AppGlyph(
+                    name = "REFRESH",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Update available: v${info.version}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Tap to open the release page",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = "Dismiss update notice",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss)
+            )
+        }
+    }
+}
+
+/** True when notifications are enabled for the app (always true below API 33 unless blocked). */
+private fun notificationsEnabled(context: Context): Boolean = try {
+    NotificationManagerCompat.from(context).areNotificationsEnabled()
+} catch (_: Throwable) {
+    true
+}
+
+/** True when the app is exempt from battery optimisation (or the check is unavailable). */
+private fun ignoringBatteryOptimizations(context: Context): Boolean = try {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+} catch (_: Throwable) {
+    true
+}
+
+/** Opens an external https URL (release page / APK) in the browser; ignores failures. */
+private fun openUrl(context: Context, url: String?) {
+    if (url.isNullOrBlank()) return
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (_: Throwable) {
+    }
 }
 
 private fun formatEta(remainingSeconds: Double): String {

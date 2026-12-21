@@ -89,12 +89,18 @@ data class RoutePlan(
     fun option(kind: RouteKind): RouteOption? = options.firstOrNull { it.kind == kind }
 }
 
+/** Broad category of a search result, used by [PlaceRanking] and optionally by the UI. */
+enum class PlaceKind { CITY, TOWN, VILLAGE, HAMLET, SUBURB, STREET, POI, ADDRESS, OTHER }
+
 /** A geocoded place (search result or destination). */
 data class Place(
     val name: String,
     val displayName: String,
     val lat: Double,
-    val lon: Double
+    val lon: Double,
+    val kind: PlaceKind = PlaceKind.OTHER,
+    /** Source-provided importance (Nominatim/Photon), 0 when unknown; kept for ranking context. */
+    val importance: Double = 0.0
 ) {
     val latLon: LatLon get() = LatLon(lat, lon)
 }

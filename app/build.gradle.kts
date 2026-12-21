@@ -15,8 +15,23 @@ android {
         applicationId = "com.radarway.app"
         minSdk = 23
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.9-hotfix-1"
+        versionCode = 12
+        versionName = "0.10"
+    }
+
+    // Release key material comes from the environment, never from the repo:
+    //   RADARWAY_KEYSTORE_FILE, RADARWAY_KEYSTORE_PASSWORD, RADARWAY_KEY_ALIAS, RADARWAY_KEY_PASSWORD
+    // Without a keystore the release build is simply left unsigned.
+    signingConfigs {
+        create("release") {
+            val storePath = System.getenv("RADARWAY_KEYSTORE_FILE")
+            if (!storePath.isNullOrBlank() && file(storePath).exists()) {
+                storeFile = file(storePath)
+                storePassword = System.getenv("RADARWAY_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RADARWAY_KEY_ALIAS")
+                keyPassword = System.getenv("RADARWAY_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -26,8 +41,25 @@ android {
             versionNameSuffix = "-dev"
         }
         release {
-            isMinifyEnabled = false
+            // Release engineering: R8 code shrinking + resource shrinking + per-ABI splits
+            // (a universal release APK is still produced for convenience).
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfigs.findByName("release")?.let { cfg ->
+                if (cfg.storeFile != null && cfg.storeFile!!.exists()) signingConfig = cfg
+            }
+        }
+    }
+
+    // One APK per ABI (+ a universal one): the debug universal APK stays the dev artifact, the
+    // release APKs are the small per-ABI downloads published on the GitHub release.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86_64")
+            isUniversalApk = true
         }
     }
 
@@ -77,11 +109,56 @@ dependencies {
     testImplementation(libs.org.json)
 }
 
-// Copies the debug APK to the distribution name RadarWay-dev-<versionName>.apk (versionName without -dev suffix).
-tasks.register<Copy>("packageDevApk") {
+/** Picks the universal debug APK (ABI splits are on) or the plain app-debug.apk. */
+private fun pickDebugApk(dir: File): File? =
+    dir.listFiles { f -> f.extension == "apk" }?.firstOrNull { it.name.contains("universal") }
+        ?: dir.listFiles { f -> f.extension == "apk" }?.firstOrNull { it.name == "app-debug.apk" }
+        ?: dir.listFiles { f -> f.extension == "apk" }?.firstOrNull()
+
+/** ABI label of a split release APK file name. */
+private fun abiOf(apk: File): String {
+    val name = apk.name
+    return listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        .firstOrNull { name.contains("-$it-") }
+        ?: if (name.contains("universal")) "universal" else "app"
+}
+
+// Copies the debug APK to dist/RadarWay-dev-<versionName>.apk (versionName without the -dev suffix).
+tasks.register("packageDevApk") {
     dependsOn("assembleDebug")
     val versionName = android.defaultConfig.versionName ?: "0.0"
-    from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
-    into(rootProject.layout.projectDirectory.dir("dist"))
-    rename { "RadarWay-dev-$versionName.apk" }
+    val apkDir = layout.buildDirectory.dir("outputs/apk/debug")
+    doLast {
+        val dir = apkDir.get().asFile
+        val apk = pickDebugApk(dir) ?: throw GradleException("No debug APK found in $dir")
+        copy {
+            from(apk)
+            into(rootProject.layout.projectDirectory.dir("dist"))
+            rename { "RadarWay-dev-$versionName.apk" }
+        }
+        logger.lifecycle("packageDevApk: ${apk.name} -> dist/RadarWay-dev-$versionName.apk")
+    }
+}
+
+// Copies every release APK (per-ABI splits + universal) to dist/RadarWay-<versionName>-<abi>.apk.
+tasks.register("packageReleaseApk") {
+    dependsOn("assembleRelease")
+    val versionName = android.defaultConfig.versionName ?: "0.0"
+    val apkDir = layout.buildDirectory.dir("outputs/apk/release")
+    doLast {
+        val dir = apkDir.get().asFile
+        val apks = dir.listFiles { f -> f.extension == "apk" }?.toList().orEmpty()
+        if (apks.isEmpty()) throw GradleException("No release APK found in $dir")
+        for (apk in apks) {
+            val abi = abiOf(apk)
+            val unsigned = apk.name.contains("unsigned") || apk.name.contains("unsigned")
+            val outName = "RadarWay-$versionName-$abi${if (unsigned) "-unsigned" else ""}.apk"
+            copy {
+                from(apk)
+                into(rootProject.layout.projectDirectory.dir("dist"))
+                rename { outName }
+            }
+            logger.lifecycle("packageReleaseApk: ${apk.name} -> dist/$outName")
+        }
+    }
 }

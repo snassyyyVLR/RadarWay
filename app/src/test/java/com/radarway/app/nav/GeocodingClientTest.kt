@@ -94,6 +94,32 @@ class GeocodingClientTest {
     }
 
     @Test
+    fun parseSearchResponse_mapsCategoriesAndImportanceToKind() {
+        val json = """
+            [
+              {"display_name":"Sens, Yonne, France","lat":"48.1972","lon":"3.2833","name":"Sens","category":"boundary","type":"administrative","place_rank":16,"importance":0.63},
+              {"display_name":"Évry, Sens, France","lat":"48.26","lon":"3.26","name":"Évry","class":"place","type":"village","importance":0.41},
+              {"display_name":"Rue de Sens, Sens","lat":"48.2","lon":"3.28","name":"Rue de Sens","category":"highway","type":"residential"},
+              {"display_name":"Boulangerie Marie, Sens","lat":"48.2","lon":"3.28","name":"Boulangerie Marie","category":"shop","type":"bakery"},
+              {"display_name":"14 Rue Henri Faure, Évry","lat":"48.26","lon":"3.26","name":"","category":"building","type":"house"},
+              {"display_name":"Somewhere","lat":"48.2","lon":"3.28","name":"Somewhere","category":"natural","type":"wood"}
+            ]
+        """.trimIndent()
+
+        val places = GeocodingClient.parseSearchResponse(json)
+        assertEquals(6, places.size)
+        assertEquals(PlaceKind.CITY, places[0].kind)
+        assertEquals(0.63, places[0].importance, 1e-9)
+        assertEquals(PlaceKind.VILLAGE, places[1].kind)
+        assertEquals(0.41, places[1].importance, 1e-9)
+        assertEquals(PlaceKind.STREET, places[2].kind)
+        assertEquals(PlaceKind.POI, places[3].kind)
+        assertEquals(PlaceKind.ADDRESS, places[4].kind)
+        assertEquals(PlaceKind.OTHER, places[5].kind)
+        assertEquals(0.0, places[2].importance, 1e-9)
+    }
+
+    @Test
     fun buildUrl_customEndpoint_isUsedAsPrefix() {
         val url = GeocodingClient(endpoint = "https://example.test/geocode/search").buildUrl("Paris", 3)
 

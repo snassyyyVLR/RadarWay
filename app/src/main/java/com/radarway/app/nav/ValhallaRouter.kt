@@ -36,6 +36,13 @@ class ValhallaRouter(
 ) {
 
     /**
+     * Language of the turn-by-turn instructions (`directions_options.language`); the directions
+     * language setting writes it (e.g. `fr-FR`, `en-US`). The public Valhalla server supports
+     * fr-FR, en-US, de-DE, es-ES, it-IT, nl-NL, pt-PT, pl-PL and more.
+     */
+    var language: String = "fr-FR"
+
+    /**
      * Requests routes for [query] and returns every distinct candidate: the primary trip first,
      * then its alternates, then the candidates of one extra "shortest" request when this is a
      * [TravelMode.DRIVING] trip with fewer than four distinct candidates (deduplicated by
@@ -74,7 +81,7 @@ class ValhallaRouter(
                 query,
                 shortest = false,
                 useHighways = null,
-                language = "en-US",
+                language = language,
                 hardExcludeTolls = false
             )
             try {
@@ -115,7 +122,7 @@ class ValhallaRouter(
 
     /** One request body for [query]; [shortest]/[useHighways] only apply to [TravelMode.DRIVING]. */
     internal fun buildRequestJson(query: RouteQuery, shortest: Boolean, useHighways: Double?): String =
-        buildRequestJson(query, shortest, useHighways, "en-US")
+        buildRequestJson(query, shortest, useHighways, language)
 
     /** Variant of [buildRequestJson] with an explicit Valhalla `directions_options.language`. */
     internal fun buildRequestJson(

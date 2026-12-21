@@ -58,3 +58,23 @@ Copy-Item "$fork\local.properties" "$mirror\local.properties" -Force
 
 and copy `$mirror\dist\RadarWay-dev-<versionName>.apk` back into this fork's `dist\`.
 The `.toolchain` junction here points at the base workspace toolchain (it is git-ignored).
+
+## Release build (0.10+)
+
+Release signing reads the key from the environment, never from the repo:
+
+```
+RADARWAY_KEYSTORE_FILE, RADARWAY_KEYSTORE_PASSWORD, RADARWAY_KEY_ALIAS, RADARWAY_KEY_PASSWORD
+```
+
+The local key + those values live in `..\RadarWay\.toolchain\keystore\` (`radarway-release.jks`,
+`keystore.properties`, both git-ignored — back them up: losing the key blocks future updates).
+
+```powershell
+# load the four variables from keystore.properties, then from the mirror build dir:
+.\gradlew.bat packageReleaseApk   # R8 + shrinkResources + ABI splits -> dist/RadarWay-<v>-<abi>.apk
+.\gradlew.bat packageDevApk       # debug universal APK -> dist/RadarWay-dev-<v>.apk
+```
+
+Splits are on for every variant (armeabi-v7a, arm64-v8a, x86_64 + universal); `packageDevApk`
+copies the universal debug APK, `packageReleaseApk` copies each release APK per ABI.

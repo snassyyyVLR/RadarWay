@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,6 +46,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -116,7 +118,14 @@ fun SettingsScreen(
     onConnectPlugin: () -> Unit,
     onTestBeep: (AlertSound) -> Unit,
     onBack: () -> Unit,
-    fusedLocationAvailable: Boolean = false
+    fusedLocationAvailable: Boolean = false,
+    voiceOptions: List<String> = emptyList(),
+    selectedVoice: String? = null,
+    onSelectVoice: (String?) -> Unit = {},
+    onTestVoice: () -> Unit = {},
+    updateStatus: String? = null,
+    updateChecking: Boolean = false,
+    onCheckUpdate: () -> Unit = {}
 ) {
     val alertsByCategory = remember { reportableByCategory() }
     val expanded = remember {
@@ -195,7 +204,9 @@ fun SettingsScreen(
                         expanded = expanded["nav"] == true,
                         onToggle = { toggle("nav") }
                     ) {
-                        NavigationSection(settings, onSetting)
+                        NavigationSection(
+                            settings, onSetting, voiceOptions, selectedVoice, onSelectVoice, onTestVoice
+                        )
                     }
                 }
 
@@ -272,7 +283,10 @@ fun SettingsScreen(
                         expanded = expanded["about"] == true,
                         onToggle = { toggle("about") }
                     ) {
-                        AboutSection(appVersion, datasetLabel, datasetLastUpdate)
+                        AboutSection(
+                            appVersion, datasetLabel, datasetLastUpdate,
+                            updateStatus, updateChecking, onCheckUpdate
+                        )
                     }
                 }
             }
@@ -360,7 +374,14 @@ private fun SettingsCategoryCard(
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun AboutSection(appVersion: String, datasetLabel: String, datasetLastUpdate: String) {
+private fun AboutSection(
+    appVersion: String,
+    datasetLabel: String,
+    datasetLastUpdate: String,
+    updateStatus: String? = null,
+    updateChecking: Boolean = false,
+    onCheckUpdate: () -> Unit = {}
+) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SectionCaption("Version")
@@ -370,6 +391,31 @@ private fun AboutSection(appVersion: String, datasetLabel: String, datasetLastUp
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionCaption("Updates")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onCheckUpdate,
+                    enabled = !updateChecking,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(if (updateChecking) "Checking…" else "Check for updates")
+                }
+                if (!updateStatus.isNullOrBlank()) {
+                    Text(
+                        text = updateStatus,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -632,6 +678,9 @@ private fun MapSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) 
             onDecrement = { onSetting(settings.copy(themeMode = settings.themeMode.previous())) },
             onIncrement = { onSetting(settings.copy(themeMode = settings.themeMode.next())) }
         )
+        SwitchRow("Keep screen on while the app is open", settings.keepScreenOn) {
+            onSetting(settings.copy(keepScreenOn = it))
+        }
         SwitchRow("Follow driver", settings.followDriver) { onSetting(settings.copy(followDriver = it)) }
         SwitchRow("Rotate map with heading (Waze-style)", settings.rotateMapWithHeading) {
             onSetting(settings.copy(rotateMapWithHeading = it))
@@ -699,11 +748,83 @@ private fun DrivingSection(settings: AppSettings, onSetting: (AppSettings) -> Un
 
 /** Route-planning defaults also editable from the Navigate screen. */
 @Composable
-private fun NavigationSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+private fun NavigationSection(
+    settings: AppSettings,
+    onSetting: (AppSettings) -> Unit,
+    voiceOptions: List<String> = emptyList(),
+    selectedVoice: String? = null,
+    onSelectVoice: (String?) -> Unit = {},
+    onTestVoice: () -> Unit = {}
+) {
     Section(title = "Navigation") {
         SwitchRow("Avoid tolls", settings.avoidTolls) { onSetting(settings.copy(avoidTolls = it)) }
         SwitchRow("Lowest police/radar risk route", settings.showRiskRoute) {
             onSetting(settings.copy(showRiskRoute = it))
+        }
+        StepperRow(
+            label = "Directions language",
+            valueText = settings.directionsLanguage.label,
+            canDecrement = true,
+            canIncrement = true,
+            onDecrement = {
+                onSetting(settings.copy(directionsLanguage = settings.directionsLanguage.previous()))
+            },
+            onIncrement = {
+                onSetting(settings.copy(directionsLanguage = settings.directionsLanguage.next()))
+            }
+        )
+        HintText("Routing instructions (banner, steps, voice) are fetched in this language. The app UI stays English for now.")
+        SwitchRow("Voice guidance (TTS)", settings.voiceGuidanceEnabled) {
+            onSetting(settings.copy(voiceGuidanceEnabled = it))
+        }
+        if (settings.voiceGuidanceEnabled) {
+            var voiceMenuOpen by remember { mutableStateOf(false) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Voice",
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = selectedVoice ?: "Automatic (highest-quality ${settings.directionsLanguage.label} voice)",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box {
+                    TextButton(
+                        onClick = { voiceMenuOpen = true },
+                        enabled = voiceOptions.isNotEmpty()
+                    ) {
+                        Text(if (voiceOptions.isEmpty()) "No voices" else "Choose")
+                    }
+                    DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Automatic (best voice)") },
+                            onClick = { voiceMenuOpen = false; onSelectVoice(null) }
+                        )
+                        for (id in voiceOptions) {
+                            DropdownMenuItem(
+                                text = { Text(id) },
+                                onClick = { voiceMenuOpen = false; onSelectVoice(id) }
+                            )
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = onTestVoice,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Test voice")
+            }
+            HintText("Announces the manoeuvre about 450 m before it, again at 150 m, and at the turn. Uses the installed voice with the highest quality in the directions language (network voices win when they sound better; offline ones when equal).")
         }
     }
 }

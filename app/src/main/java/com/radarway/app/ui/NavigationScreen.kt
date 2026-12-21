@@ -26,13 +26,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -57,6 +63,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -73,6 +80,7 @@ import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.nav.GeocodingClient
 import com.radarway.app.nav.Place
+import com.radarway.app.nav.PlaceSearch
 import com.radarway.app.nav.PhotonClient
 import com.radarway.app.nav.RouteCandidate
 import com.radarway.app.nav.RouteException
@@ -167,6 +175,7 @@ fun NavigationScreen(
     var tripRevision by remember { mutableStateOf(0) }
     val focusRequester = remember { FocusRequester() }
     val routeSession = remember { RouteSession() }
+    val placeSearch = remember(photon, geocoding) { PlaceSearch(photon, geocoding) }
 
     /** Trip start: the manually chosen address, else the GPS position. */
     val startLatLon: LatLon? = startPlace?.latLon ?: origin
@@ -306,9 +315,10 @@ fun NavigationScreen(
         }
     }
 
-    // Waze-style search-as-you-type: debounce, ask Photon (fast, addresses + POIs) and only fall
-    // back to Nominatim when Photon returns nothing. Bounded by a timeout, and `searching` is
-    // always cleared in `finally` so the spinner can never spin forever.
+    // Waze-style search-as-you-type: debounce, then query Photon + Nominatim + Overpass
+    // concurrently (PlaceSearch) and rank the merged results (towns first for a town name, POIs
+    // near the trip start for generic queries). Bounded by a timeout, and `searching` is always
+    // cleared in `finally` so the spinner can never spin forever.
     LaunchedEffect(query, searchTarget) {
         val trimmed = query.trim().take(80)
         if (trimmed.length < 2) {
@@ -322,18 +332,8 @@ fun NavigationScreen(
         searchError = null
         try {
             val near = startLatLon
-            var found = withTimeoutOrNull(5_000) { photon.search(trimmed, near, 14) } ?: emptyList()
-            if (found.isEmpty()) {
-                found = withTimeoutOrNull(5_000) { geocoding.search(trimmed, 8) } ?: emptyList()
-            }
-            val deduped = found.distinctBy { place ->
-                place.name.lowercase(Locale.ROOT) + "|" + (place.lat * 1000).roundToInt() + "|" + (place.lon * 1000).roundToInt()
-            }
-            results = if (near != null) {
-                deduped.sortedBy { Geo.distanceMeters(near, it.latLon) }.take(12)
-            } else {
-                deduped.take(12)
-            }
+            val found = withTimeoutOrNull(8_000) { placeSearch.search(trimmed, near, 12) } ?: emptyList()
+            results = found
             if (results.isEmpty()) searchError = "Nothing found for \"$trimmed\""
         } catch (e: CancellationException) {
             throw e
@@ -476,99 +476,113 @@ fun NavigationScreen(
                         }
                     }
                 } else {
-                    // ---- trip editor: FROM / stops / TO — the whole row opens the search ------
+                    // ---- trip editor: FROM / stops / TO — tapping a row opens the search ------
                     item(key = "trip") {
-                        Surface(
+                        GlassPanel(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
+                            padding = PaddingValues(vertical = 6.dp)
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-                                TripRow(
-                                    markerColor = LevelColors.GREEN,
-                                    caption = "FROM",
-                                    title = startLabel,
-                                    subtitle = startSubtitle,
-                                    titleColor = if (startLatLon == null) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
+                            TripFieldRow(
+                                markerColor = MaterialTheme.colorScheme.primary,
+                                caption = "FROM",
+                                title = startLabel,
+                                subtitle = startSubtitle,
+                                titleColor = if (startLatLon == null) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                trailing = { FieldChevron() },
+                                onClick = { openSearch(SearchTarget.FROM) }
+                            )
+                            TripDivider()
+                            viaStops.forEachIndexed { index, stop ->
+                                TripFieldRow(
+                                    markerColor = LevelColors.YELLOW,
+                                    caption = "STOP ${index + 1}",
+                                    title = stop.name,
+                                    subtitle = stop.displayName,
                                     trailing = {
-                                        TextButton(onClick = { openSearch(SearchTarget.FROM) }) {
-                                            Text(if (startPlace == null) "Change" else "Edit")
+                                        IconButton(
+                                            onClick = {
+                                                viaStops = viaStops.filterIndexed { i, _ -> i != index }
+                                                onTripEdited()
+                                            },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                contentDescription = "Remove stop ${index + 1}",
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     },
-                                    onClick = { openSearch(SearchTarget.FROM) }
+                                    onClick = { openSearch(SearchTarget.STOP, stopIndex = index) }
                                 )
-                                viaStops.forEachIndexed { index, stop ->
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(vertical = 6.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant
+                                TripDivider()
+                            }
+                            TripFieldRow(
+                                markerColor = LevelColors.RED,
+                                caption = "TO",
+                                title = destination?.name ?: "Where to?",
+                                subtitle = destination?.displayName,
+                                titleColor = if (destination == null) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                marker = {
+                                    Icon(
+                                        Icons.Filled.LocationOn,
+                                        contentDescription = null,
+                                        tint = LevelColors.RED,
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    TripRow(
-                                        markerColor = LevelColors.YELLOW,
-                                        caption = "STOP ${index + 1}",
-                                        title = stop.name,
-                                        subtitle = stop.displayName,
-                                        trailing = {
-                                            IconButton(
-                                                onClick = {
-                                                    viaStops = viaStops.filterIndexed { i, _ -> i != index }
-                                                    onTripEdited()
-                                                }
-                                            ) {
-                                                Icon(
-                                                    Icons.Filled.Close,
-                                                    contentDescription = "Remove stop ${index + 1}",
-                                                    modifier = Modifier.size(18.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        },
-                                        onClick = { openSearch(SearchTarget.STOP, stopIndex = index) }
-                                    )
-                                }
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 6.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant
-                                )
-                                TripRow(
-                                    markerColor = MaterialTheme.colorScheme.primary,
-                                    caption = "TO",
-                                    title = destination?.name ?: "Where to?",
-                                    subtitle = destination?.displayName,
-                                    titleColor = if (destination == null) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    trailing = {
-                                        if (destination != null) {
-                                            TextButton(onClick = { openSearch(SearchTarget.TO) }) { Text("Edit") }
-                                        }
-                                    },
-                                    onClick = { openSearch(SearchTarget.TO) }
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                },
+                                trailing = { FieldChevron() },
+                                onClick = { openSearch(SearchTarget.TO) }
+                            )
+                            TripDivider()
+                            // "Add a stop": a full-width tappable pill at the foot of the card.
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val canAddStop = viaStops.size < MAX_STOPS
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable(enabled = canAddStop) { openSearch(SearchTarget.STOP) }
+                                        .alpha(if (canAddStop) 1f else 0.45f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ) {
-                                    OutlinedButton(
-                                        onClick = { openSearch(SearchTarget.STOP) },
-                                        enabled = viaStops.size < MAX_STOPS
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(if (viaStops.size >= MAX_STOPS) "Stop limit ($MAX_STOPS)" else "+ Add a stop")
+                                        Icon(
+                                            Icons.Filled.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = if (canAddStop) "Add a stop" else "Stop limit ($MAX_STOPS)",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
-                                    if (startPlace != null) {
-                                        OutlinedButton(onClick = {
-                                            startPlace = null
-                                            onTripEdited()
-                                        }) {
-                                            Text("Use my location")
-                                        }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                if (startPlace != null) {
+                                    TextButton(onClick = {
+                                        startPlace = null
+                                        onTripEdited()
+                                    }) {
+                                        Text("Use my location")
                                     }
                                 }
                             }
@@ -800,63 +814,24 @@ private const val AUTO_ROUTE_DEBOUNCE_MS = 250L
 private const val AUTO_ROUTE_GPS_TOLERANCE_M = 50.0
 private const val VIA_MAX_LENGTH = 32
 
-/**
- * The pre-reskin trip row look (10 dp coloured dot, tiny caption, 15 sp title, 11 sp subtitle),
- * now clickable as a whole so tapping FROM / a stop / TO opens the search for that field.
- */
+/** Hairline divider between the rows of the trip editor card. */
 @Composable
-private fun TripRow(
-    markerColor: Color,
-    caption: String,
-    title: String,
-    subtitle: String? = null,
-    titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    trailing: (@Composable () -> Unit)? = null,
-    onClick: (() -> Unit)? = null
-) {
-    val clickable = if (onClick != null) {
-        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
-    } else {
-        Modifier
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().then(clickable),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .background(markerColor, CircleShape)
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = caption,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = titleColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        trailing?.invoke()
-    }
+private fun TripDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 12.dp),
+        color = MaterialTheme.colorScheme.outlineVariant
+    )
+}
+
+/** Trailing chevron that hints a trip row is tappable. */
+@Composable
+private fun FieldChevron() {
+    Icon(
+        Icons.Filled.ChevronRight,
+        contentDescription = null,
+        modifier = Modifier.size(20.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable
@@ -978,6 +953,10 @@ private fun SearchResultRow(
     }
 }
 
+/**
+ * Route option card — the compact 0.8 look: kind icon in an accent-tinted circle, kind label and
+ * description, duration on the right, then the badges row (distance, risk, tolls).
+ */
 @Composable
 private fun RouteOptionCard(
     option: RouteOption,
@@ -985,65 +964,63 @@ private fun RouteOptionCard(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    val via = viaSummary(option)
-    GlassPanel(
+    val accent = routeAccent(option.kind)
+    val borderColor = if (selected) accent else MaterialTheme.colorScheme.outlineVariant
+    val container = if (selected) {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    Card(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (selected) Modifier.border(2.dp, primary, RW.cardCorner) else Modifier),
-        corner = RW.cardCorner,
-        onClick = onClick,
-        padding = PaddingValues(0.dp)
+            .border(width = if (selected) 2.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = container)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (selected) {
-                        Modifier.background(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                            RW.cardCorner
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .background(accent.copy(alpha = 0.18f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = routeIcon(option.kind),
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = option.kind.label,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = option.kind.description,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Text(
                     text = formatDuration(option.durationSeconds),
-                    fontSize = 22.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = formatDistance(option.distanceMeters),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (selected) accent else MaterialTheme.colorScheme.onSurface
                 )
             }
-            if (via != null) {
-                Text(
-                    text = via,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RWChip(
-                    text = option.kind.label,
-                    container = if (selected) RW.accentContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                    content = if (selected) RW.onAccentContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    emphasised = selected
-                )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Badge(formatDistance(option.distanceMeters))
+                if (option.kind == RouteKind.LOWEST_RISK) {
+                    Badge("Risk ${option.riskScore}/100")
+                }
                 if (option.hasTolls && !isWalking) {
                     val estimate = option.tollCostEur
                     val tollText = when {
@@ -1051,22 +1028,46 @@ private fun RouteOptionCard(
                         option.tollMeters > 0.0 -> "Tolls · ${formatDistance(option.tollMeters)}"
                         else -> "Tolls"
                     }
-                    RWChip(
-                        text = tollText,
-                        container = RW.warningContainer,
-                        content = RW.warningContent
-                    )
-                }
-                if (option.kind == RouteKind.LOWEST_RISK) {
-                    RWChip(
-                        text = "Risk ${option.riskScore}/100",
-                        container = RW.warningContainer,
-                        content = RW.warningContent
-                    )
+                    Badge(tollText, color = LevelColors.YELLOW, container = Color(0xFF3A2F00))
                 }
             }
         }
     }
+}
+
+@Composable
+private fun Badge(
+    text: String,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerLow
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = container,
+        contentColor = color
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+    Spacer(Modifier.width(6.dp))
+}
+
+private fun routeIcon(kind: RouteKind): ImageVector = when (kind) {
+    RouteKind.FASTEST -> Icons.Filled.Bolt
+    RouteKind.SHORTEST -> Icons.Filled.Straighten
+    RouteKind.FUEL_SAVING -> Icons.Filled.LocalGasStation
+    RouteKind.LOWEST_RISK -> Icons.Filled.Shield
+}
+
+private fun routeAccent(kind: RouteKind): Color = when (kind) {
+    RouteKind.FASTEST -> Color(0xFF00B0FF)
+    RouteKind.SHORTEST -> Color(0xFF9CCC65)
+    RouteKind.FUEL_SAVING -> Color(0xFF4DB6AC)
+    RouteKind.LOWEST_RISK -> Color(0xFFFFB300)
 }
 
 @Composable

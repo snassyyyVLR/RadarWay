@@ -1,4 +1,33 @@
-# RadarWay — reskin fork summary (v0.9, Waze × Google Maps UI)
+# RadarWay — reskin fork summary (v0.10)
+
+**Artifact (this fork, 0.10):** `dist/RadarWay-0.10-arm64-v8a.apk` (15.7 MB, signed release build) ·
+`dist/RadarWay-0.10-armeabi-v7a.apk` · `dist/RadarWay-0.10-x86_64.apk` · `dist/RadarWay-0.10-universal.apk` ·
+debug `dist/RadarWay-dev-0.10.apk`. `com.radarway.app` · versionName `0.10` · versionCode 12 ·
+minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.10 additions — foreground service, POI search, voice, release builds
+
+- **Foreground service** (`service/DriveService.kt` + `DriveNotification.kt`): the app keeps
+  tracking in the background; persistent notification with instruction / status / speed (1 Hz,
+  silent channel), Stop action, tap opens the app. MainActivity no longer stops the location
+  provider in `onStop`; manifest gains `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`,
+  `POST_NOTIFICATIONS` and the `location`-typed service.
+- **Keep screen on** while the app is open (`FLAG_KEEP_SCREEN_ON`, setting `keepScreenOn`).
+- **Onboarding** (`ui/OnboardingScreen.kt`): first-run permission/status cards for precise
+  location, notifications and battery optimisation; `settings.onboardingDone` gates it.
+- **Search** — `PlaceSearch` (Photon + Nominatim + new `OverpassPoiClient`), `PlaceRanking`
+  (name match ≫ kind bonus ≫ distance; "Sens" → city first), `Place.kind` / `Place.importance`.
+- **Voice guidance (TTS, opt-in)** — `VoiceAnnouncer` (tiers 450 m / 150 m / now / arrival, French
+  by default, per-language templates) + `TtsSpeaker` (best-quality voice ranking, per-language
+  voice list, picker + test in Settings).
+- **Directions language** setting (`DirectionsLanguage`: fr-FR, en-US, de-DE, es-ES, it-IT, pt-PT,
+  nl-NL, pl-PL) wired to `ValhallaRouter.language` and the voice guidance.
+- **Update check** — `UpdateChecker` / `VersionMath` (GitHub latest release JSON or manifest),
+  banner on the map, "Check for updates" in Settings › About (`settings.updateCheckUrl`).
+- **Release engineering** — env-driven release signing, R8 + resource shrinking, ABI splits,
+  `packageReleaseApk` task; signed release APKs 12–16 MB per ABI.
+- **Planner feedback fixes** — trip card back to the 0.9 glass look with a new "Add a stop" pill;
+  route option cards back to the compact 0.8 design.
 
 **Artifact (this fork, 0.9):** [`dist/RadarWay-dev-0.9.apk`](../dist/RadarWay-dev-0.9.apk)
 `com.radarway.app.dev` · versionName `0.9-dev` · versionCode 10 · minSdk 23 · targetSdk/compileSdk 36 · debug-signed · SHA-256 `FDA6D6A1FD0980464868592CF017E6B32F45E365ED12E1127D98684EB52DA366`. See `RELEASES.md`.

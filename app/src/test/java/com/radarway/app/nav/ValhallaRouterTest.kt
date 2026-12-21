@@ -148,7 +148,7 @@ class ValhallaRouterTest {
         assertEquals(3, json.getInt("alternates"))
         val directions = json.getJSONObject("directions_options")
         assertEquals("kilometers", directions.getString("units"))
-        assertEquals("en-US", directions.getString("language"))
+        assertEquals("fr-FR", directions.getString("language"))
 
         val auto = json.getJSONObject("costing_options").getJSONObject("auto")
         assertEquals(0.0, auto.getDouble("use_tolls"), 0.0)
