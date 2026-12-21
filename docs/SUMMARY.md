@@ -5,6 +5,9 @@
 debug `dist/RadarWay-dev-0.10.apk`. `com.radarway.app` · versionName `0.10` · versionCode 12 ·
 minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
 
+**Hotfix 0.10-hotfix-1:** the update check can authenticate against the private repository —
+`settings.updateCheckToken` (Settings › About, password field) is sent as `Authorization: Bearer`
+by `UpdateChecker.check(url, version, token)`; blank = anonymous (public repos). versionCode 13.
 ## v0.10 additions — foreground service, POI search, voice, release builds
 
 - **Foreground service** (`service/DriveService.kt` + `DriveNotification.kt`): the app keeps

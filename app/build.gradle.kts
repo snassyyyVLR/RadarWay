@@ -15,8 +15,8 @@ android {
         applicationId = "com.radarway.app"
         minSdk = 23
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.10"
+        versionCode = 13
+        versionName = "0.10-hotfix-1"
     }
 
     // Release key material comes from the environment, never from the repo:

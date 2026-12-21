@@ -67,6 +67,7 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_VOICE_NAME, voiceName ?: JSONObject.NULL)
     obj.put(KEY_DIRECTIONS_LANGUAGE, directionsLanguage.tag)
     obj.put(KEY_UPDATE_CHECK_URL, updateCheckUrl)
+    obj.put(KEY_UPDATE_CHECK_TOKEN, updateCheckToken ?: JSONObject.NULL)
     return obj.toString()
 }
 
@@ -119,7 +120,8 @@ fun settingsFromJson(json: String?): AppSettings {
         voiceGuidanceEnabled = obj.bool(KEY_VOICE_GUIDANCE_ENABLED, defaults.voiceGuidanceEnabled),
         voiceName = obj.nullableText(KEY_VOICE_NAME)?.takeIf { it.isNotBlank() },
         directionsLanguage = DirectionsLanguage.fromTag(obj.nullableText(KEY_DIRECTIONS_LANGUAGE)),
-        updateCheckUrl = obj.nullableText(KEY_UPDATE_CHECK_URL) ?: defaults.updateCheckUrl
+        updateCheckUrl = obj.nullableText(KEY_UPDATE_CHECK_URL) ?: defaults.updateCheckUrl,
+        updateCheckToken = obj.nullableText(KEY_UPDATE_CHECK_TOKEN)?.trim()?.takeIf { it.isNotBlank() }
     )
 }
 
@@ -170,6 +172,7 @@ private const val KEY_VOICE_GUIDANCE_ENABLED = "voiceGuidanceEnabled"
 private const val KEY_VOICE_NAME = "voiceName"
 private const val KEY_DIRECTIONS_LANGUAGE = "directionsLanguage"
 private const val KEY_UPDATE_CHECK_URL = "updateCheckUrl"
+private const val KEY_UPDATE_CHECK_TOKEN = "updateCheckToken"
 
 // -------------------------------------------------------------------------------------------
 // Field readers: wrong types behave like missing fields (default is returned)

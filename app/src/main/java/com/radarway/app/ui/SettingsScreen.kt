@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -125,7 +126,9 @@ fun SettingsScreen(
     onTestVoice: () -> Unit = {},
     updateStatus: String? = null,
     updateChecking: Boolean = false,
-    onCheckUpdate: () -> Unit = {}
+    onCheckUpdate: () -> Unit = {},
+    updateToken: String? = null,
+    onUpdateTokenChange: (String) -> Unit = {}
 ) {
     val alertsByCategory = remember { reportableByCategory() }
     val expanded = remember {
@@ -285,7 +288,8 @@ fun SettingsScreen(
                     ) {
                         AboutSection(
                             appVersion, datasetLabel, datasetLastUpdate,
-                            updateStatus, updateChecking, onCheckUpdate
+                            updateStatus, updateChecking, onCheckUpdate,
+                            updateToken, onUpdateTokenChange
                         )
                     }
                 }
@@ -380,7 +384,9 @@ private fun AboutSection(
     datasetLastUpdate: String,
     updateStatus: String? = null,
     updateChecking: Boolean = false,
-    onCheckUpdate: () -> Unit = {}
+    onCheckUpdate: () -> Unit = {},
+    updateToken: String? = null,
+    onUpdateTokenChange: (String) -> Unit = {}
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -416,6 +422,25 @@ private fun AboutSection(
                     )
                 }
             }
+            OutlinedTextField(
+                value = updateToken.orEmpty(),
+                onValueChange = { onUpdateTokenChange(it) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                label = { Text("GitHub token (private repo, optional)") },
+                placeholder = { Text("github_pat_…") },
+                visualTransformation = PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                text = "Only needed when the release repository is private: a fine-grained GitHub " +
+                    "token with read-only access to that repo's contents. Stored on this phone " +
+                    "only, sent only to api.github.com.",
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(

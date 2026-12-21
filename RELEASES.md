@@ -4,6 +4,20 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.10-hotfix-1 — 2026-12-21 (hotfix on 0.10: update check for the private repo)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.10-hotfix-1-arm64-v8a.apk` (15 671 195 B, SHA-256 `61E22D0B3C8535FE923FFBF63196747876C3623948B3614DEC71BB73EF9DCF22`) · `dist/RadarWay-0.10-hotfix-1-armeabi-v7a.apk` (`F3B1EC11…D68B`) · `dist/RadarWay-0.10-hotfix-1-x86_64.apk` (`CB580A23…AD03`) · `dist/RadarWay-0.10-hotfix-1-universal.apk` (`EDAF635D…709D`) |
+| Debug APK | `dist/RadarWay-dev-0.10-hotfix-1.apk` (72 132 435 B) |
+| Package | `com.radarway.app` · versionName `0.10-hotfix-1` · versionCode 13 · minSdk 23 · target/compileSdk 36 |
+| Tests | 388 unit tests, 0 failed |
+
+The update check can now read this **private** repository: a GitHub token entered in
+Settings › About & licences › "GitHub token (private repo, optional)" is sent as
+`Authorization: Bearer …` on the latest-release request (never logged, stored only on the phone).
+Leave it blank for public repos. Create a fine-grained PAT limited to this repository with
+read-only "Contents" access (classic `repo` scope also works but is broader).
 ## 0.10 — 2026-12-21 (feature release: foreground service, POI search, voice guidance, release builds)
 
 | | |

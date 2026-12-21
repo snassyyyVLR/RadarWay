@@ -386,7 +386,7 @@ private fun RadarWayApp(
     var updateDismissed by remember { mutableStateOf(false) }
     var updateCheckNonce by remember { mutableStateOf(0) }
     var updateChecking by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.updateCheckUrl, updateCheckNonce) {
+    LaunchedEffect(settings.updateCheckUrl, settings.updateCheckToken, updateCheckNonce) {
         val url = settings.updateCheckUrl.trim()
         if (url.isEmpty()) {
             updateInfo = null
@@ -396,7 +396,7 @@ private fun RadarWayApp(
         if (updateCheckNonce == 0) delay(4_000L)
         updateChecking = true
         try {
-            val found = updateChecker.check(url, versionName)
+            val found = updateChecker.check(url, versionName, settings.updateCheckToken)
             updateInfo = found
             updateStatus = if (found != null) {
                 "Update available: v${found.version}"
@@ -1281,7 +1281,11 @@ private fun RadarWayApp(
                 onTestVoice = { ttsSpeaker.speak(testSentence(settings.directionsLanguage.tag)) },
                 updateStatus = updateStatus,
                 updateChecking = updateChecking,
-                onCheckUpdate = { updateCheckNonce++ }
+                onCheckUpdate = { updateCheckNonce++ },
+                updateToken = settings.updateCheckToken,
+                onUpdateTokenChange = { token ->
+                    onSetting(settings.copy(updateCheckToken = token.trim().takeIf { it.isNotBlank() }))
+                }
             )
 
             Overlay.REPORT -> ReportScreen(

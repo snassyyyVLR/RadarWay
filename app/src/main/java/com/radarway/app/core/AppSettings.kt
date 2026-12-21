@@ -180,7 +180,14 @@ data class AppSettings(
      * Update-check endpoint: the GitHub "latest release" API JSON (or a simple JSON manifest
      * `{ "version", "name", "notes", "url", "apk_url" }`). Blank disables the check.
      */
-    val updateCheckUrl: String = DEFAULT_UPDATE_CHECK_URL
+    val updateCheckUrl: String = DEFAULT_UPDATE_CHECK_URL,
+    /**
+     * Optional GitHub token for a **private** release repository, sent as
+     * `Authorization: Bearer …` on the update check. Use a fine-grained PAT with read-only
+     * "Contents" access to the repo. Stored only in the app's private settings store (never in the
+     * APK, never logged); leave blank for public repos.
+     */
+    val updateCheckToken: String? = null
 ) {
     companion object {
         /** Default endpoint: the latest release of the RadarWay-Reskin repository. */

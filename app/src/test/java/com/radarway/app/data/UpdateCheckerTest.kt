@@ -268,4 +268,35 @@ class UpdateCheckerTest {
             // Expected: cancellation is propagated, not swallowed as a failed check.
         }
     }
+
+    @Test
+    fun check_withToken_usesAuthorizedFetchAndPassesTheToken() = runBlocking {
+        var capturedToken: String? = "unset"
+        var anonymousCalls = 0
+        val githubJson = """{"tag_name":"v0.10","name":"RadarWay 0.10","body":null,"html_url":"https://example.com/r","assets":[]}"""
+        val checker = UpdateChecker(
+            fetch = { anonymousCalls++; githubJson },
+            authorizedFetch = { _, token -> capturedToken = token; githubJson }
+        )
+        val info = checker.check("https://api.github.com/repos/x/y/releases/latest", "0.9-dev", token = "  ghp_secret  ")
+        assertNotNull(info)
+        assertEquals("0.10", info!!.version)
+        assertEquals("ghp_secret", capturedToken) // trimmed, forwarded to the authorized request
+        assertEquals(0, anonymousCalls)
+    }
+
+    @Test
+    fun check_blankOrNullToken_usesAnonymousFetch() = runBlocking {
+        var anonymousCalls = 0
+        var authorizedCalls = 0
+        val githubJson = """{"tag_name":"v0.10","name":"RadarWay 0.10","body":null,"html_url":"https://example.com/r","assets":[]}"""
+        val checker = UpdateChecker(
+            fetch = { anonymousCalls++; githubJson },
+            authorizedFetch = { _, _ -> authorizedCalls++; githubJson }
+        )
+        assertNotNull(checker.check("https://example.com/latest.json", "0.9"))
+        assertNotNull(checker.check("https://example.com/latest.json", "0.9", token = "   "))
+        assertEquals(2, anonymousCalls)
+        assertEquals(0, authorizedCalls)
+    }
 }

@@ -24,20 +24,18 @@ data class UpdateInfo(
  *    where the APK asset prefers an `-arm64-v8a` build, then a `universal` (or any) `.apk`;
  *  - a simple custom manifest (`version`, `name`, `notes`, `url`, `apk_url`).
  *
- * [fetch] is injectable so unit tests never touch the network.
+ * Private repositories: pass a GitHub token to [check] (fine-grained PAT with read-only
+ * "Contents" access to the repo, or a classic token); it is sent as `Authorization: Bearer …`
+ * and never logged. The token is user-provided at runtime (Settings) and stored only in the
+ * app's private settings store — never compiled into the APK.
+ *
+ * [fetch] / [authorizedFetch] are injectable so unit tests never touch the network.
  */
 class UpdateChecker(
-    private val fetch: suspend (url: String) -> String = { url ->
-        withContext(Dispatchers.IO) {
-            Http.get(
-                url,
-                mapOf(
-                    "User-Agent" to "RadarWay/0.10 (Android)",
-                    "Accept" to "application/vnd.github+json"
-                )
-            )
-        }
-    }
+    private val authorizedFetch: suspend (url: String, token: String?) -> String = { url, token ->
+        updateHttpGet(url, token)
+    },
+    private val fetch: suspend (url: String) -> String = { url -> updateHttpGet(url, null) }
 ) {
     /**
      * Fetches [url] and returns the newest release newer than [currentVersion]; null when up to
@@ -45,10 +43,13 @@ class UpdateChecker(
      *
      * [currentVersion] may carry a leading `v` or a `-dev` suffix (e.g. `"0.9-dev"`); both are
      * ignored by the comparison. Only a strictly newer release is returned.
+     *
+     * @param token optional GitHub token for a private repository; blank/null = anonymous request.
      */
-    suspend fun check(url: String, currentVersion: String): UpdateInfo? {
+    suspend fun check(url: String, currentVersion: String, token: String? = null): UpdateInfo? {
         val body = try {
-            fetch(url)
+            val trimmedToken = token?.trim()
+            if (trimmedToken.isNullOrEmpty()) fetch(url) else authorizedFetch(url, trimmedToken)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -154,6 +155,15 @@ class UpdateChecker(
             return text.take(MAX_NOTES_CHARS - 1).trimEnd() + "…"
         }
     }
+}
+
+/** GET [url] with the GitHub-friendly headers; adds `Authorization: Bearer <token>` when present. */
+private suspend fun updateHttpGet(url: String, token: String?): String = withContext(Dispatchers.IO) {
+    val headers = LinkedHashMap<String, String>()
+    headers["User-Agent"] = "RadarWay/0.10 (Android)"
+    headers["Accept"] = "application/vnd.github+json"
+    if (!token.isNullOrBlank()) headers["Authorization"] = "Bearer ${token.trim()}"
+    Http.get(url, headers)
 }
 
 /** Pure version comparison helpers (JVM-testable). */
