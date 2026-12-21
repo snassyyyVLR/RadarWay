@@ -8,6 +8,10 @@ minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
 **Hotfix 0.10-hotfix-1:** the update check can authenticate against the private repository —
 `settings.updateCheckToken` (Settings › About, password field) is sent as `Authorization: Bearer`
 by `UpdateChecker.check(url, version, token)`; blank = anonymous (public repos). versionCode 13.
+**Hotfix 0.10-hotfix-2:** built-in read-only update token (`BuildConfig.UPDATE_TOKEN`, from the
+`RADARWAY_UPDATE_TOKEN` build env), voice guidance announces the NEXT step (the upcoming
+manoeuvre) immediately when a step becomes active + at 450/150/0 m tiers, planner hint card
+removed. versionCode 14.
 ## v0.10 additions — foreground service, POI search, voice, release builds
 
 - **Foreground service** (`service/DriveService.kt` + `DriveNotification.kt`): the app keeps

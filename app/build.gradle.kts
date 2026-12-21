@@ -15,8 +15,13 @@ android {
         applicationId = "com.radarway.app"
         minSdk = 23
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.10-hotfix-1"
+        versionCode = 14
+        versionName = "0.10-hotfix-2"
+        // Read-only token baked into the APK so every user's update check can read the private
+        // release repository (fine-grained PAT, Contents: read-only on that repo). Supplied from
+        // the environment at build time — never committed; empty = anonymous check only.
+        val updateToken = System.getenv("RADARWAY_UPDATE_TOKEN")?.trim().orEmpty()
+        buildConfigField("String", "UPDATE_TOKEN", "\"$updateToken\"")
     }
 
     // Release key material comes from the environment, never from the repo:
@@ -70,6 +75,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

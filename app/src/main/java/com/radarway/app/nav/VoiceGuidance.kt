@@ -39,7 +39,7 @@ data class VoiceCue(val key: String, val text: String)
  * Pure Kotlin, no Android: unit-testable on the JVM.
  */
 class VoiceAnnouncer(
-    private val farMeters: Double = 450.0,
+    private val farMeters: Double = DEFAULT_FAR_METERS,
     private val nearMeters: Double = 150.0,
     private val nowMeters: Double = 40.0,
     /** IETF language tag of the spoken guidance; the routes must be requested in the same language. */
@@ -134,6 +134,9 @@ class VoiceAnnouncer(
         const val TIER_FAR = "far"
         const val TIER_NEAR = "near"
         const val TIER_NOW = "now"
+
+        /** Default far threshold (metres): first tier announcement before the manoeuvre. */
+        const val DEFAULT_FAR_METERS = 450.0
 
         /** Spoken once when the destination is reached (French default). */
         const val ARRIVAL_TEXT = "Vous êtes arrivé à destination."

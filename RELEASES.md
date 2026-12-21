@@ -4,6 +4,28 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.10-hotfix-2 — 2026-12-21 (built-in update token, voice fixes)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.10-hotfix-2-arm64-v8a.apk` (15 671 192 B, SHA-256 `7764C91DBCE8C8CE1219490DA22828B92FEED047A72423DE98E4CFDE23B507EA`) · `dist/RadarWay-0.10-hotfix-2-armeabi-v7a.apk` (`38E55586…B985`) · `dist/RadarWay-0.10-hotfix-2-x86_64.apk` (`E1EEB5FF…DB5A`) · `dist/RadarWay-0.10-hotfix-2-universal.apk` (`BE08F8D0…DB62`) |
+| Debug APK | `dist/RadarWay-dev-0.10-hotfix-2.apk` (71 901 772 B) |
+| Package | `com.radarway.app` · versionName `0.10-hotfix-2` · versionCode 14 · minSdk 23 · target/compileSdk 36 |
+| Tests | 388 unit tests, 0 failed |
+
+- **Built-in update token**: every user's app now finds updates on the private release repository
+  without entering anything. The APK embeds a read-only fine-grained GitHub token (Contents:
+  read-only on `snassyyyVLR/RadarWay-Reskin` only), injected at build time from the
+  `RADARWAY_UPDATE_TOKEN` environment variable (`BuildConfig.UPDATE_TOKEN`, never committed).
+  The Settings field is now just an optional override (rotation without a new build). Note: an
+  embedded token is extractable from the APK — it grants read-only access to this repository's
+  contents only; revoke/rotate it in GitHub settings if abused and rebuild.
+- **Voice guidance fixed**: the announcement now targets the *upcoming* manoeuvre (the next step,
+  e.g. "Dans 69 mètres, tournez à gauche sur Rue des Ramoneds" at route start) instead of the
+  step already being driven, and the next instruction is spoken immediately whenever a step becomes
+  active — including "Continuez sur D 976" style straight/continue steps right after a turn — then
+  again at 450 m / 150 m / at the turn.
+- **Planner**: removed the "Type a destination to plan a route …" hint card.
 ## 0.10-hotfix-1 — 2026-12-21 (hotfix on 0.10: update check for the private repo)
 
 | | |

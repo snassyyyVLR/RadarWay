@@ -202,7 +202,7 @@ fun SettingsScreen(
                 item(key = "nav") {
                     SettingsCategoryCard(
                         title = "Navigation",
-                        subtitle = "Tolls, risk-aware route",
+                        subtitle = "Tolls, risk route, language, voice",
                         glyph = "ROUTE",
                         expanded = expanded["nav"] == true,
                         onToggle = { toggle("nav") }
@@ -428,15 +428,16 @@ private fun AboutSection(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
-                label = { Text("GitHub token (private repo, optional)") },
+                label = { Text("Update token override (optional)") },
                 placeholder = { Text("github_pat_…") },
                 visualTransformation = PasswordVisualTransformation(),
                 textStyle = MaterialTheme.typography.bodySmall
             )
             Text(
-                text = "Only needed when the release repository is private: a fine-grained GitHub " +
-                    "token with read-only access to that repo's contents. Stored on this phone " +
-                    "only, sent only to api.github.com.",
+                text = "A read-only token for the release repository is built into the app, so " +
+                    "updates are found automatically. Fill this only to override that token " +
+                    "(e.g. after a rotation) without installing a new build. Stored on this " +
+                    "phone only, sent only to api.github.com.",
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

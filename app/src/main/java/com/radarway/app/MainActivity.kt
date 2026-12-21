@@ -120,6 +120,7 @@ import com.radarway.app.nav.RouteMath
 import com.radarway.app.nav.TravelMode
 import com.radarway.app.nav.VoiceAnnouncer
 import com.radarway.app.nav.ValhallaRouter
+import com.radarway.app.nav.maneuverSentence
 import com.radarway.app.nav.testSentence
 import com.radarway.app.sabre.AndroidPluginInventory
 import com.radarway.app.sabre.AndroidPluginLauncher
@@ -396,7 +397,11 @@ private fun RadarWayApp(
         if (updateCheckNonce == 0) delay(4_000L)
         updateChecking = true
         try {
-            val found = updateChecker.check(url, versionName, settings.updateCheckToken)
+            // The built-in token (read-only, one repository) covers normal users; the Settings
+            // field is only an override for rotation without a new build.
+            val token = settings.updateCheckToken?.takeIf { it.isNotBlank() }
+                ?: com.radarway.app.BuildConfig.UPDATE_TOKEN.takeIf { it.isNotBlank() }
+            val found = updateChecker.check(url, versionName, token)
             updateInfo = found
             updateStatus = if (found != null) {
                 "Update available: v${found.version}"
@@ -895,6 +900,7 @@ private fun RadarWayApp(
     LaunchedEffect(Unit) {
         var offRouteTicks = 0
         var lastRerouteMs = 0L
+        var lastAnnouncedStep = -1
         while (isActive) {
             val nav = activeNav
             val loc = provider.location.value
@@ -971,13 +977,30 @@ private fun RadarWayApp(
                         maneuverType = currentStep?.type ?: 0,
                         nextInstruction = nextStep?.instruction?.takeIf { it.isNotBlank() }
                     )
-                    // Voice guidance (opt-in): speak the cue for the tier just crossed.
-                    if (settingsStore.settings.value.voiceGuidanceEnabled) {
+                    // Voice guidance (opt-in): the upcoming manoeuvre is the NEXT step — announce it
+                    // as soon as the step becomes active (e.g. at route start / right after a turn),
+                    // then again at the 450 m / 150 m / turn tiers from VoiceAnnouncer.
+                    val voiceSettings = settingsStore.settings.value
+                    if (voiceSettings.voiceGuidanceEnabled) {
+                        val upcomingInstruction = nextStep?.instruction.orEmpty()
+                        val upcomingType = nextStep?.type ?: 0
+                        val stepChanged = progress.currentStepIndex != lastAnnouncedStep
+                        lastAnnouncedStep = progress.currentStepIndex
+                        if (stepChanged && upcomingInstruction.isNotBlank() &&
+                            progress.distanceToNextManeuverMeters > VoiceAnnouncer.DEFAULT_FAR_METERS
+                        ) {
+                            val text = maneuverSentence(
+                                progress.distanceToNextManeuverMeters,
+                                upcomingInstruction,
+                                voiceSettings.directionsLanguage.tag
+                            )
+                            if (text.isNotBlank()) ttsSpeaker.speak(text)
+                        }
                         val cues = voiceAnnouncer.onProgress(
                             stepIndex = progress.currentStepIndex,
                             distanceToManeuverMeters = progress.distanceToNextManeuverMeters,
-                            instruction = progress.currentInstruction,
-                            maneuverType = currentStep?.type ?: 0
+                            instruction = upcomingInstruction,
+                            maneuverType = upcomingType
                         )
                         for (cue in cues) ttsSpeaker.speak(cue.text)
                     }
@@ -985,6 +1008,7 @@ private fun RadarWayApp(
             } else if (nav == null && navHud != null) {
                 navHud = null
             }
+            if (nav == null) lastAnnouncedStep = -1
             delay(1_000L)
         }
     }

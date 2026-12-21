@@ -655,22 +655,6 @@ fun NavigationScreen(
                         }
                     }
 
-                    // ---- empty state -----------------------------------------------------------
-                    if (destination == null && plan == null && !planning) {
-                        item(key = "empty") {
-                            GlassPanel(
-                                modifier = Modifier.fillMaxWidth(),
-                                padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-                            ) {
-                                Text(
-                                    text = "Type a destination to plan a route — your speed cameras and alerts keep running while you drive.",
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
                     // ---- loading card ----------------------------------------------------------
                     if (planning) {
                         item(key = "loading") {
