@@ -1,8 +1,20 @@
-# RadarWay — reskin fork summary (v0.17)
+# RadarWay — reskin fork summary (v0.17-hotfix-1)
 
-**Artifact (this fork, 0.17):** debug `dist/RadarWay-dev-0.17.apk` (universal);
-versionName `0.17` · versionCode 26 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
-(Previous release: 0.16-hotfix-1, versionCode 25.)
+**Artifact (this fork, 0.17-hotfix-1):** `dist/RadarWay-0.17-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.17-hotfix-1.apk`;
+versionName `0.17-hotfix-1` · versionCode 27 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+(Previous releases: 0.17 versionCode 26, 0.16-hotfix-1 versionCode 25.)
+
+## v0.17-hotfix-1 — hotfix (POI index download)
+
+- **Settings → About & licences → Download index failed** in 0.17: the release lookup sent
+  `Accept: application/octet-stream` to the GitHub releases list (GitHub answers **415**) and the
+  `.sha256` asset was fetched without following GitHub's 302 to the signed storage URL (the
+  `Accept` mix made GitHub answer with JSON metadata instead of the file). Now the releases list
+  is fetched as JSON (`Accept: application/vnd.github+json`) and release assets go through
+  `UpdateDownloader.openWithRedirects` (octet-stream, redirect followed, token dropped on the host
+  change). Verified against the live `poi-fr-2026.12` release: list 200 JSON → asset 302 →
+  signed URL 200 with the digest. `PoiIndexManagerTest` added.
 
 ## v0.17 — French search refactor: intent router, offline POI index, no live Overpass
 

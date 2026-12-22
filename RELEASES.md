@@ -4,6 +4,21 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.17-hotfix-1 — 2026-12-22 (POI index download: GitHub headers/redirect)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.17-hotfix-1-arm64-v8a.apk` (15 883 777 B, SHA-256 `C92330D8…494501BA`) · `-armeabi-v7a.apk` (12 458 158 B, `5FEAC50D…EBFCEAFB`) · `-x86_64.apk` (16 469 976 B, `1C948DB0…19531774`) · `-universal.apk` (52 745 652 B, `9742007A…54662CE8`) |
+| Debug APK | `dist/RadarWay-dev-0.17-hotfix-1.apk` (73 532 401 B, SHA-256 `D949CEB2…88427957`) |
+| Package | `com.radarway.app` · versionName `0.17-hotfix-1` · versionCode 27 · minSdk 23 · target/compileSdk 36 |
+| Tests | 682 unit tests (52 suites), 0 failed |
+
+- **Hotfix of 0.17**: Settings → About & licences → Download index failed because the release
+  lookup sent `Accept: application/octet-stream` to the GitHub releases list (415) and the
+  `.sha256` asset was fetched without following GitHub's 302 redirect (JSON metadata instead of
+  the file). Releases list now uses `application/vnd.github+json`; assets go through
+  `UpdateDownloader.openWithRedirects`. Supersedes the 0.17 APKs (deleted from `dist/`).
+
 ## 0.17 — 2026-12-22 (French search refactor: intent router, offline POI index, no live Overpass)
 
 | | |

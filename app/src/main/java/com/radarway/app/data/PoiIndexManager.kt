@@ -179,8 +179,12 @@ class PoiIndexManager(
     private val filesDir: File,
     private val cacheDir: File,
     private val downloader: UpdateDownloader = UpdateDownloader(),
-    private val getText: suspend (url: String, token: String?) -> String = { url, token ->
+    private val getJson: suspend (url: String, token: String?) -> String = { url, token ->
         httpGetText(url, token)
+    },
+    /** Fetches a release asset (octet-stream, follows the redirect, drops auth on the signed hop). */
+    private val getAssetText: suspend (url: String, token: String?) -> String = { url, token ->
+        httpGetAssetText(url, token)
     }
 ) {
 
@@ -206,7 +210,7 @@ class PoiIndexManager(
 
     /** Fetches the release list, picks the newest index release. Null on any failure. */
     suspend fun latestRelease(token: String? = null): PoiIndexRelease? = try {
-        PoiIndexReleases.pick(getText(PoiIndexReleases.DEFAULT_RELEASES_URL, token))
+        PoiIndexReleases.pick(getJson(PoiIndexReleases.DEFAULT_RELEASES_URL, token))
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -249,7 +253,7 @@ class PoiIndexManager(
             )
             _download.value = PoiIndexDownloadState.Installing
             val expected = release.sha256Url?.let { shaUrl ->
-                PoiIndexReleases.parseSha256(getText(shaUrl, token))
+                PoiIndexReleases.parseSha256(getAssetText(shaUrl, token))
             }
             if (expected != null) {
                 val actual = PoiIndexReleases.sha256Hex(archive)
@@ -312,19 +316,34 @@ class PoiIndexManager(
     }
 
     private companion object {
+        /** Plain GitHub API JSON GET (the releases list endpoint rejects octet-stream with 415). */
         suspend fun httpGetText(url: String, token: String?): String = withContext(Dispatchers.IO) {
             val connection = URL(url).openConnection() as HttpURLConnection
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             connection.useCaches = false
             connection.setRequestProperty("User-Agent", "RadarWay (Android)")
-            connection.setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream, text/plain")
+            connection.setRequestProperty("Accept", "application/vnd.github+json")
             if (!token.isNullOrBlank()) {
                 connection.setRequestProperty("Authorization", "Bearer ${token.trim()}")
             }
             try {
                 val code = connection.responseCode
                 if (code !in 200..299) throw IOException("HTTP $code")
+                connection.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                runCatching { connection.disconnect() }
+            }
+        }
+
+        /**
+         * GitHub release-asset GET: `Accept: application/octet-stream` answers 302 to a signed
+         * storage URL that rejects an Authorization header — [UpdateDownloader.openWithRedirects]
+         * follows the redirect and drops the token on the host change.
+         */
+        suspend fun httpGetAssetText(url: String, token: String?): String = withContext(Dispatchers.IO) {
+            val connection = UpdateDownloader.openWithRedirects(url, token)
+            try {
                 connection.inputStream.bufferedReader().use { it.readText() }
             } finally {
                 runCatching { connection.disconnect() }
