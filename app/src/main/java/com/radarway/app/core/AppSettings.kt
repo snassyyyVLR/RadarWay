@@ -268,9 +268,13 @@ data class AppSettings(
     }
 
     companion object {
-        /** Default endpoint: the latest release of the RadarWay repository (the app). */
+        /**
+         * Default endpoint: the releases list of the RadarWay repository. The list (not
+         * `/releases/latest`) is used because the same repository publishes data releases with
+         * other tag prefixes (`poi-fr-…`), which would otherwise shadow the newest app release.
+         */
         const val DEFAULT_UPDATE_CHECK_URL =
-            "https://api.github.com/repos/snassyyyVLR/RadarWay/releases/latest"
+            "https://api.github.com/repos/snassyyyVLR/RadarWay/releases?per_page=30"
     }
 
     fun isBeepEnabledFor(type: AlertType): Boolean = perAlertBeep[type.code] ?: true

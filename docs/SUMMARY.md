@@ -1,20 +1,32 @@
-# RadarWay — summary (v0.17-hotfix-2)
+# RadarWay — summary (v0.17-hotfix-3)
 
-**Artifact (0.17-hotfix-2):** `dist/RadarWay-0.17-hotfix-2-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.17-hotfix-2.apk`;
-versionName `0.17-hotfix-2` · versionCode 28 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
-(Previous releases: 0.17-hotfix-1 versionCode 27, 0.17 versionCode 26, 0.16-hotfix-1 versionCode 25.)
+**Artifact (0.17-hotfix-3):** `dist/RadarWay-0.17-hotfix-3-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.17-hotfix-3.apk`;
+versionName `0.17-hotfix-3` · versionCode 29 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+(Previous releases: 0.17-hotfix-1 versionCode 27, 0.17 versionCode 26, 0.16-hotfix-1 versionCode 25;
+0.17-hotfix-2 versionCode 28 was superseded by this build.)
 
-## v0.17-hotfix-2 — hotfix (updater + POI index now read the RadarWay repository)
+## v0.17-hotfix-3 — hotfix (updater reads the RadarWay releases list, skips `poi-fr-*` data releases)
 
-- **In-app updater / index download point at `snassyyyVLR/RadarWay`**: `AppSettings.DEFAULT_UPDATE_CHECK_URL`
-  → `api.github.com/repos/snassyyyVLR/RadarWay/releases/latest`, `PoiIndexReleases.DEFAULT_RELEASES_URL`
-  → `api.github.com/repos/snassyyyVLR/RadarWay/releases?per_page=30`. The repository is public, so the
-  update check works without a built-in token (`UPDATE_TOKEN` is empty in this build); the Settings
-  token field stays as an optional override for rate limits.
+- **In-app updater / index download point at `snassyyyVLR/RadarWay`**:
+  `AppSettings.DEFAULT_UPDATE_CHECK_URL` →
+  `api.github.com/repos/snassyyyVLR/RadarWay/releases?per_page=30` and
+  `PoiIndexReleases.DEFAULT_RELEASES_URL` → the same list. The repository is public, so the update
+  check works without a built-in token (`UPDATE_TOKEN` is empty in this build); the Settings token
+  field stays as an optional override for rate limits.
+- **Releases list instead of `/releases/latest`**: the same repository also publishes the POI index
+  as `poi-fr-*` releases, and `/releases/latest` returns the newest release of any kind — a newer
+  index release would hide the newest app release. `UpdateChecker.parse` now accepts the GitHub
+  releases array and picks the highest app version (tags starting with a digit after the optional
+  `v`; drafts, pre-releases and `poi-fr-*` skipped). Unit tests added (662 tests, 51 suites).
 - Releases moved to `RadarWay`: `v0.17-hotfix-1` (history), `poi-fr-2026.12` (POI index) and this
-  `v0.17-hotfix-2`. A copy of `v0.17-hotfix-2` is also published in the old `RadarWay-Reskin`
+  `v0.17-hotfix-3`. A copy of `v0.17-hotfix-3` is also published in the old `RadarWay-Reskin`
   repository so installs that still point there see the update, then switch to `RadarWay`.
+
+## v0.17-hotfix-2 — superseded by 0.17-hotfix-3
+
+- First build pointing the updater at `RadarWay` (`/releases/latest`); superseded because a newer
+  `poi-fr-*` index release would shadow the app release under that endpoint. APKs removed.
 
 ## v0.17-hotfix-1 — hotfix (POI index download)
 

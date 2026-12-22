@@ -99,29 +99,26 @@ class UpdateChecker(
         const val MAX_NOTES_CHARS = 400
 
         /**
-         * Parses either accepted JSON shape into [UpdateInfo], or null when the payload is not
+         * Parses any accepted JSON shape into [UpdateInfo], or null when the payload is not
          * valid JSON or carries no usable version string. Never throws.
+         *
+         * Accepted shapes: a GitHub "latest release" object, a GitHub "list releases" array
+         * (app releases are picked by version; data releases such as `poi-fr-…` are skipped), or
+         * the simple custom manifest.
          */
         fun parse(json: String): UpdateInfo? {
+            val text = json.trim()
+            if (text.startsWith("[")) return parseReleaseList(text)
+
             val root = try {
-                JSONObject(json.trim())
+                JSONObject(text)
             } catch (e: Exception) {
                 return null
             }
 
             // (a) GitHub "latest release" API response.
             val tag = stripLeadingV(string(root, "tag_name"))
-            if (isUsableVersion(tag)) {
-                val assets = parseAssets(root.optJSONArray("assets"))
-                return UpdateInfo(
-                    version = tag!!,
-                    name = cleanText(string(root, "name")),
-                    notes = cleanNotes(string(root, "body")),
-                    pageUrl = cleanText(string(root, "html_url")),
-                    apkUrl = pickApkUrl(assets),
-                    apkAssets = assets
-                )
-            }
+            if (isUsableVersion(tag)) return githubReleaseInfo(root, tag!!)
 
             // (b) Simple custom JSON manifest.
             val manifestVersion = stripLeadingV(string(root, "version"))
@@ -150,6 +147,48 @@ class UpdateChecker(
 
             return null
         }
+
+        /**
+         * GitHub "list releases" payload (`GET /repos/{owner}/{repo}/releases`): returns the
+         * highest-versioned release whose tag is an app version (`v0.17-hotfix-2`, `0.18`, …).
+         * The repository also publishes data releases under other tag prefixes (`poi-fr-…` for
+         * the POI index) — those, drafts and pre-releases are skipped, so a newer data release
+         * never shadows an app update.
+         */
+        private fun parseReleaseList(json: String): UpdateInfo? {
+            val array = try {
+                JSONArray(json)
+            } catch (e: Exception) {
+                return null
+            }
+            var best: UpdateInfo? = null
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
+                val tag = stripLeadingV(string(obj, "tag_name")) ?: continue
+                if (!looksLikeAppVersion(tag)) continue
+                val info = githubReleaseInfo(obj, tag)
+                if (best == null || VersionMath.compare(info.version, best.version) > 0) best = info
+            }
+            return best
+        }
+
+        /** GitHub release object -> [UpdateInfo] for an already extracted [tag]. */
+        private fun githubReleaseInfo(root: JSONObject, tag: String): UpdateInfo {
+            val assets = parseAssets(root.optJSONArray("assets"))
+            return UpdateInfo(
+                version = tag,
+                name = cleanText(string(root, "name")),
+                notes = cleanNotes(string(root, "body")),
+                pageUrl = cleanText(string(root, "html_url")),
+                apkUrl = pickApkUrl(assets),
+                apkAssets = assets
+            )
+        }
+
+        /** App version tags start with a digit once the optional `v` is stripped (`0.17`, `1.0`). */
+        private fun looksLikeAppVersion(tag: String?): Boolean =
+            !tag.isNullOrEmpty() && tag[0].isDigit()
 
         /** Every `.apk` asset of a GitHub release, with its API URL, browser URL and size. */
         private fun parseAssets(assets: JSONArray?): List<UpdateAsset> {

@@ -368,4 +368,97 @@ class UpdateCheckerTest {
         assertEquals(null, info.apkAssets[0].apiUrl)
         assertEquals("https://example.com/RadarWay-dev-0.10.apk", info.apkDownloadUrl(listOf("arm64-v8a")))
     }
+
+    // --- GitHub releases list (the repo also publishes poi-fr-* data releases) -----------------
+
+    private val releasesListJson = """
+        [
+          {
+            "tag_name": "poi-fr-2027.01",
+            "name": "POI index 2027.01",
+            "body": "index data",
+            "html_url": "https://github.com/example/radarway/releases/tag/poi-fr-2027.01",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "radarway-poi-fr.db.gz", "url": "https://api.github.com/example/assets/90", "size": 10}
+            ]
+          },
+          {
+            "tag_name": "v0.18",
+            "name": "RadarWay 0.18",
+            "body": "Newer app release.",
+            "html_url": "https://github.com/example/radarway/releases/tag/v0.18",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "RadarWay-0.18-arm64-v8a.apk", "browser_download_url": "https://example.com/RadarWay-0.18-arm64-v8a.apk"},
+              {"name": "RadarWay-0.18-universal.apk", "browser_download_url": "https://example.com/RadarWay-0.18-universal.apk"}
+            ]
+          },
+          {
+            "tag_name": "v0.17-hotfix-2",
+            "name": "RadarWay 0.17-hotfix-2",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "RadarWay-0.17-hotfix-2-arm64-v8a.apk", "browser_download_url": "https://example.com/RadarWay-0.17-hotfix-2-arm64-v8a.apk"}
+            ]
+          }
+        ]
+    """.trimIndent()
+
+    @Test
+    fun parse_releaseList_picksTheNewestAppReleaseAndSkipsIndexReleases() {
+        val info = UpdateChecker.parse(releasesListJson)!!
+
+        assertEquals("0.18", info.version)
+        assertEquals("RadarWay 0.18", info.name)
+        assertEquals("Newer app release.", info.notes)
+        assertEquals(2, info.apkAssets.size)
+        assertEquals("RadarWay-0.18-arm64-v8a.apk", info.pickApk(listOf("arm64-v8a"))!!.name)
+    }
+
+    @Test
+    fun parse_releaseList_ignoresDraftsPrereleasesAndTagsThatAreNotAppVersions() {
+        val json = """
+            [
+              {"tag_name": "v0.19", "draft": true, "assets": []},
+              {"tag_name": "v0.20", "prerelease": true, "assets": []},
+              {"tag_name": "poi-fr-2027.01", "assets": []},
+              {"tag_name": "framework-snapshot", "assets": []},
+              {"tag_name": "v0.18", "assets": [{"name": "RadarWay-0.18-arm64-v8a.apk", "browser_download_url": "https://example.com/a.apk"}]}
+            ]
+        """.trimIndent()
+
+        assertEquals("0.18", UpdateChecker.parse(json)!!.version)
+    }
+
+    @Test
+    fun parse_releaseList_withOnlyDataReleasesOrGarbage_returnsNull() {
+        val onlyData = """[{"tag_name":"poi-fr-2027.01","assets":[]}]"""
+        assertNull(UpdateChecker.parse(onlyData))
+        assertNull(UpdateChecker.parse("[not json"))
+        assertNull(UpdateChecker.parse("[]"))
+    }
+
+    @Test
+    fun check_withReleaseListUrl_findsNewerAppReleaseAndIgnoresNewerIndexRelease() {
+        runBlocking {
+            var requested: String? = null
+            val checker = UpdateChecker(fetch = { url ->
+                requested = url
+                releasesListJson
+            })
+            val url = "https://api.github.com/repos/example/radarway/releases?per_page=30"
+
+            val info = checker.check(url, "0.17-hotfix-2")
+
+            assertEquals(url, requested)
+            assertNotNull(info)
+            assertEquals("0.18", info!!.version)
+            // Current version already newest: no update shown even if the list has a newer index release.
+            assertNull(checker.check(url, "0.18"))
+        }
+    }
 }
