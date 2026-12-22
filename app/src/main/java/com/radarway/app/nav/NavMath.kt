@@ -2,6 +2,7 @@ package com.radarway.app.nav
 
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
+import com.radarway.app.core.SnapMath
 
 /** Where the driver is on the active route, for the navigation HUD. */
 data class NavProgress(
@@ -78,12 +79,45 @@ object NavMath {
             }
         }
 
+        // Refine the distance against the road SEGMENTS around the nearest vertex. On a straight
+        // road with sparse (OSM) vertices the driver can be hundreds of metres from every single
+        // vertex while driving exactly on the line: measuring vertex distance there caused false
+        // "off route" detections and endless reroutes on straights/exits. `along` is the position
+        // of the snapped point along the polyline (metres from the first vertex).
+        var along = cumulative[nearestIndex]
+        run {
+            val firstSegment = (nearestIndex - 1).coerceAtLeast(0)
+            val lastSegment = (nearestIndex + 1).coerceAtMost(geometry.lastIndex)
+            var bestDistance = Double.POSITIVE_INFINITY
+            var bestAlong = along
+            for (i in firstSegment until lastSegment) {
+                val a = geometry[i]
+                val b = geometry[i + 1]
+                if (!a.lat.isFinite() || !a.lon.isFinite() || !b.lat.isFinite() || !b.lon.isFinite()) continue
+                val snap = SnapMath.nearestPointOnSegment(driver, a, b)
+                if (snap.distanceMeters < bestDistance) {
+                    bestDistance = snap.distanceMeters
+                    val segmentLength = cumulative[i + 1] - cumulative[i]
+                    val fraction = if (segmentLength > 0.0) {
+                        (Geo.distanceMeters(a, snap.snapped) / segmentLength).coerceIn(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
+                    bestAlong = cumulative[i] + segmentLength * fraction
+                }
+            }
+            if (bestDistance.isFinite()) {
+                nearestDistance = bestDistance
+                along = bestAlong
+            }
+        }
+
         val scale = if (geometryLength > 0.0 && totalDistanceMeters > 0.0) {
             totalDistanceMeters / geometryLength
         } else {
             1.0
         }
-        val remainingGeometry = (geometryLength - cumulative[nearestIndex]).coerceAtLeast(0.0)
+        val remainingGeometry = (geometryLength - along).coerceAtLeast(0.0)
         val remainingMeters = remainingGeometry * scale
         val geometryFractionSeconds = if (geometryLength > 0.0 && totalDurationSeconds > 0.0) {
             totalDurationSeconds * (remainingGeometry / geometryLength)
@@ -95,7 +129,7 @@ object NavMath {
         val nextStep = steps.getOrNull(stepIndex + 1)
         val distanceToNext = if (nextStep != null) {
             val nextVertex = nextStep.beginIndex.coerceIn(0, geometry.lastIndex)
-            ((cumulative[nextVertex] - cumulative[nearestIndex]).coerceAtLeast(0.0)) * scale
+            ((cumulative[nextVertex] - along).coerceAtLeast(0.0)) * scale
         } else {
             remainingMeters
         }

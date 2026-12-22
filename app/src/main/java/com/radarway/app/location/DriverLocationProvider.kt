@@ -58,6 +58,9 @@ class DriverLocationProvider(private val context: Context) {
         /** Request interval: one update per second, any displacement. */
         const val UPDATE_INTERVAL_MS: Long = 1_000L
 
+        /** Low-power (stationary) interval: 5 s, balanced-power priority for the fused backend. */
+        const val LOW_POWER_INTERVAL_MS: Long = 5_000L
+
         /** Minimum displacement between updates (metres). */
         const val UPDATE_DISTANCE_M: Float = 0f
 
@@ -78,6 +81,8 @@ class DriverLocationProvider(private val context: Context) {
 
     /** True while the fused backend is selected (the Settings toggle). Defaults to on. */
     private var fusedEnabled: Boolean = true
+    /** True when the engine detected the driver stationary: slower / lighter location updates. */
+    private var lowPower: Boolean = false
     private var fusedRegistered: Boolean = false
 
     /** True when this device can use the Play Services fused provider at all. */
@@ -214,6 +219,17 @@ class DriverLocationProvider(private val context: Context) {
         if (started && !mockEnabled.value) registerUpdates()
     }
 
+    /**
+     * Battery/motion awareness: when the driver is stationary, re-register with a slower interval
+     * (5 s) and, for the fused backend, balanced-power priority; back to 1 s / high accuracy as
+     * soon as movement resumes.
+     */
+    fun setLowPowerMode(enabled: Boolean) {
+        if (lowPower == enabled) return
+        lowPower = enabled
+        if (started && !mockEnabled.value) registerUpdates()
+    }
+
     // --- mock ------------------------------------------------------------------------------
 
     /**
@@ -290,7 +306,13 @@ class DriverLocationProvider(private val context: Context) {
     private fun registerFused(): Boolean {
         val client = fusedClient ?: return false
         return try {
-            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, UPDATE_INTERVAL_MS)
+            val interval = if (lowPower) LOW_POWER_INTERVAL_MS else UPDATE_INTERVAL_MS
+            val priority = if (lowPower) {
+                Priority.PRIORITY_BALANCED_POWER_ACCURACY
+            } else {
+                Priority.PRIORITY_HIGH_ACCURACY
+            }
+            val request = LocationRequest.Builder(priority, interval)
                 .setMinUpdateDistanceMeters(UPDATE_DISTANCE_M)
                 .setWaitForAccurateLocation(false)
                 .build()
@@ -340,7 +362,7 @@ class DriverLocationProvider(private val context: Context) {
             try {
                 lm.requestLocationUpdates(
                     provider,
-                    UPDATE_INTERVAL_MS,
+                    if (lowPower) LOW_POWER_INTERVAL_MS else UPDATE_INTERVAL_MS,
                     UPDATE_DISTANCE_M,
                     listener,
                     Looper.getMainLooper()

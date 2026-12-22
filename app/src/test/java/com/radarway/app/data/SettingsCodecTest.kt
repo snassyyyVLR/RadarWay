@@ -213,6 +213,17 @@ class SettingsCodecTest {
     }
 
     @Test
+    fun trafficAwareAndEtaCalibration_roundTrip() {
+        val original = AppSettings(trafficAwareRouting = false, etaFactor = 1.12, etaSamples = 7)
+        val decoded = settingsFromJson(original.toJson())
+        assertEquals(original, decoded)
+        assertEquals(false, decoded.trafficAwareRouting)
+        assertEquals(1.12, decoded.etaFactor, 1e-9)
+        assertEquals(7, decoded.etaSamples)
+        assertEquals(true, AppSettings().trafficAwareRouting)
+    }
+
+    @Test
     fun settingsCodecObject_matchesTopLevelFunctions() {
         val settings = customSettings()
         assertEquals(settings.toJson(), SettingsCodec.encode(settings))

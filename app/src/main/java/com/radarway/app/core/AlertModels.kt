@@ -12,8 +12,9 @@ enum class AlertCategory(val label: String) {
 }
 
 /**
- * Every SABRE `@alert_type` code (SABRE spec v1.2 §3.4, 31 codes) plus a catch-all for
- * Waze-vocabulary strings that plugins such as SABRE Plus pass through.
+ * Every SABRE `@alert_type` code (SABRE spec v1.2 §3.4, 31 codes), the RadarWay-only
+ * [SECTION_CONTROL] type (average-speed section camera, not reportable via SABRE) plus a
+ * catch-all for Waze-vocabulary strings that plugins such as SABRE Plus pass through.
  *
  * The three misspelled spec codes (HARARD_*, HAZRAD_*) are accepted as aliases on input and
  * normalised to their corrected spelling, which is what WzSabre/SABRE Plus emit.
@@ -57,6 +58,7 @@ enum class AlertType(
     HAZRAD_ON_ROAD_CONSTRUCTION("HAZRAD_ON_ROAD_CONSTRUCTION", "Roadworks", AlertCategory.ROAD_HAZARD, wireCode = "HAZARD_ON_ROAD_CONSTRUCTION"),
     FIXED_CAMERA("FIXED_CAMERA", "Fixed speed camera", AlertCategory.CAMERA),
     MOBILE_CAMERA("MOBILE_CAMERA", "Mobile speed camera", AlertCategory.CAMERA),
+    SECTION_CONTROL("SECTION_CONTROL", "Average speed camera", AlertCategory.CAMERA, reportable = false),
     END_OF_TAILBACK("END_OF_TAILBACK", "End of tailback", AlertCategory.TRAFFIC, reportable = false),
     UNKNOWN("UNKNOWN", "Hazard", AlertCategory.OTHER);
 
@@ -71,7 +73,10 @@ enum class AlertType(
             put("POLICE_HIDDEN", POLICE_HIDING)
         }
 
-        /** Reportable SABRE types (all 31 spec codes except END_OF_TAILBACK, which is not a report). */
+        /**
+         * Reportable SABRE types (all 31 spec codes except END_OF_TAILBACK, which is not a report,
+         * and SECTION_CONTROL, which is an official-dataset-only type).
+         */
         val reportableTypes: List<AlertType> = entries.filter { it.reportable && it != UNKNOWN }
 
         /** Lenient parsing of any plugin/Waze string; never returns null. */
@@ -80,7 +85,16 @@ enum class AlertType(
             if (s.isEmpty()) return UNKNOWN
             byCode[s]?.let { return it }
             // Waze-style vocabulary passed through by SABRE Plus.
+            val key = s.replace(' ', '_').replace('-', '_')
             return when {
+                key.startsWith("SECTION") ||
+                    (key.contains("RADAR") && key.contains("SECTION")) ||
+                    key.contains("AVERAGE_SPEED") ||
+                    key.contains("VITESSE_MOYENNE") -> SECTION_CONTROL
+                key == "MOBILE" || key.contains("MOBILE_CAMERA") || key.contains("CAMERA_MOBILE") ||
+                    key.startsWith("RADAR_MOBILE") -> MOBILE_CAMERA
+                key.startsWith("FIXED_CAMERA") || key.startsWith("RADAR_FIXE") ||
+                    key.startsWith("FIXED_RADAR") -> FIXED_CAMERA
                 s.startsWith("POLICE") -> if (s.contains("HID") || s.contains("MOBILE")) POLICE_HIDING else POLICE_VISIBLE
                 s.startsWith("ACCIDENT") || s.startsWith("CRASH") -> ACCIDENT_MAJOR
                 s.startsWith("JAM") || s.contains("CONGESTION") || s.contains("TAILBACK") -> HARARD_ON_ROAD_CAR_STOPPED
@@ -93,3 +107,12 @@ enum class AlertType(
         }
     }
 }
+
+/**
+ * True for alert types that mean the road (part of it or all of it) is closed: road closures
+ * reported through SABRE (`ROAD_CLOSED*` wires map to [AlertType.HARARD_ON_ROAD_LANE_CLOSED]),
+ * lane closures and roadworks. Used by "Avoid road closures": routing excludes them and
+ * navigation re-routes when one sits on the active route.
+ */
+val AlertType.isRoadClosure: Boolean
+    get() = this == AlertType.HARARD_ON_ROAD_LANE_CLOSED || this == AlertType.HAZRAD_ON_ROAD_CONSTRUCTION

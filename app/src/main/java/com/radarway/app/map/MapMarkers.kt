@@ -33,6 +33,7 @@ object MapMarkers {
     const val KIND_RING = "ring"
     const val KIND_ROUTE = "route"
     const val KIND_DESTINATION = "destination"
+    const val KIND_MANEUVER = "maneuver"
 
     /** Level property used when the driver position is unknown or the alert is far away. */
     const val LEVEL_NONE = ""
@@ -267,12 +268,12 @@ fun buildRingFeatureCollection(
     return featureCollection(features)
 }
 
-/** CSS hex colour of a proximity level, matching [com.radarway.app.map.MapSymbols.levelColor]. */
+/** CSS hex colour of a proximity level — the Signage LevelColors (ui/Theme.kt), shared with the map markers. */
 fun ringColorHex(level: ProximityLevel): String = when (level) {
-    ProximityLevel.RED -> "#FF1744"
-    ProximityLevel.ORANGE -> "#FF9100"
-    ProximityLevel.YELLOW -> "#FFD600"
-    ProximityLevel.GREEN -> "#00E676"
+    ProximityLevel.RED -> "#D93025"
+    ProximityLevel.ORANGE -> "#E8641B"
+    ProximityLevel.YELLOW -> "#E9B100"
+    ProximityLevel.GREEN -> "#1E8E4E"
 }
 
 /** GeoJSON `FeatureCollection` of `LineString` features, one per polyline in [lines]. */
@@ -293,6 +294,89 @@ fun buildLineFeatureCollection(lines: List<List<LatLon>>): String {
         features.put(feature(geometry, properties))
     }
     return featureCollection(features)
+}
+
+/**
+ * GeoJSON `FeatureCollection` of alternative-route `LineString` features, one per
+ * [RadarWayMapController.AltRoute] with at least two finite points. Every feature carries
+ * `"id": alt.id` (read back on tap by `queryRenderedFeatures(point, LAYER_ROUTE_ALT)`) plus
+ * `kind` (`route`).
+ */
+fun buildAltRouteFeatureCollection(
+    alternatives: List<RadarWayMapController.AltRoute>
+): String {
+    val features = JSONArray()
+    for (alt in alternatives) {
+        if (alt.geometry.size < 2) continue
+        val coordinates = JSONArray()
+        for (point in alt.geometry) {
+            if (!point.lat.isFinite() || !point.lon.isFinite()) continue
+            coordinates.put(JSONArray().put(point.lon).put(point.lat))
+        }
+        if (coordinates.length() < 2) continue
+        val geometry = JSONObject()
+            .put("type", "LineString")
+            .put("coordinates", coordinates)
+        val properties = JSONObject()
+            .put("kind", MapMarkers.KIND_ROUTE)
+            .put("id", alt.id)
+        features.put(feature(geometry, properties))
+    }
+    return featureCollection(features)
+}
+
+/**
+ * GeoJSON `FeatureCollection` holding the single upcoming-manoeuvre point.
+ *
+ * Properties: `kind` (`maneuver`), `type` (raw Valhalla maneuver type), `rotation` (degrees
+ * clockwise from true north the white arrow glyph is rotated to — the approach road heading),
+ * `icon` (marker image id resolved by [MapSymbols.markerIconId] and registered by
+ * [MapSymbols.registerMarkerImages]).
+ */
+fun buildManeuverFeatureCollection(
+    point: LatLon,
+    type: Int,
+    iconId: String,
+    rotationDeg: Double = 0.0
+): String {
+    val lat = if (point.lat.isFinite()) point.lat else 0.0
+    val lon = if (point.lon.isFinite()) point.lon else 0.0
+    val rotation = if (rotationDeg.isFinite()) ((rotationDeg % 360.0) + 360.0) % 360.0 else 0.0
+    val properties = JSONObject()
+        .put("kind", MapMarkers.KIND_MANEUVER)
+        .put("type", type)
+        .put("rotation", rotation)
+        .put("icon", iconId)
+    val feature = feature(pointGeometry(lon, lat), properties)
+    return featureCollection(JSONArray().put(feature))
+}
+
+/**
+ * GeoJSON `FeatureCollection` holding the on-road turn arrow as one `Polygon` feature (a single
+ * linear ring). Used by the `rw-maneuver` white fill layer and the `rw-maneuver-outline` dark
+ * outline layer; the polygon comes from [TurnArrowShape.arrowPolygon]. Returns an empty
+ * collection when the polygon has fewer than three usable points.
+ */
+fun buildTurnArrowFeatureCollection(polygon: List<LatLon>): String {
+    val ring = JSONArray()
+    for (p in polygon) {
+        if (!p.lat.isFinite() || !p.lon.isFinite()) continue
+        ring.put(JSONArray().put(p.lon).put(p.lat))
+    }
+    if (ring.length() < 3) return emptyFeatureCollection()
+    // GeoJSON polygons need an explicitly closed ring.
+    val first = ring.optJSONArray(0)
+    val last = ring.optJSONArray(ring.length() - 1)
+    if (first != null && last != null &&
+        (first.optDouble(0) != last.optDouble(0) || first.optDouble(1) != last.optDouble(1))
+    ) {
+        ring.put(JSONArray().put(first.optDouble(0)).put(first.optDouble(1)))
+    }
+    val geometry = JSONObject()
+        .put("type", "Polygon")
+        .put("coordinates", JSONArray().put(ring))
+    val properties = JSONObject().put("kind", MapMarkers.KIND_MANEUVER)
+    return featureCollection(JSONArray().put(feature(geometry, properties)))
 }
 
 /** GeoJSON `FeatureCollection` holding the navigation destination pin. */

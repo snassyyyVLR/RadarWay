@@ -41,3 +41,40 @@ Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
   `data/RoadGeometry.kt` (OSM `maxspeed` tags first; French class defaults — 50 in built-up areas
   vs 80 outside for primary→unclassified — only when untagged).
 - `docs/SUMMARY.md` is the running changelog / state of the prototype: update it with every build.
+
+## Building this fork from the DSH Windows sandbox
+
+The sandbox only lets the Gradle daemon write inside the main workspace
+(`..\RadarWay`), not into this sibling folder: running `gradlew` here fails with
+"Cannot create directory ...\.gradle\..." / "Access is denied". Build through a mirror instead:
+
+```powershell
+$fork = 'C:\Users\Laptop\Desktop\Projects\Deepseek Harness\RadarWay-Reskin'
+$mirror = 'C:\Users\Laptop\Desktop\Projects\Deepseek Harness\RadarWay\.toolchain\fork-build'
+robocopy $fork $mirror /E /XD .git .gradle .toolchain build dist /XF local.properties *.log
+Copy-Item "$fork\local.properties" "$mirror\local.properties" -Force
+# then run the normal build block above from $mirror with JAVA_HOME etc. pointing at ..\RadarWay\.toolchain
+```
+
+and copy `$mirror\dist\RadarWay-dev-<versionName>.apk` back into this fork's `dist\`.
+The `.toolchain` junction here points at the base workspace toolchain (it is git-ignored).
+
+## Release build (0.10+)
+
+Release signing reads the key from the environment, never from the repo:
+
+```
+RADARWAY_KEYSTORE_FILE, RADARWAY_KEYSTORE_PASSWORD, RADARWAY_KEY_ALIAS, RADARWAY_KEY_PASSWORD
+```
+
+The local key + those values live in `..\RadarWay\.toolchain\keystore\` (`radarway-release.jks`,
+`keystore.properties`, both git-ignored — back them up: losing the key blocks future updates).
+
+```powershell
+# load the four variables from keystore.properties, then from the mirror build dir:
+.\gradlew.bat packageReleaseApk   # R8 + shrinkResources + ABI splits -> dist/RadarWay-<v>-<abi>.apk
+.\gradlew.bat packageDevApk       # debug universal APK -> dist/RadarWay-dev-<v>.apk
+```
+
+Splits are on for every variant (armeabi-v7a, arm64-v8a, x86_64 + universal); `packageDevApk`
+copies the universal debug APK, `packageReleaseApk` copies each release APK per ABI.

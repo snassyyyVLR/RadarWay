@@ -43,7 +43,13 @@ class PhotonClient(
         return parseResponse(body).take(limit)
     }
 
-    /** Photon API URL; [near] biases results towards the trip start (lat/lon parameters). */
+    /**
+     * Photon API URL; [near] biases results towards the trip start (lat/lon parameters).
+     *
+     * For category queries ("gas", "boulangerie", "toilettes"…) a `osm_tag=key:value` filter is
+     * added alongside `q` so Photon returns the POIs of that category around the bias point
+     * instead of places whose name merely looks similar ("gas" → villages, bus stops…).
+     */
     internal fun buildUrl(query: String, near: LatLon?, limit: Int): String {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val separator = if (endpoint.contains('?')) "&" else "?"
@@ -52,6 +58,11 @@ class PhotonClient(
             .append("q=").append(encoded)
             .append("&limit=").append(limit)
             .append("&lang=fr")
+        val category = SearchCategories.match(query)
+        val tag = category?.let { SearchCategories.photonTag(it) }.orEmpty()
+        if (tag.isNotEmpty()) {
+            builder.append("&osm_tag=").append(URLEncoder.encode(tag, "UTF-8"))
+        }
         if (near != null && near.lat.isFinite() && near.lon.isFinite()) {
             builder.append("&lat=").append(String.format(Locale.ROOT, "%.5f", near.lat))
             builder.append("&lon=").append(String.format(Locale.ROOT, "%.5f", near.lon))
@@ -116,9 +127,46 @@ class PhotonClient(
                 if (cityLine.isNotEmpty()) parts += cityLine
                 val subtitle = parts.joinToString(" · ").ifEmpty { props.optString("country").ifBlank { "Place" } }
 
-                out += Place(name = title, displayName = subtitle, lat = lat, lon = lon)
+                val importance = props.optDouble("importance", 0.0).let { if (it.isFinite()) it else 0.0 }
+                out += Place(
+                    name = title,
+                    displayName = subtitle,
+                    lat = lat,
+                    lon = lon,
+                    kind = placeKind(props),
+                    importance = importance
+                )
             }
             return out
+        }
+
+        /**
+         * Maps Photon's `osm_key`/`osm_value`/`type` onto a [PlaceKind]: towns and villages get
+         * their administrative kind, roads are STREET, houses/addresses are ADDRESS, any other
+         * tagged feature (amenity, shop, tourism…) is a POI, everything else OTHER.
+         */
+        fun placeKind(props: JSONObject): PlaceKind {
+            val key = props.optString("osm_key").trim().lowercase(Locale.ROOT)
+            val value = props.optString("osm_value").trim().lowercase(Locale.ROOT)
+            val type = props.optString("type").trim().lowercase(Locale.ROOT)
+            return when {
+                type == "house" || type == "address" || key == "house" || key == "address" -> PlaceKind.ADDRESS
+                key == "place" -> placeKindOf(value.ifEmpty { type })
+                key == "highway" -> PlaceKind.STREET
+                key.isNotEmpty() -> PlaceKind.POI
+                type == "street" || type == "road" -> PlaceKind.STREET
+                type == "district" || type == "locality" -> PlaceKind.SUBURB
+                else -> placeKindOf(type)
+            }
+        }
+
+        private fun placeKindOf(value: String): PlaceKind = when (value) {
+            "city" -> PlaceKind.CITY
+            "town" -> PlaceKind.TOWN
+            "village" -> PlaceKind.VILLAGE
+            "hamlet" -> PlaceKind.HAMLET
+            "suburb", "neighbourhood", "neighborhood", "quarter", "city_district", "district", "borough" -> PlaceKind.SUBURB
+            else -> PlaceKind.OTHER
         }
 
         private fun kindLabel(props: JSONObject): String {

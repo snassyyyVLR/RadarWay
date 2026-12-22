@@ -34,6 +34,50 @@ object MapSymbols {
     /** Side length in pixels of every marker bitmap. */
     const val SIZE: Int = 96
 
+    /** Side length in pixels of the upcoming-manoeuvre arrow bitmaps (chunky, road-wide arrows). */
+    const val MANEUVER_SIZE: Int = 96
+
+    /**
+     * Stroke width (bitmap pixels) of the on-road turn arrow. The map layer sizes the icon so this
+     * stroke renders exactly as wide as the route line it is painted over.
+     */
+    const val MANEUVER_STROKE_PX: Float = 30f
+
+    /** Fill colour of the upcoming-manoeuvre arrow disc (Signage sign blue). */
+    const val COLOR_MANEUVER: Int = 0xFF1E4FD8.toInt()
+
+    /** Halo behind the Signage on-road turn arrow (day: sign white; night has its own). */
+    const val COLOR_MANEUVER_OUTLINE: Int = 0xFFFFFFFF.toInt()
+
+    // Signage marker palette (mirrors ui/Theme.kt + SignageStyle.kt).
+    const val COLOR_INK: Int = 0xFF101418.toInt()
+    const val COLOR_OUTLINE_NIGHT: Int = 0xFF0B0D0F.toInt()
+    const val COLOR_CREAM: Int = 0xFFF2ECDD.toInt()
+    const val COLOR_SIGN_BLUE: Int = 0xFF1E4FD8.toInt()
+    const val COLOR_NIGHT_BLUE: Int = 0xFF6E9BFF.toInt()
+
+    // Cursor roundel: cream/white disc, ink ring, sign-blue arrow.
+    const val COLOR_CURSOR_DISC_DAY: Int = 0xFFFFFFFF.toInt()
+    const val COLOR_CURSOR_DISC_NIGHT: Int = COLOR_CREAM
+    const val COLOR_CURSOR_RING_DAY: Int = COLOR_INK
+    const val COLOR_CURSOR_RING_NIGHT: Int = COLOR_OUTLINE_NIGHT
+    const val COLOR_CURSOR_ARROW: Int = COLOR_SIGN_BLUE
+
+    // Destination pin.
+    const val COLOR_DESTINATION_DAY: Int = COLOR_SIGN_BLUE
+    const val COLOR_DESTINATION_NIGHT: Int = COLOR_NIGHT_BLUE
+
+    // Radar badge: ink plate, sign-yellow glyph by day / cream by night.
+    const val COLOR_RADAR_FILL: Int = COLOR_INK
+    const val COLOR_RADAR_GLYPH_DAY: Int = 0xFFFFD23F.toInt()
+    const val COLOR_RADAR_GLYPH_NIGHT: Int = COLOR_CREAM
+
+    // On-road / upcoming turn arrow.
+    const val COLOR_TURN_ARROW_DAY: Int = COLOR_SIGN_BLUE
+    const val COLOR_TURN_ARROW_NIGHT: Int = COLOR_NIGHT_BLUE
+    const val COLOR_TURN_OUTLINE_DAY: Int = 0xFFFFFFFF.toInt()
+    const val COLOR_TURN_OUTLINE_NIGHT: Int = COLOR_OUTLINE_NIGHT
+
     // Category fill colours.
     const val COLOR_POLICE: Int = 0xFF1E6BFF.toInt()
     const val COLOR_CAMERA: Int = 0xFF8E24AA.toInt()
@@ -43,15 +87,15 @@ object MapSymbols {
     const val COLOR_TRAFFIC: Int = 0xFFF9A825.toInt()
     const val COLOR_OTHER: Int = 0xFF757575.toInt()
 
-    // Proximity ring colours.
-    const val COLOR_LEVEL_RED: Int = 0xFFFF1744.toInt()
-    const val COLOR_LEVEL_ORANGE: Int = 0xFFFF9100.toInt()
-    const val COLOR_LEVEL_YELLOW: Int = 0xFFFFD600.toInt()
-    const val COLOR_LEVEL_GREEN: Int = 0xFF00E676.toInt()
+    // Proximity ring colours — the Signage LevelColors (ui/Theme.kt).
+    const val COLOR_LEVEL_RED: Int = 0xFFD93025.toInt()
+    const val COLOR_LEVEL_ORANGE: Int = 0xFFE8641B.toInt()
+    const val COLOR_LEVEL_YELLOW: Int = 0xFFE9B100.toInt()
+    const val COLOR_LEVEL_GREEN: Int = 0xFF1E8E4E.toInt()
 
-    // Cursor.
-    const val COLOR_CURSOR: Int = 0xFF00B0FF.toInt()
-    const val COLOR_CURSOR_GLOW: Int = 0xFF00B0FF.toInt()
+    // Cursor (kept for source compatibility; the Signage cursor uses COLOR_CURSOR_ARROW).
+    const val COLOR_CURSOR: Int = COLOR_SIGN_BLUE
+    const val COLOR_CURSOR_GLOW: Int = COLOR_SIGN_BLUE
 
     // Radar badge colours by kind code.
     const val COLOR_RADAR_ETF: Int = 0xFF1565C0.toInt()
@@ -131,39 +175,46 @@ object MapSymbols {
      */
     @Suppress("UNUSED_PARAMETER")
     fun createMarkerIcon(context: android.content.Context, type: AlertType, level: ProximityLevel?): Bitmap =
-        createIncidentMarkerIcon(type, level)
+        createIncidentMarkerIcon(type, level, night = false)
 
     /**
-     * Marker for one incident type: category-coloured disc, white outline, optional proximity-level
-     * ring, and the type's Lucide icon drawn in white on top (no more generic "C", "P", "H"…).
+     * Signage incident marker: a roundel filled with the proximity level colour (or the category
+     * colour when there is no level), a 2 dp ink outline and the type's Lucide icon drawn in ink —
+     * white when the fill is dark.
      */
-    fun createIncidentMarkerIcon(type: AlertType, level: ProximityLevel?): Bitmap {
+    fun createIncidentMarkerIcon(type: AlertType, level: ProximityLevel?): Bitmap =
+        createIncidentMarkerIcon(type, level, night = false)
+
+    fun createIncidentMarkerIcon(type: AlertType, level: ProximityLevel?, night: Boolean): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val cx = SIZE / 2f
         val cy = SIZE / 2f
-        val ringColor = levelColor(level)
-        drawMarkerDisc(canvas, categoryColor(type.category), ringColor, cx, cy)
+        val fill = levelColor(level) ?: categoryColor(type.category)
+        drawMarkerDisc(canvas, fill, cx, cy)
         val paths = IncidentIconPaths.BY_TYPE[type] ?: IncidentIconPaths.BY_TYPE.getValue(AlertType.UNKNOWN)
-        drawIconGlyph(canvas, paths, WHITE, cx, cy, if (ringColor != null) 34f else 40f)
+        drawIconGlyph(canvas, paths, glyphColorForFill(fill), cx, cy, 40f)
         return bitmap
     }
 
     /** Category letter marker, kept for the generic `rw_alert_<category>` fallback images. */
-    fun createCategoryMarkerIcon(category: AlertCategory, level: ProximityLevel?): Bitmap {
+    fun createCategoryMarkerIcon(category: AlertCategory, level: ProximityLevel?): Bitmap =
+        createCategoryMarkerIcon(category, level, night = false)
+
+    fun createCategoryMarkerIcon(category: AlertCategory, level: ProximityLevel?, night: Boolean): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val cx = SIZE / 2f
         val cy = SIZE / 2f
-        val ringColor = levelColor(level)
-        drawMarkerDisc(canvas, categoryColor(category), ringColor, cx, cy)
+        val fill = levelColor(level) ?: categoryColor(category)
+        drawMarkerDisc(canvas, fill, cx, cy)
 
         // Glyph.
         val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            setColor(WHITE)
+            setColor(glyphColorForFill(fill))
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = if (ringColor != null) 46f else 54f
+            textSize = 48f
         }
         val glyph = glyphFor(category)
         val baseline = cy - (glyphPaint.descent() + glyphPaint.ascent()) / 2f
@@ -171,27 +222,29 @@ object MapSymbols {
         return bitmap
     }
 
-    /** Disc + outline + proximity ring shared by the alert markers. */
-    private fun drawMarkerDisc(canvas: Canvas, fill: Int, ringColor: Int?, cx: Float, cy: Float) {
-        if (ringColor != null) {
-            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                setColor(ringColor)
-            }
-            canvas.drawCircle(cx, cy, 46f, ringPaint)
-        }
+    /** Signage roundel: solid disc + 2 dp ink outline shared by the alert markers. */
+    private fun drawMarkerDisc(canvas: Canvas, fill: Int, cx: Float, cy: Float) {
         val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             setColor(fill)
         }
-        val discRadius = if (ringColor != null) 38f else 44f
+        val discRadius = 42f
         canvas.drawCircle(cx, cy, discRadius, discPaint)
         val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            setColor(WHITE)
-            strokeWidth = 4f
+            setColor(COLOR_INK)
+            strokeWidth = 2f
         }
-        canvas.drawCircle(cx, cy, discRadius - 2f, outlinePaint)
+        canvas.drawCircle(cx, cy, discRadius, outlinePaint)
+    }
+
+    /** Ink glyph on light fills, white glyph on dark fills so the symbol keeps contrast. */
+    private fun glyphColorForFill(fill: Int): Int {
+        val r = ((fill ushr 16) and 0xFF) / 255f
+        val g = ((fill ushr 8) and 0xFF) / 255f
+        val b = (fill and 0xFF) / 255f
+        val luminance = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        return if (luminance < 0.42f) WHITE else COLOR_INK
     }
 
     /**
@@ -233,24 +286,42 @@ object MapSymbols {
     }
 
     /**
-     * Driver cursor: the Lucide "navigation" arrow (ISC licence), filled in [COLOR_CURSOR] with a
-     * white edge, rotated so its tip points up (heading 0 = north; the map layer rotates it to the
-     * driver's heading).
+     * Signage driver cursor: a cream/white disc with an ink ring and the Lucide "navigation" arrow
+     * (ISC licence) in sign blue, rotated so its tip points up (heading 0 = north; the map layer
+     * rotates it to the driver's heading).
      */
-    fun createCursorIcon(): Bitmap {
+    fun createCursorIcon(): Bitmap = createCursorIcon(night = false)
+
+    fun createCursorIcon(night: Boolean): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        val discColor = if (night) COLOR_CURSOR_DISC_NIGHT else COLOR_CURSOR_DISC_DAY
+        val ringColor = if (night) COLOR_CURSOR_RING_NIGHT else COLOR_CURSOR_RING_DAY
+
+        // Cream/white disc with the ink ring.
+        val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(discColor)
+        }
+        canvas.drawCircle(SIZE / 2f, SIZE / 2f, 44f, disc)
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(ringColor)
+            strokeWidth = 3f
+        }
+        canvas.drawCircle(SIZE / 2f, SIZE / 2f, 44f, ring)
+
         val paths = com.radarway.app.ui.AppGlyphPaths.BY_NAME["NAVIGATE"]
         if (paths.isNullOrEmpty()) return bitmap
-        val box = 60f
+        val box = 52f
         val scale = box / 24f
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            setColor(COLOR_CURSOR)
+            setColor(COLOR_CURSOR_ARROW)
         }
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            setColor(WHITE)
+            setColor(ringColor)
             strokeWidth = 2.2f
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
@@ -275,38 +346,43 @@ object MapSymbols {
     }
 
     /**
-     * Rounded-square radar badge with a camera glyph, coloured by kind code. Unknown codes get the
-     * grey "other" badge with a question-mark camera.
+     * Signage radar badge: ink plate with the kind code and a camera glyph in sign yellow (day) or
+     * cream (night). Unknown codes get the "?" label on the same ink plate.
      */
-    fun createRadarIcon(kindCode: String?): Bitmap {
+    fun createRadarIcon(kindCode: String?): Bitmap = createRadarIcon(kindCode, night = false)
+
+    fun createRadarIcon(kindCode: String?, night: Boolean): Bitmap {
         val code = kindCode?.trim()?.uppercase().orEmpty()
-        val color = radarColorForCode(code)
-        return createRadarIconWithLabel(code.ifEmpty { "?" }, color)
+        return createRadarIconWithLabel(code.ifEmpty { "?" }, radarColorForCode(code), night)
     }
 
-    /** Rounded badge with arbitrary label text and fill colour; used for the radar markers. */
-    fun createRadarIconWithLabel(text: String, color: Int): Bitmap {
+    /** Ink badge with arbitrary label text; used for the radar markers. */
+    fun createRadarIconWithLabel(text: String, color: Int): Bitmap =
+        createRadarIconWithLabel(text, color, night = false)
+
+    @Suppress("UNUSED_PARAMETER")
+    fun createRadarIconWithLabel(text: String, color: Int, night: Boolean): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        val glyphColor = if (night) COLOR_RADAR_GLYPH_NIGHT else COLOR_RADAR_GLYPH_DAY
         val rect = RectF(14f, 14f, SIZE - 14f, SIZE - 14f)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            setColor(color)
+            setColor(COLOR_RADAR_FILL)
         }
         canvas.drawRoundRect(rect, 18f, 18f, fill)
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            setColor(WHITE)
+            setColor(glyphColor)
             strokeWidth = 4f
         }
         canvas.drawRoundRect(rect, 18f, 18f, border)
 
-        // Camera glyph (body + lens) in the upper half.
-        // Camera glyph (Lucide "cctv") in the upper half instead of the old hand-drawn box.
+        // Camera glyph (Lucide "cctv") in the upper half.
         drawIconGlyph(
             canvas,
             IncidentIconPaths.BY_TYPE[AlertType.FIXED_CAMERA] ?: emptyList(),
-            WHITE,
+            glyphColor,
             centerX = 48f,
             centerY = 38f,
             box = 36f
@@ -315,7 +391,7 @@ object MapSymbols {
         // Kind label underneath.
         val label = text.uppercase().take(4)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = WHITE
+            this.color = glyphColor
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textSize = if (label.length <= 2) 26f else 18f
@@ -324,13 +400,18 @@ object MapSymbols {
         return bitmap
     }
 
-    /** Destination pin used while navigating: cyan disc with a white ring and a white flag glyph. */
-    fun createDestinationIcon(): Bitmap {
+    /** Signage destination pin: sign-blue pin with ink outline and a cream/white centre dot. */
+    fun createDestinationIcon(): Bitmap = createDestinationIcon(night = false)
+
+    fun createDestinationIcon(night: Boolean): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        val pinColor = if (night) COLOR_DESTINATION_NIGHT else COLOR_DESTINATION_DAY
+        val outlineColor = if (night) COLOR_OUTLINE_NIGHT else COLOR_INK
+        val dotColor = if (night) COLOR_CURSOR_DISC_NIGHT else COLOR_CURSOR_DISC_DAY
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            setColor(COLOR_CURSOR)
+            setColor(pinColor)
         }
         canvas.drawCircle(48f, 82f, 12f, fill)
         val pin = Path().apply {
@@ -344,21 +425,215 @@ object MapSymbols {
         canvas.drawPath(pin, fill)
         val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            setColor(WHITE)
+            setColor(outlineColor)
             strokeWidth = 5f
             strokeJoin = Paint.Join.ROUND
         }
         canvas.drawPath(pin, outline)
         val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            setColor(WHITE)
+            setColor(dotColor)
         }
         canvas.drawCircle(48f, 40f, 11f, dot)
         return bitmap
     }
 
-    /** Generic fallback alert marker (grey disc with "?"). */
-    fun createFallbackAlertIcon(): Bitmap {
+    // --- upcoming manoeuvre ----------------------------------------------------------------
+
+    /**
+     * Marker image id for a Valhalla maneuver [type]: 0/1-3/7/8/17/22 straight, 9/23-24 slight
+     * turns, 10-16 turns/U-turns, 18-21 ramp/exit left-right, 25/37/38 merge, 26-27 roundabout;
+     * anything else is drawn straight.
+     */
+    fun markerIconId(type: Int): String = when (type) {
+        9, 23 -> MarkerImages.MANEUVER_SLIGHT_RIGHT
+        10, 18, 20 -> MarkerImages.MANEUVER_RIGHT
+        11 -> MarkerImages.MANEUVER_SHARP_RIGHT
+        12, 13 -> MarkerImages.MANEUVER_UTURN
+        14 -> MarkerImages.MANEUVER_SHARP_LEFT
+        15, 19, 21 -> MarkerImages.MANEUVER_LEFT
+        16, 24 -> MarkerImages.MANEUVER_SLIGHT_LEFT
+        25, 37, 38 -> MarkerImages.MANEUVER_MERGE
+        26, 27 -> MarkerImages.MANEUVER_ROUNDABOUT
+        else -> MarkerImages.MANEUVER_STRAIGHT
+    }
+
+    /**
+     * Upcoming-manoeuvre marker: a chunky Signage turn arrow painted over the route, as wide as the
+     * route line itself (see [MANEUVER_STROKE_PX] — the map layer sizes the icon so the stroke
+     * matches the line width), transparent background with a thin outline. [kind] is the suffix
+     * of `rw_maneuver_<kind>`; unknown kinds draw the straight arrow. The map layer rotates it to
+     * the approach road's heading (`rotation` property), so the stem follows the road being
+     * driven and the head shows the turn.
+     */
+    fun createManeuverIcon(kind: String): Bitmap = createManeuverIcon(kind, night = false)
+
+    fun createManeuverIcon(kind: String, night: Boolean): Bitmap {
+        val bitmap = Bitmap.createBitmap(MANEUVER_SIZE, MANEUVER_SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val fillColor = if (night) COLOR_TURN_ARROW_NIGHT else COLOR_TURN_ARROW_DAY
+        val outlineColor = if (night) COLOR_TURN_OUTLINE_NIGHT else COLOR_TURN_OUTLINE_DAY
+        // Thin outline (route casing colour) slightly wider than the arrow, then the fill on top.
+        drawArrow(canvas, kind, outlineColor, MANEUVER_STROKE_PX + 7f)
+        drawArrow(canvas, kind, fillColor, MANEUVER_STROKE_PX)
+        return bitmap
+    }
+
+    /** Draws the chunky arrow glyph for [kind] on the 96 px manoeuvre canvas with [strokeWidth]. */
+    private fun drawArrow(canvas: Canvas, kind: String, color: Int, strokeWidth: Float) {
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(color)
+            this.strokeWidth = strokeWidth
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(color)
+        }
+        // Arrowhead a little wider and longer than the stem so it reads as an arrow at a glance.
+        val headLen = strokeWidth * 1.25f
+        val headHalf = strokeWidth * 0.95f
+        when (kind) {
+            "left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(70f, 96f, 70f, 54f, 8f, 54f), headLen, headHalf)
+            "right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(26f, 96f, 26f, 54f, 88f, 54f), headLen, headHalf)
+            "slight_left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(66f, 96f, 66f, 72f, 30f, 34f), headLen, headHalf)
+            "slight_right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(30f, 96f, 30f, 72f, 66f, 34f), headLen, headHalf)
+            "sharp_left" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(70f, 96f, 70f, 62f, 16f, 46f), headLen, headHalf)
+            "sharp_right" -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(26f, 96f, 26f, 62f, 80f, 46f), headLen, headHalf)
+            "uturn" -> drawUturnArrow(canvas, stroke, fill, strokeWidth, headLen, headHalf)
+            "roundabout" -> drawRoundaboutArrow(canvas, stroke, fill, strokeWidth, headLen, headHalf)
+            "merge" -> drawMergeArrow(canvas, stroke, fill, strokeWidth, headLen, headHalf)
+            else -> drawArrowPolyline(canvas, stroke, fill, floatArrayOf(48f, 96f, 48f, 8f), headLen, headHalf)
+        }
+    }
+
+    /** Polyline `[x0, y0, x1, y1, …]` stroked in white with a filled arrowhead at its last point. */
+    private fun drawArrowPolyline(
+        canvas: Canvas,
+        stroke: Paint,
+        fill: Paint,
+        pts: FloatArray,
+        headLen: Float,
+        headHalf: Float
+    ) {
+        val n = pts.size / 2
+        if (n < 2) return
+        val tipX = pts[(n - 1) * 2]
+        val tipY = pts[(n - 1) * 2 + 1]
+        val prevX = pts[(n - 2) * 2]
+        val prevY = pts[(n - 2) * 2 + 1]
+        var dx = tipX - prevX
+        var dy = tipY - prevY
+        val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        if (len < 0.001f) return
+        dx /= len
+        dy /= len
+        // End the stroke inside the arrowhead so the round cap never pokes past the tip.
+        val baseX = tipX - dx * headLen * 0.8f
+        val baseY = tipY - dy * headLen * 0.8f
+        val path = Path()
+        path.moveTo(pts[0], pts[1])
+        for (i in 1 until n - 1) path.lineTo(pts[i * 2], pts[i * 2 + 1])
+        path.lineTo(baseX, baseY)
+        canvas.drawPath(path, stroke)
+        drawArrowHead(canvas, fill, tipX, tipY, dx, dy, headLen, headHalf)
+    }
+
+    /** Filled triangular arrowhead with its tip at ([tipX], [tipY]) pointing along ([dirX], [dirY]). */
+    private fun drawArrowHead(
+        canvas: Canvas,
+        fill: Paint,
+        tipX: Float,
+        tipY: Float,
+        dirX: Float,
+        dirY: Float,
+        length: Float,
+        halfWidth: Float
+    ) {
+        val len = kotlin.math.hypot(dirX.toDouble(), dirY.toDouble()).toFloat()
+        if (len < 0.0001f) return
+        val ux = dirX / len
+        val uy = dirY / len
+        val baseX = tipX - ux * length
+        val baseY = tipY - uy * length
+        val head = Path()
+        head.moveTo(tipX, tipY)
+        head.lineTo(baseX - uy * halfWidth, baseY + ux * halfWidth)
+        head.lineTo(baseX + uy * halfWidth, baseY - ux * halfWidth)
+        head.close()
+        canvas.drawPath(head, fill)
+    }
+
+    private fun drawUturnArrow(
+        canvas: Canvas,
+        stroke: Paint,
+        fill: Paint,
+        strokeWidth: Float,
+        headLen: Float,
+        headHalf: Float
+    ) {
+        // Chunky U: up the left leg, across the top, down the right leg into the arrowhead.
+        val left = 38f
+        val right = 62f
+        val top = 36f
+        val path = Path().apply {
+            moveTo(left, 96f)
+            lineTo(left, top)
+            lineTo(right, top)
+            lineTo(right, 68f)
+        }
+        canvas.drawPath(path, stroke)
+        drawArrowHead(canvas, fill, right, 94f, 0f, 1f, headLen, headHalf.coerceAtMost(27f))
+    }
+
+    private fun drawRoundaboutArrow(
+        canvas: Canvas,
+        stroke: Paint,
+        fill: Paint,
+        strokeWidth: Float,
+        headLen: Float,
+        headHalf: Float
+    ) {
+        // Entry stem from the bottom, then a ring with an arrowhead at its end.
+        canvas.drawLine(48f, 96f, 48f, 74f, stroke)
+        val ring = Path()
+        ring.addArc(RectF(24f, 20f, 72f, 68f), 150f, 250f)
+        canvas.drawPath(ring, stroke)
+        // End of the arc at 40° (bottom-right of the ring); tangent points down-left.
+        val angle = Math.toRadians(40.0)
+        val ex = (48f + 24f * Math.cos(angle)).toFloat()
+        val ey = (44f + 24f * Math.sin(angle)).toFloat()
+        val tx = (-Math.sin(angle)).toFloat()
+        val ty = Math.cos(angle).toFloat()
+        drawArrowHead(
+            canvas, fill,
+            ex + tx * headLen * 0.55f, ey + ty * headLen * 0.55f,
+            tx, ty, headLen, headHalf.coerceAtMost(28f)
+        )
+    }
+
+    private fun drawMergeArrow(
+        canvas: Canvas,
+        stroke: Paint,
+        fill: Paint,
+        strokeWidth: Float,
+        headLen: Float,
+        headHalf: Float
+    ) {
+        // Two thinner side lanes converging into the straight-ahead arrow.
+        val thin = Paint(stroke).apply { this.strokeWidth = strokeWidth * 0.42f }
+        canvas.drawLine(20f, 92f, 38f, 48f, thin)
+        canvas.drawLine(76f, 92f, 58f, 48f, thin)
+        drawArrowPolyline(canvas, stroke, fill, floatArrayOf(48f, 96f, 48f, 14f), headLen, headHalf)
+    }
+
+    /** Generic fallback alert marker (signage roundel with "?"). */
+    fun createFallbackAlertIcon(): Bitmap = createFallbackAlertIcon(night = false)
+
+    @Suppress("UNUSED_PARAMETER")
+    fun createFallbackAlertIcon(night: Boolean): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -368,15 +643,15 @@ object MapSymbols {
         canvas.drawCircle(48f, 48f, 42f, fill)
         val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            setColor(WHITE)
-            strokeWidth = 4f
+            setColor(COLOR_INK)
+            strokeWidth = 2f
         }
-        canvas.drawCircle(48f, 48f, 40f, ring)
+        canvas.drawCircle(48f, 48f, 42f, ring)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            setColor(WHITE)
+            setColor(glyphColorForFill(COLOR_OTHER))
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = 54f
+            textSize = 50f
         }
         val baseline = 48f - (textPaint.descent() + textPaint.ascent()) / 2f
         canvas.drawText("?", 48f, baseline, textPaint)
@@ -386,14 +661,21 @@ object MapSymbols {
     // --- registration ----------------------------------------------------------------------
 
     /**
-     * Registers every marker image id in [MarkerImages.ALL_IDS] on [style].
+     * Registers every marker image id in [MarkerImages.ALL_IDS] on [style] for the Signage day
+     * palette. See the night-aware overload for the inverted-ink variant.
+     */
+    fun registerMarkerImages(style: Style) = registerMarkerImages(style, night = false)
+
+    /**
+     * Registers every marker image id in [MarkerImages.ALL_IDS] on [style], using the Signage
+     * daylight marker palette when [night] is false and the night variant when true.
      *
      * Safe to call more than once: a failed `addImage` for an id that already exists is ignored so
      * a style reload can never crash the map.
      */
-    fun registerMarkerImages(style: Style) {
+    fun registerMarkerImages(style: Style, night: Boolean) {
         for (id in MarkerImages.ALL_IDS) {
-            val bitmap = bitmapForId(id) ?: continue
+            val bitmap = bitmapForId(id, night) ?: continue
             try {
                 style.addImage(id, bitmap)
             } catch (t: Throwable) {
@@ -402,26 +684,32 @@ object MapSymbols {
         }
     }
 
-    /** Builds the bitmap backing [id], or null when the id is not a known marker image. */
-    fun bitmapForId(id: String): Bitmap? {
-        if (id == MarkerImages.CURSOR) return createCursorIcon()
-        if (id == MarkerImages.DESTINATION) return createDestinationIcon()
-        if (id == MarkerImages.ALERT_FALLBACK) return createFallbackAlertIcon()
+    /** Builds the bitmap backing [id] with the day marker palette, or null when unknown. */
+    fun bitmapForId(id: String): Bitmap? = bitmapForId(id, night = false)
+
+    /** Builds the bitmap backing [id] with the day/night Signage marker palette, or null when unknown. */
+    fun bitmapForId(id: String, night: Boolean): Bitmap? {
+        if (id == MarkerImages.CURSOR) return createCursorIcon(night)
+        if (id == MarkerImages.DESTINATION) return createDestinationIcon(night)
+        if (id == MarkerImages.ALERT_FALLBACK) return createFallbackAlertIcon(night)
         if (id.startsWith(MarkerImages.TYPE_PREFIX)) {
-            return typeBitmapForId(id)
+            return typeBitmapForId(id, night)
         }
         if (id.startsWith(MarkerImages.ALERT_PREFIX)) {
-            return alertBitmapForId(id)
+            return alertBitmapForId(id, night)
         }
         if (id.startsWith(MarkerImages.RADAR_PREFIX)) {
             val code = id.removePrefix(MarkerImages.RADAR_PREFIX)
-            return createRadarIcon(code)
+            return createRadarIcon(code, night)
+        }
+        if (id.startsWith(MarkerImages.MANEUVER_PREFIX)) {
+            return createManeuverIcon(id.removePrefix(MarkerImages.MANEUVER_PREFIX), night)
         }
         return null
     }
 
     /** `rw_type_<alert type code>[_<level>]` → incident marker with the type's icon. */
-    private fun typeBitmapForId(id: String): Bitmap? {
+    private fun typeBitmapForId(id: String, night: Boolean): Bitmap? {
         val rest = id.removePrefix(MarkerImages.TYPE_PREFIX)
         var code = rest
         var level: ProximityLevel? = null
@@ -434,10 +722,10 @@ object MapSymbols {
             }
         }
         val type = AlertType.entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: return null
-        return createIncidentMarkerIcon(type, level)
+        return createIncidentMarkerIcon(type, level, night)
     }
 
-    private fun alertBitmapForId(id: String): Bitmap? {
+    private fun alertBitmapForId(id: String, night: Boolean): Bitmap? {
         val rest = id.removePrefix(MarkerImages.ALERT_PREFIX) // e.g. "road_hazard_orange"
         // Strip the optional trailing level suffix.
         var categoryName = rest
@@ -452,7 +740,7 @@ object MapSymbols {
         }
         val category = AlertCategory.entries.firstOrNull { it.name.lowercase() == categoryName }
             ?: return null
-        return createCategoryMarkerIcon(category, level)
+        return createCategoryMarkerIcon(category, level, night)
     }
 }
 
@@ -473,6 +761,33 @@ object MarkerImages {
     const val TYPE_PREFIX: String = "rw_type_"
     const val RADAR_PREFIX: String = "rw_radar_"
     const val RADAR_FALLBACK: String = "rw_radar_other"
+
+    /** Upcoming-manoeuvre arrow ids: `rw_maneuver_<kind>`. */
+    const val MANEUVER_PREFIX: String = "rw_maneuver_"
+    const val MANEUVER_STRAIGHT: String = MANEUVER_PREFIX + "straight"
+    const val MANEUVER_LEFT: String = MANEUVER_PREFIX + "left"
+    const val MANEUVER_RIGHT: String = MANEUVER_PREFIX + "right"
+    const val MANEUVER_SLIGHT_LEFT: String = MANEUVER_PREFIX + "slight_left"
+    const val MANEUVER_SLIGHT_RIGHT: String = MANEUVER_PREFIX + "slight_right"
+    const val MANEUVER_SHARP_LEFT: String = MANEUVER_PREFIX + "sharp_left"
+    const val MANEUVER_SHARP_RIGHT: String = MANEUVER_PREFIX + "sharp_right"
+    const val MANEUVER_UTURN: String = MANEUVER_PREFIX + "uturn"
+    const val MANEUVER_ROUNDABOUT: String = MANEUVER_PREFIX + "roundabout"
+    const val MANEUVER_MERGE: String = MANEUVER_PREFIX + "merge"
+
+    /** Every manoeuvre arrow id registered by [MapSymbols.registerMarkerImages]. */
+    val MANEUVER_IDS: List<String> = listOf(
+        MANEUVER_STRAIGHT,
+        MANEUVER_LEFT,
+        MANEUVER_RIGHT,
+        MANEUVER_SLIGHT_LEFT,
+        MANEUVER_SLIGHT_RIGHT,
+        MANEUVER_SHARP_LEFT,
+        MANEUVER_SHARP_RIGHT,
+        MANEUVER_UTURN,
+        MANEUVER_ROUNDABOUT,
+        MANEUVER_MERGE
+    )
 
     /** `rw_type_<code>[_<level>]` for every [AlertType] × level combination (31 types + UNKNOWN). */
     val TYPE_IDS: List<String> = buildList {
@@ -513,6 +828,7 @@ object MarkerImages {
         addAll(ALERT_IDS)
         add(ALERT_FALLBACK)
         addAll(RADAR_IDS)
+        addAll(MANEUVER_IDS)
     }.distinct()
 }
 

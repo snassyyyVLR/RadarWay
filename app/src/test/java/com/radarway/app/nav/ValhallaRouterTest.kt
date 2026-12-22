@@ -148,7 +148,7 @@ class ValhallaRouterTest {
         assertEquals(3, json.getInt("alternates"))
         val directions = json.getJSONObject("directions_options")
         assertEquals("kilometers", directions.getString("units"))
-        assertEquals("en-US", directions.getString("language"))
+        assertEquals("fr-FR", directions.getString("language"))
 
         val auto = json.getJSONObject("costing_options").getJSONObject("auto")
         assertEquals(0.0, auto.getDouble("use_tolls"), 0.0)
@@ -608,6 +608,94 @@ class ValhallaRouterTest {
             value = value shr 5
         }
         out.append((value + 63).toInt().toChar())
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Time-dependent routing (date_time) + self-hosted endpoint with public fallback
+    // ---------------------------------------------------------------------------------------
+
+    @Test
+    fun buildRequestJson_drivingWithDepartAt_addsDateTimeType1() {
+        val json = JSONObject(
+            ValhallaRouter().buildRequestJson(
+                drivingQuery,
+                shortest = false,
+                useHighways = null,
+                departAt = "2026-12-22T09:15"
+            )
+        )
+        val dateTime = json.getJSONObject("date_time")
+        assertEquals(1, dateTime.getInt("type"))
+        assertEquals("2026-12-22T09:15", dateTime.getString("value"))
+    }
+
+    @Test
+    fun buildRequestJson_withoutDepartAt_omitsDateTime() {
+        val driving = JSONObject(ValhallaRouter().buildRequestJson(drivingQuery, shortest = false, useHighways = null))
+        assertFalse(driving.has("date_time"))
+        val walking = drivingQuery.copy(mode = TravelMode.WALKING, avoidTolls = true, alternatives = 0)
+        val walk = JSONObject(
+            ValhallaRouter().buildRequestJson(walking, shortest = false, useHighways = null, departAt = "2026-12-22T09:15")
+        )
+        assertFalse("walking requests never carry date_time", walk.has("date_time"))
+    }
+
+    @Test
+    fun localDepartNow_formatsLocalIsoMinute() {
+        val text = ValhallaRouter().localDepartNow(0L)
+        assertTrue("unexpected format: $text", Regex("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}").matches(text))
+    }
+
+    @Test
+    fun route_drivingRequest_carriesDateTime() {
+        runBlocking {
+            val bodies = ArrayList<String>()
+            val router = ValhallaRouter(post = { _, body ->
+                bodies += body
+                oneLegFixture
+            })
+            router.route(drivingQuery)
+            val first = JSONObject(bodies.first())
+            assertTrue("date_time missing in driving request", first.has("date_time"))
+            assertEquals(1, first.getJSONObject("date_time").getInt("type"))
+        }
+    }
+
+    @Test
+    fun route_selfHostedUnreachable_fallsBackToPublicEndpoint() {
+        runBlocking {
+            val urls = ArrayList<String>()
+            val router = ValhallaRouter(post = { url, _ ->
+                urls += url
+                if (url == ValhallaRouter.DEFAULT_ENDPOINT) throw IOException("self-hosted unreachable")
+                oneLegFixture
+            })
+            val candidates = router.route(drivingQuery)
+            assertTrue(candidates.isNotEmpty())
+            assertEquals(ValhallaRouter.DEFAULT_ENDPOINT, urls.first())
+            assertTrue("fallback endpoint not tried: $urls", urls.contains(ValhallaRouter.FALLBACK_ENDPOINT))
+        }
+    }
+
+    @Test
+    fun route_trafficAwareOff_omitsDateTime() {
+        runBlocking {
+            val bodies = ArrayList<String>()
+            val router = ValhallaRouter(post = { _, body ->
+                bodies += body
+                oneLegFixture
+            })
+            router.trafficAware = false
+            router.route(drivingQuery)
+            val first = JSONObject(bodies.first())
+            assertFalse("date_time must be omitted when traffic-aware routing is off", first.has("date_time"))
+        }
+    }
+
+    @Test
+    fun defaultEndpoint_isTheSelfHostedValhalla() {
+        assertEquals("https://valhalla.snassyyy.eu/route", ValhallaRouter.DEFAULT_ENDPOINT)
+        assertEquals("https://valhalla1.openstreetmap.de/route", ValhallaRouter.FALLBACK_ENDPOINT)
     }
 
     /** Escapes the two characters that encoded polylines can contain and JSON cannot carry raw. */

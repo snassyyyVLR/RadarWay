@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launch window background: Signage paper (day) / Signage ink (night, see values-night). -->
+    <color name="rw_window_background">#EAE6DC</color>
+</resources>

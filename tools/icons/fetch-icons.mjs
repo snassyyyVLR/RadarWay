@@ -325,7 +325,8 @@ ${extraRows.join(",\n")}
       writeFileEnsured(
         path.join(designManeuvers, `${symbol}.svg`),
         `<!-- Material Symbols Outlined "${symbol}" (Apache-2.0, Google) -->\n` +
-          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="48" height="48" fill="none">\n${body}\n</svg>\n`
+          // Material Symbols path data is in a 960×960 viewport with Y from -960 to 0.
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" width="48" height="48" fill="none">\n${body}\n</svg>\n`
       );
       console.log(`maneuver symbol ${symbol} <- ${paths.length} path(s)`);
     }

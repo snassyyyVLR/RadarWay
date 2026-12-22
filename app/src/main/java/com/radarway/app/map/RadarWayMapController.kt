@@ -21,13 +21,14 @@ import org.maplibre.android.style.sources.GeoJsonSource
 
 /**
  * Owns everything that touches the MapLibre map: the style (built from the bundled Liberty asset
- * by [NightStyle]), the marker images, the GeoJSON sources/layers and the camera.
+ * by [SignageStyle]), the marker images, the GeoJSON sources/layers and the camera.
  *
  * Layer order, bottom to top: proximity rings (fill, line), alternative routes, route casing,
- * route, destination pin, driver heading whisker, alert markers, radar badges, driver cursor.
- * Every RadarWay layer is appended on top of the whole base style (`style.addLayer`), so nothing
+ * route, destination pin, manoeuvre arrow, driver heading whisker, alert markers, radar badges,
+ * driver cursor. Every RadarWay layer is appended on top of the whole base style
+ * (`style.addLayer`), so nothing
  * in the base map — in particular buildings and labels — can draw over the roads' markers, the
- * cursor or the route. Buildings themselves are moved below the roads by [NightStyle].
+ * cursor or the route. Buildings themselves are moved below the roads by [SignageStyle].
  *
  * Threading: every public method must be called on the main thread. The class never blocks.
  */
@@ -42,6 +43,7 @@ class RadarWayMapController {
         const val SOURCE_RADARS = "rw-radars-src"
         const val SOURCE_CURSOR = "rw-cursor-src"
         const val SOURCE_LINE = "rw-driver-line-src"
+        const val SOURCE_MANEUVER = "rw-maneuver-src"
 
         const val LAYER_RINGS_FILL = "rw-rings-fill"
         const val LAYER_RINGS_LINE = "rw-rings"
@@ -49,6 +51,8 @@ class RadarWayMapController {
         const val LAYER_ROUTE_CASING = "rw-route-casing"
         const val LAYER_ROUTE = "rw-route"
         const val LAYER_DEST = "rw-dest"
+        const val LAYER_MANEUVER = "rw-maneuver"
+    const val LAYER_MANEUVER_OUTLINE = "rw-maneuver-outline"
         const val LAYER_LINE = "rw-driver-line"
         const val LAYER_ALERTS = "rw-alerts"
         const val LAYER_RADARS = "rw-radars"
@@ -93,6 +97,7 @@ class RadarWayMapController {
     private var lastRadarsJson: String? = null
     private var lastCursorJson: String? = null
     private var lastLineJson: String? = null
+    private var lastManeuverJson: String? = null
     private var lastRingCenter: LatLon? = null
     private var lastRingSignature: String = ""
 
@@ -109,14 +114,41 @@ class RadarWayMapController {
     var userPanned: Boolean = false
         private set
 
+    /**
+     * One alternative route drawn under the main one.
+     *
+     * Also a read-only view of [geometry] (`List<LatLon>`): Kotlin/JVM erases both
+     * `List<List<LatLon>>` and `List<AltRoute>` to `List`, so the two [showRoute] overloads would
+     * otherwise share one JVM signature (`@JvmName` keeps them apart), and delegating to
+     * [geometry] makes the [AltRoute] overload strictly more specific so existing
+     * `showRoute(geometry, emptyList(), destination)` call sites keep compiling unchanged.
+     */
+    data class AltRoute(
+        val id: String,
+        val geometry: List<LatLon>
+    ) : List<LatLon> by geometry
+
+    /** Invoked with the [AltRoute.id] when the user taps an alternative line on the map. */
+    var onAlternativeTap: ((String) -> Unit)? = null
+
+    /** Invoked with the alert dedupe key (`properties.id`) when the user taps an alert/radar marker. */
+    var onAlertTap: ((String) -> Unit)? = null
+
+    /**
+     * Screen density (dp → px factor), used to size the on-road turn arrow so its stroke is
+     * exactly as wide as the route line it is painted over (route width is in dp, icon bitmaps
+     * are drawn in pixels × iconSize). Defaults to a typical 2.625 until [attach] supplies it.
+     */
+    private var screenDensity: Float = 2.625f
+
     // -----------------------------------------------------------------------------------------
     // Attach / style
     // -----------------------------------------------------------------------------------------
 
     /**
-     * Attaches the map and loads RadarWay's style built from [libertyStyleJson] (the bundled
-     * OpenFreeMap Liberty style JSON): the night style when [night] is true, the day style
-     * otherwise.
+     * Attaches the map and loads RadarWay's Signage style built from [libertyStyleJson] (the
+     * bundled OpenFreeMap Liberty style JSON): the Signage night variant when [night] is true, the
+     * daylight paper variant otherwise.
      *
      * @param buildings2d initial value of the "2D buildings" setting.
      * @param night initial value of the night/day setting (resolved from [AppSettings.themeMode]).
@@ -125,9 +157,11 @@ class RadarWayMapController {
         mapLibreMap: MapLibreMap,
         libertyStyleJson: String,
         buildings2d: Boolean,
-        night: Boolean = true
+        night: Boolean = true,
+        density: Float = 0f
     ) {
         if (map != null) return
+        if (density.isFinite() && density > 0f) screenDensity = density.coerceIn(1f, 5f)
         map = mapLibreMap
         libertyJson = libertyStyleJson
         configureUi(mapLibreMap)
@@ -138,7 +172,54 @@ class RadarWayMapController {
                 userPanned = true
             }
         }
+        mapLibreMap.addOnMapClickListener { latLng -> onMapTapped(latLng) }
         applyStyle(mapLibreMap, buildings2d, night)
+    }
+
+    /**
+     * Tap handler: an alternative-route line first (see [onAlternativeLineTapped]), then an
+     * alert/radar marker under [latLng] — its `properties.id` (alert dedupe key) is forwarded to
+     * [onAlertTap]. Returns true only when something was hit so the map keeps its default click
+     * handling otherwise.
+     */
+    private fun onMapTapped(latLng: LatLng): Boolean {
+        if (onAlternativeLineTapped(latLng)) return true
+        val currentMap = map ?: return false
+        return try {
+            val point = currentMap.projection.toScreenLocation(latLng)
+            val features = currentMap.queryRenderedFeatures(point, LAYER_ALERTS, LAYER_RADARS)
+            val id = features?.firstOrNull()?.getStringProperty("id")
+            if (id.isNullOrEmpty()) {
+                false
+            } else {
+                onAlertTap?.invoke(id)
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Tap handler: hits the alternative-route line under [latLng] (if any) and forwards its
+     * `properties.id` to [onAlternativeTap]. Returns true only when an alternative was hit so the
+     * map keeps its default click handling otherwise.
+     */
+    private fun onAlternativeLineTapped(latLng: LatLng): Boolean {
+        val currentMap = map ?: return false
+        return try {
+            val point = currentMap.projection.toScreenLocation(latLng)
+            val features = currentMap.queryRenderedFeatures(point, LAYER_ROUTE_ALT)
+            val id = features?.firstOrNull()?.getStringProperty("id")
+            if (id.isNullOrEmpty()) {
+                false
+            } else {
+                onAlternativeTap?.invoke(id)
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /**
@@ -155,7 +236,7 @@ class RadarWayMapController {
     }
 
     /**
-     * Switches between the night style and the day style (Liberty's own colours). Rebuilds and
+     * Switches between the Signage night variant and the Signage daylight style. Rebuilds and
      * reapplies the style only when the value actually changed; all data pushed so far is replayed
      * once the new style is ready. Safe to call before [attach] (the value is kept for it).
      */
@@ -171,15 +252,15 @@ class RadarWayMapController {
         nightApplied = night
         styleReady = false
         val json = try {
-            if (night) {
-                NightStyle.buildNightStyleJson(libertyJson, buildings2d)
-            } else {
-                NightStyle.buildDayStyleJson(libertyJson, buildings2d)
-            }
+            SignageStyle.buildSignageStyleJson(libertyJson, buildings2d, night)
         } catch (_: Throwable) {
             libertyJson
         }
         if (json.isBlank()) return
+        try {
+            mapLibreMap.uiSettings.setAttributionTintColor(SignageStyle.attributionTintColor(night))
+        } catch (_: Throwable) {
+        }
         try {
             mapLibreMap.setStyle(Style.Builder().fromJson(json)) { loaded -> onStyleLoaded(loaded) }
         } catch (_: Throwable) {
@@ -206,7 +287,7 @@ class RadarWayMapController {
         ui.setAttributionEnabled(false)
         ui.setAttributionGravity(Gravity.BOTTOM or Gravity.START)
         ui.setAttributionMargins(24, 24, 24, 24)
-        ui.setAttributionTintColor(0xFFB8C4D9.toInt())
+        ui.setAttributionTintColor(SignageStyle.attributionTintColor(nightApplied))
         ui.setLogoEnabled(false)
         ui.setRotateGesturesEnabled(true)
         ui.setTiltGesturesEnabled(true)
@@ -221,7 +302,7 @@ class RadarWayMapController {
     private fun onStyleLoaded(loaded: Style) {
         // Register every marker bitmap before any layer references it.
         try {
-            MapSymbols.registerMarkerImages(loaded)
+            MapSymbols.registerMarkerImages(loaded, nightApplied)
         } catch (_: Throwable) {
         }
         installSources(loaded)
@@ -232,6 +313,7 @@ class RadarWayMapController {
         lastRouteAltJson?.let { setJson(SOURCE_ROUTE_ALT, it) }
         lastRouteJson?.let { setJson(SOURCE_ROUTE, it) }
         lastDestJson?.let { setJson(SOURCE_DEST, it) }
+        lastManeuverJson?.let { setJson(SOURCE_MANEUVER, it) }
         lastLineJson?.let { setJson(SOURCE_LINE, it) }
         lastAlertsJson?.let { setJson(SOURCE_ALERTS, it) }
         lastRadarsJson?.let { setJson(SOURCE_RADARS, it) }
@@ -241,7 +323,7 @@ class RadarWayMapController {
     private fun installSources(style: Style) {
         for (id in listOf(
             SOURCE_RINGS, SOURCE_ROUTE_ALT, SOURCE_ROUTE, SOURCE_DEST,
-            SOURCE_LINE, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
+            SOURCE_MANEUVER, SOURCE_LINE, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
         )) {
             if (style.getSource(id) != null) continue
             try {
@@ -253,6 +335,7 @@ class RadarWayMapController {
 
     /** Appends every RadarWay layer on top of the base style (see the class KDoc for the order). */
     private fun installLayers(style: Style) {
+        val night = nightApplied
         addLayer(style, LAYER_RINGS_FILL) {
             FillLayer(LAYER_RINGS_FILL, SOURCE_RINGS).withProperties(
                 PropertyFactory.fillColor(Expression.toColor(Expression.get("color"))),
@@ -263,21 +346,22 @@ class RadarWayMapController {
             LineLayer(LAYER_RINGS_LINE, SOURCE_RINGS).withProperties(
                 PropertyFactory.lineColor(Expression.toColor(Expression.get("color"))),
                 PropertyFactory.lineWidth(2.0f),
-                PropertyFactory.lineOpacity(0.95f)
+                PropertyFactory.lineOpacity(1.0f)
             )
         }
         addLayer(style, LAYER_ROUTE_ALT) {
             LineLayer(LAYER_ROUTE_ALT, SOURCE_ROUTE_ALT).withProperties(
-                PropertyFactory.lineColor("#4A5B7A"),
-                PropertyFactory.lineWidth(zoomWidth(10.0, 5f, 15.0, 9f, 18.0, 13f)),
-                PropertyFactory.lineOpacity(0.9f),
+                // Dimmed Signage blue: alternatives sit under the main route.
+                PropertyFactory.lineColor(SignageStyle.alternativeRouteColor(night)),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 3.0f, 15.0, 5.0f, 18.0, 7.0f)),
+                PropertyFactory.lineOpacity(0.55f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         }
         addLayer(style, LAYER_ROUTE_CASING) {
             LineLayer(LAYER_ROUTE_CASING, SOURCE_ROUTE).withProperties(
-                PropertyFactory.lineColor("#04202E"),
+                PropertyFactory.lineColor(SignageStyle.routeCasingColor(night)),
                 PropertyFactory.lineWidth(zoomWidth(10.0, 8f, 15.0, 14f, 18.0, 20f)),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
@@ -285,7 +369,7 @@ class RadarWayMapController {
         }
         addLayer(style, LAYER_ROUTE) {
             LineLayer(LAYER_ROUTE, SOURCE_ROUTE).withProperties(
-                PropertyFactory.lineColor("#00D1FF"),
+                PropertyFactory.lineColor(SignageStyle.routeColor(night)),
                 PropertyFactory.lineWidth(zoomWidth(10.0, 4.5f, 15.0, 8.5f, 18.0, 12f)),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
@@ -300,9 +384,26 @@ class RadarWayMapController {
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM)
             )
         }
+        // Signage turn arrow painted ON the route (a polygon built from the route's own geometry,
+        // so it is always glued to the road whatever the map rotation/zoom): outline first, then
+        // the sign-blue fill on top.
+        addLayer(style, LAYER_MANEUVER_OUTLINE) {
+            LineLayer(LAYER_MANEUVER_OUTLINE, SOURCE_MANEUVER).withProperties(
+                PropertyFactory.lineColor(SignageStyle.turnArrowOutlineColor(night)),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 1.8f, 15.0, 3.0f, 18.0, 4.4f)),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        }
+        addLayer(style, LAYER_MANEUVER) {
+            FillLayer(LAYER_MANEUVER, SOURCE_MANEUVER).withProperties(
+                PropertyFactory.fillColor(SignageStyle.turnArrowFillColor(night)),
+                PropertyFactory.fillOpacity(1.0f)
+            )
+        }
         addLayer(style, LAYER_LINE) {
             LineLayer(LAYER_LINE, SOURCE_LINE).withProperties(
-                PropertyFactory.lineColor(MapSymbols.COLOR_CURSOR),
+                PropertyFactory.lineColor(SignageStyle.cursorWhiskerColor(night)),
                 PropertyFactory.lineWidth(zoomWidth(10.0, 2.5f, 15.0, 4f, 18.0, 6f)),
                 PropertyFactory.lineOpacity(0.55f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -411,31 +512,117 @@ class RadarWayMapController {
         setJson(SOURCE_RINGS, json)
     }
 
-    /** Draws the active route, the alternative routes (dimmed) and the destination pin. */
+    /**
+     * Draws the active route, the alternative routes (dimmed) and the destination pin.
+     *
+     * Legacy overload kept source-compatible: alternatives get ids `"alt-0"`, `"alt-1"`, … in
+     * order (see the [AltRoute] overload to supply real ids instead).
+     */
     fun showRoute(
         selected: List<LatLon>,
         alternates: List<List<LatLon>> = emptyList(),
         destination: LatLon? = null
     ) {
-        val routeJson = if (selected.size >= 2) buildLineFeatureCollection(listOf(selected)) else null
-        val altJson = if (alternates.isNotEmpty()) buildLineFeatureCollection(alternates) else null
-        val destJson = destination?.let { buildDestinationFeatureCollection(it) }
-        lastRouteJson = routeJson
-        lastRouteAltJson = altJson
-        lastDestJson = destJson
-        setJson(SOURCE_ROUTE_ALT, altJson ?: emptyFeatureCollection())
-        setJson(SOURCE_ROUTE, routeJson ?: emptyFeatureCollection())
-        setJson(SOURCE_DEST, destJson ?: emptyFeatureCollection())
+        showRouteInternal(
+            selected,
+            alternates.mapIndexed { index, geometry -> AltRoute("alt-$index", geometry) },
+            destination
+        )
     }
 
-    /** Removes the route, the alternative routes and the destination pin. */
+    /**
+     * Same as the legacy overload but with explicit [AltRoute.id]s, echoed back through
+     * [onAlternativeTap] when the user taps an alternative line.
+     */
+    @JvmName("showRouteAlt")
+    fun showRoute(
+        geometry: List<LatLon>,
+        alternatives: List<AltRoute>,
+        destination: LatLon?
+    ) {
+        showRouteInternal(geometry, alternatives, destination)
+    }
+
+    private fun showRouteInternal(
+        selected: List<LatLon>,
+        alternatives: List<AltRoute>,
+        destination: LatLon?
+    ) {
+        try {
+            val routeJson = if (selected.size >= 2) buildLineFeatureCollection(listOf(selected)) else null
+            val altJson = if (alternatives.isNotEmpty()) buildAltRouteFeatureCollection(alternatives) else null
+            val destJson = destination?.let { buildDestinationFeatureCollection(it) }
+            lastRouteJson = routeJson
+            lastRouteAltJson = altJson
+            lastDestJson = destJson
+            setJson(SOURCE_ROUTE_ALT, altJson ?: emptyFeatureCollection())
+            setJson(SOURCE_ROUTE, routeJson ?: emptyFeatureCollection())
+            setJson(SOURCE_DEST, destJson ?: emptyFeatureCollection())
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Draws the white turn arrow painted **on the route** at the manoeuvre vertex `geometry[index]`
+     * (route polyline + step `beginIndex`), for the current map [zoom]: a polygon built from the
+     * route's own geometry ([TurnArrowShape]) whose shaft is exactly as wide as the route line and
+     * follows the road around the bend, ending in a triangular head pointing along the outgoing
+     * road. Because it is real map geometry it stays glued to the road whatever the map rotation
+     * or zoom. Call with an empty geometry / invalid index to hide the arrow.
+     *
+     * The GeoJSON is rebuilt only when the polygon actually changes (route, index or zoom), so
+     * calling this every frame is cheap.
+     */
+    fun showTurnArrow(geometry: List<LatLon>, maneuverIndex: Int, zoom: Double) {
+        try {
+            val json = if (geometry.size >= 2 && maneuverIndex in geometry.indices) {
+                val lat = geometry[maneuverIndex].lat
+                val widthDp = routeWidthDp(zoom)
+                val widthMeters = widthDp * metersPerPixel(lat, zoom)
+                val polygon = TurnArrowShape.arrowPolygon(geometry, maneuverIndex, widthMeters)
+                polygon?.let { buildTurnArrowFeatureCollection(it) } ?: emptyFeatureCollection()
+            } else {
+                emptyFeatureCollection()
+            }
+            if (json == lastManeuverJson) return
+            lastManeuverJson = json
+            setJson(SOURCE_MANEUVER, json)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Route (cyan core) line width in dp at [zoom] — the same stops as the route line layer. */
+    internal fun routeWidthDp(zoom: Double): Double = when {
+        !zoom.isFinite() -> 8.5
+        zoom <= 10.0 -> 4.5
+        zoom >= 18.0 -> 12.0
+        zoom <= 15.0 -> 4.5 + (8.5 - 4.5) * (zoom - 10.0) / 5.0
+        else -> 8.5 + (12.0 - 8.5) * (zoom - 15.0) / 3.0
+    }
+
+    /**
+     * Metres per map pixel (dp) at [zoom] / [latitude] for MapLibre's 512 px world at zoom 0:
+     * `40975016.686 * cos(lat) / (512 * 2^zoom)`. (Line widths are dp, the map projection is in
+     * the same dp-space, so route width in metres = widthDp × metersPerPixel.)
+     */
+    internal fun metersPerPixel(latitude: Double, zoom: Double): Double {
+        if (!latitude.isFinite() || !zoom.isFinite()) return 0.0
+        return 40_075_016.686 * kotlin.math.cos(Math.toRadians(latitude)) / (512.0 * Math.pow(2.0, zoom))
+    }
+
+    /** Removes the route, the alternative routes, the destination pin and the manoeuvre arrow. */
     fun clearRoute() {
-        lastRouteJson = null
-        lastRouteAltJson = null
-        lastDestJson = null
-        setJson(SOURCE_ROUTE_ALT, emptyFeatureCollection())
-        setJson(SOURCE_ROUTE, emptyFeatureCollection())
-        setJson(SOURCE_DEST, emptyFeatureCollection())
+        try {
+            lastRouteJson = null
+            lastRouteAltJson = null
+            lastDestJson = null
+            lastManeuverJson = null
+            setJson(SOURCE_ROUTE_ALT, emptyFeatureCollection())
+            setJson(SOURCE_ROUTE, emptyFeatureCollection())
+            setJson(SOURCE_DEST, emptyFeatureCollection())
+            setJson(SOURCE_MANEUVER, emptyFeatureCollection())
+        } catch (_: Throwable) {
+        }
     }
 
     /**
@@ -490,7 +677,10 @@ class RadarWayMapController {
         try {
             val current = currentMap.cameraPosition
             var zoom = if (!centeredOnDriver) maxOf(current.zoom, zoomOverride ?: DRIVER_ZOOM) else current.zoom
-            if (zoomOverride != null && centeredOnDriver) zoom = maxOf(zoom, zoomOverride)
+            // Navigation passes an explicit zoom (dynamic AutoZoom: tighter in town, wider on big
+            // roads): follow it exactly so the camera can zoom back out as well as in. Free
+            // driving passes null and keeps whatever zoom the user chose.
+            if (zoomOverride != null && centeredOnDriver) zoom = zoomOverride
             centeredOnDriver = true
             // Waze-style rotation: the camera bearing chases the heading with a short lag instead
             // of snapping to it. The cursor arrow is drawn at the true heading, so the arrow and

@@ -2,7 +2,9 @@ package com.radarway.app.data
 
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AppSettings
+import com.radarway.app.core.DirectionsLanguage
 import com.radarway.app.core.ThemeMode
+import com.radarway.app.nav.EtaCalibration
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -56,10 +58,27 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_OVERSPEED_TOLERANCE, overspeedToleranceKmh)
     obj.put(KEY_SPEED_LIMIT_LOOKUP, speedLimitLookupEnabled)
     obj.put(KEY_AVOID_TOLLS, avoidTolls)
+    obj.put(KEY_AVOID_ROAD_CLOSURES, avoidRoadClosures)
     obj.put(KEY_SHOW_RISK_ROUTE, showRiskRoute)
+    obj.put(KEY_TRAFFIC_AWARE_ROUTING, trafficAwareRouting)
+    obj.put(KEY_OFFLINE_POI_INDEX, offlinePoiIndexEnabled)
     obj.put(KEY_USE_FUSED_LOCATION, useFusedLocation)
     obj.put(KEY_THEME_MODE, themeMode.name)
     obj.put(KEY_ROTATE_MAP_WITH_HEADING, rotateMapWithHeading)
+    obj.put(KEY_KEEP_SCREEN_ON, keepScreenOn)
+    obj.put(KEY_ONBOARDING_DONE, onboardingDone)
+    obj.put(KEY_VOICE_GUIDANCE_ENABLED, voiceGuidanceEnabled)
+    obj.put(KEY_VOICE_LESS_CHATTY, voiceLessChatty)
+    obj.put(KEY_ALERT_VOICE_ENABLED, alertVoiceEnabled)
+    obj.put(KEY_ALERT_VOICE_OUTSIDE_NAV, alertVoiceOutsideNavigation)
+    obj.put(KEY_NIGHT_DIMMING_ENABLED, nightDimmingEnabled)
+    obj.put(KEY_NOW_PLAYING_BANNER, nowPlayingBanner)
+    obj.put(KEY_VOICE_NAME, voiceName ?: JSONObject.NULL)
+    obj.put(KEY_DIRECTIONS_LANGUAGE, directionsLanguage.tag)
+    obj.put(KEY_UPDATE_CHECK_URL, updateCheckUrl)
+    obj.put(KEY_UPDATE_CHECK_TOKEN, updateCheckToken ?: JSONObject.NULL)
+    obj.put(KEY_ETA_FACTOR, etaFactor)
+    obj.put(KEY_ETA_SAMPLES, etaSamples)
     return obj.toString()
 }
 
@@ -103,10 +122,29 @@ fun settingsFromJson(json: String?): AppSettings {
         overspeedToleranceKmh = obj.int(KEY_OVERSPEED_TOLERANCE, defaults.overspeedToleranceKmh).coerceIn(0, 40),
         speedLimitLookupEnabled = obj.bool(KEY_SPEED_LIMIT_LOOKUP, defaults.speedLimitLookupEnabled),
         avoidTolls = obj.bool(KEY_AVOID_TOLLS, defaults.avoidTolls),
+        avoidRoadClosures = obj.bool(KEY_AVOID_ROAD_CLOSURES, defaults.avoidRoadClosures),
         showRiskRoute = obj.bool(KEY_SHOW_RISK_ROUTE, defaults.showRiskRoute),
+        trafficAwareRouting = obj.bool(KEY_TRAFFIC_AWARE_ROUTING, defaults.trafficAwareRouting),
+        offlinePoiIndexEnabled = obj.bool(KEY_OFFLINE_POI_INDEX, defaults.offlinePoiIndexEnabled),
         useFusedLocation = obj.bool(KEY_USE_FUSED_LOCATION, defaults.useFusedLocation),
         themeMode = ThemeMode.fromName(obj.nullableText(KEY_THEME_MODE)),
-        rotateMapWithHeading = obj.bool(KEY_ROTATE_MAP_WITH_HEADING, defaults.rotateMapWithHeading)
+        rotateMapWithHeading = obj.bool(KEY_ROTATE_MAP_WITH_HEADING, defaults.rotateMapWithHeading),
+        keepScreenOn = obj.bool(KEY_KEEP_SCREEN_ON, defaults.keepScreenOn),
+        onboardingDone = obj.bool(KEY_ONBOARDING_DONE, defaults.onboardingDone),
+        voiceGuidanceEnabled = obj.bool(KEY_VOICE_GUIDANCE_ENABLED, defaults.voiceGuidanceEnabled),
+        voiceLessChatty = obj.bool(KEY_VOICE_LESS_CHATTY, defaults.voiceLessChatty),
+        alertVoiceEnabled = obj.bool(KEY_ALERT_VOICE_ENABLED, defaults.alertVoiceEnabled),
+        alertVoiceOutsideNavigation = obj.bool(KEY_ALERT_VOICE_OUTSIDE_NAV, defaults.alertVoiceOutsideNavigation),
+        nightDimmingEnabled = obj.bool(KEY_NIGHT_DIMMING_ENABLED, defaults.nightDimmingEnabled),
+        nowPlayingBanner = obj.bool(KEY_NOW_PLAYING_BANNER, defaults.nowPlayingBanner),
+        voiceName = obj.nullableText(KEY_VOICE_NAME)?.takeIf { it.isNotBlank() },
+        directionsLanguage = DirectionsLanguage.fromTag(obj.nullableText(KEY_DIRECTIONS_LANGUAGE)),
+        updateCheckUrl = obj.nullableText(KEY_UPDATE_CHECK_URL) ?: defaults.updateCheckUrl,
+        updateCheckToken = obj.nullableText(KEY_UPDATE_CHECK_TOKEN)?.trim()?.takeIf { it.isNotBlank() },
+        etaFactor = obj.optDouble(KEY_ETA_FACTOR, defaults.etaFactor).let { v ->
+            if (v.isFinite()) v.coerceIn(EtaCalibration.MIN_FACTOR, EtaCalibration.MAX_FACTOR) else defaults.etaFactor
+        },
+        etaSamples = obj.int(KEY_ETA_SAMPLES, defaults.etaSamples).coerceAtLeast(0)
     )
 }
 
@@ -147,10 +185,27 @@ private const val KEY_OVERSPEED_FLASH_COUNT = "overspeedFlashCount"
 private const val KEY_OVERSPEED_TOLERANCE = "overspeedToleranceKmh"
 private const val KEY_SPEED_LIMIT_LOOKUP = "speedLimitLookupEnabled"
 private const val KEY_AVOID_TOLLS = "avoidTolls"
+private const val KEY_AVOID_ROAD_CLOSURES = "avoidRoadClosures"
 private const val KEY_SHOW_RISK_ROUTE = "showRiskRoute"
 private const val KEY_USE_FUSED_LOCATION = "useFusedLocation"
 private const val KEY_THEME_MODE = "themeMode"
 private const val KEY_ROTATE_MAP_WITH_HEADING = "rotateMapWithHeading"
+private const val KEY_KEEP_SCREEN_ON = "keepScreenOn"
+private const val KEY_ONBOARDING_DONE = "onboardingDone"
+private const val KEY_VOICE_GUIDANCE_ENABLED = "voiceGuidanceEnabled"
+private const val KEY_VOICE_LESS_CHATTY = "voiceLessChatty"
+private const val KEY_ALERT_VOICE_ENABLED = "alertVoiceEnabled"
+private const val KEY_ALERT_VOICE_OUTSIDE_NAV = "alertVoiceOutsideNavigation"
+private const val KEY_NIGHT_DIMMING_ENABLED = "nightDimmingEnabled"
+private const val KEY_NOW_PLAYING_BANNER = "nowPlayingBanner"
+private const val KEY_VOICE_NAME = "voiceName"
+private const val KEY_DIRECTIONS_LANGUAGE = "directionsLanguage"
+private const val KEY_UPDATE_CHECK_URL = "updateCheckUrl"
+private const val KEY_UPDATE_CHECK_TOKEN = "updateCheckToken"
+private const val KEY_ETA_FACTOR = "etaFactor"
+private const val KEY_ETA_SAMPLES = "etaSamples"
+private const val KEY_TRAFFIC_AWARE_ROUTING = "trafficAwareRouting"
+private const val KEY_OFFLINE_POI_INDEX = "offlinePoiIndexEnabled"
 
 // -------------------------------------------------------------------------------------------
 // Field readers: wrong types behave like missing fields (default is returned)

@@ -1,0 +1,517 @@
+# RadarWay Reskin — releases
+
+This repository is a fork of the RadarWay base app
+(`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
+The base app repository stays the pre-redesign baseline; every reskinned build is published here.
+
+## 0.17-hotfix-1 — 2026-12-22 (POI index download: GitHub headers/redirect)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.17-hotfix-1-arm64-v8a.apk` (15 883 777 B, SHA-256 `C92330D8…494501BA`) · `-armeabi-v7a.apk` (12 458 158 B, `5FEAC50D…EBFCEAFB`) · `-x86_64.apk` (16 469 976 B, `1C948DB0…19531774`) · `-universal.apk` (52 745 652 B, `9742007A…54662CE8`) |
+| Debug APK | `dist/RadarWay-dev-0.17-hotfix-1.apk` (73 532 401 B, SHA-256 `D949CEB2…88427957`) |
+| Package | `com.radarway.app` · versionName `0.17-hotfix-1` · versionCode 27 · minSdk 23 · target/compileSdk 36 |
+| Tests | 682 unit tests (52 suites), 0 failed |
+
+- **Hotfix of 0.17**: Settings → About & licences → Download index failed because the release
+  lookup sent `Accept: application/octet-stream` to the GitHub releases list (415) and the
+  `.sha256` asset was fetched without following GitHub's 302 redirect (JSON metadata instead of
+  the file). Releases list now uses `application/vnd.github+json`; assets go through
+  `UpdateDownloader.openWithRedirects`. Supersedes the 0.17 APKs (deleted from `dist/`).
+
+## 0.17 — 2026-12-22 (French search refactor: intent router, offline POI index, no live Overpass)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.17-arm64-v8a.apk` (15 883 751 B, SHA-256 `80A605BB…F86821E6`) · `-armeabi-v7a.apk` (12 458 137 B, `D199E59D…0EE590AD`) · `-x86_64.apk` (16 469 955 B, `13B350CE…E740C723`) · `-universal.apk` (52 745 637 B, `FC8E116B…FACAB9CD`) |
+| Debug APK | `dist/RadarWay-dev-0.17.apk` (73 532 397 B, SHA-256 `0174A0B9…F8B39603`) |
+| Package | `com.radarway.app` · versionName `0.17` · versionCode 26 · minSdk 23 · target/compileSdk 36 |
+| Tests | 678 unit tests (51 suites), 0 failed |
+| Data | POI index release `poi-fr-2026.12` (Tier A, 908 501 POIs, 80.2 MB gz) |
+
+- **French intent router** (`nav/SearchText.kt`, `nav/FrenchSynonyms.kt`, `nav/IntentRouter.kt`):
+  accent/case folding, 41-category FR/EN synonym table mapped to OSM tags, location-hint split
+  ("pharmacie près de Sens"), residual name filter ("boulangerie Marie"), guards ("poste de secours").
+  `SearchCategories` stays as a delegating view for the legacy call sites.
+- **Offline POI index** (`nav/PoiIndex.kt`, `nav/PoiIndexQueries.kt`, `data/SqlitePoiIndex.kt`,
+  `data/ManagedPoiIndex.kt`): read-only SQLite (schema v1, R*Tree, `meta` validation), radius +
+  along-route corridor category queries, folded name filter, exact distance filter and de-dup in Kotlin.
+- **Search flow** (`nav/PlaceSearch.kt`): category query with the index installed is answered
+  locally with zero network calls (a location hint costs one Photon lookup and becomes the centre);
+  named/address queries keep Photon + Nominatim. **Live Overpass is out of the search path**
+  (`OverpassPoiClient` deleted).
+- **Index download** (`data/PoiIndexManager.kt`): newest `poi-fr-*` release → `.db.gz` + `.sha256`,
+  verify, gunzip, validate, atomic swap. Settings → About & licences → "Offline places index"
+  (status, Download/Update/Delete, "Use the offline index" switch `offlinePoiIndexEnabled`).
+- **Build tooling** (`tools/search-index/`): `categories.json` (tier 1/2), `schema.sql`,
+  `build_poi_index.py` (pyosmium `FileProcessor` + `KeyFilter`), `README.md`.
+  France 2026-12-22 extract: all tiers 3 010 558 POIs / 680 MB; shipped Tier A 908 501 POIs / 198.8 MB
+  (80.2 MB gzip).
+
+## 0.16-hotfix-1 — 2026-12-22 (Settings → Traffic-aware routing switch)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.16-hotfix-1-arm64-v8a.apk` (15 850 999 B, SHA-256 `DD8020DA…07E3665D`) · `-armeabi-v7a.apk` (12 425 388 B, `3CEBD775…2833DEBC`) · `-x86_64.apk` (16 437 202 B, `715036D7…04EF3A0C`) · `-universal.apk` (52 712 892 B, `8D78D32F…E3AB40F`) |
+| Debug APK | `dist/RadarWay-dev-0.16-hotfix-1.apk` (73 466 876 B, SHA-256 `F91BF8B7…84E3AD6F`) |
+| Package | `com.radarway.app` · versionName `0.16-hotfix-1` · versionCode 25 · minSdk 23 · target/compileSdk 36 |
+| Tests | 615 unit tests (46 suites), 0 failed |
+
+- **Settings → Navigation → "Traffic-aware routing"** (`AppSettings.trafficAwareRouting`, default on,
+  JSON key `trafficAwareRouting`): sends the departure time (`date_time`) with every driving route
+  request so ETA and route choice follow the time of day (live / predicted traffic when the routing
+  tiles carry it); off = plain free-flow estimates. Wired to `ValhallaRouter.trafficAware` through a
+  settings collector in DriveEngine; hint text explains the switch. Unit tests for the request
+  difference (no `date_time` when off) and the settings round-trip.
+
+## 0.16 — 2026-12-22 (self-hosted Valhalla routing with time-dependent requests, opposite-direction alert filter, learned ETA calibration)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.16-arm64-v8a.apk` (15 850 970 B, SHA-256 `A4DA17E9…9773482CB`) · `-armeabi-v7a.apk` (12 425 365 B, `6696BEBD…0C8612C265`) · `-x86_64.apk` (16 437 183 B, `51F6E2E3…2D4D2FFC50`) · `-universal.apk` (52 712 867 B, `FF739249…5CB1E7CAA`) |
+| Debug APK | `dist/RadarWay-dev-0.16.apk` (73 466 853 B, SHA-256 `232EDF23…47B455B443`) |
+| Package | `com.radarway.app` · versionName `0.16` · versionCode 24 · minSdk 23 · target/compileSdk 36 |
+| Tests | 613 unit tests (46 suites), 0 failed |
+
+- **Self-hosted Valhalla (`nav/ValhallaRouter.kt`)**: the default endpoint is now RadarWay's own Valhalla
+  (`https://valhalla.snassyyy.eu/route`, France tiles, Valhalla 3.9.3, hosted on server1 behind nginx +
+  Let's Encrypt), with the public `https://valhalla1.openstreetmap.de/route` kept as an automatic
+  fallback when the self-hosted endpoint is unreachable. Driving requests carry
+  `date_time: {type: 1, value: <now local YYYY-MM-DDTHH:MM>}` so Valhalla runs in time-dependent mode
+  (the way traffic speeds / time-dependent restrictions are applied once the tiles carry traffic data —
+  today the tile set has no traffic overlay, so it behaves as free-flow). `localDepartNow()` helper +
+  unit tests for the request shape, the fallback and the date format.
+- **Opposite-direction alert filter (`core/DirectionMath.kt`)**: proximity alerts that clearly belong
+  to the other carriageway or lie behind the driver are dropped before the beeps / HUD: an alert's
+  declared SABRE heading must be within 90° of our heading when present, otherwise (moving ≥ 5 m/s) the
+  bearing from the driver must be within 100° of the heading. No heading (or non-finite coordinates) →
+  never filter. Wired into the DriveEngine relevance step (`DirectionMath.filterRelevant`).
+- **Learned ETA calibration (`nav/EtaCalibration.kt`)**: on arrival the drive engine records
+  `actual elapsed / predicted` (EWMA, α 0.3, ratio accepted only in 0.5..2.0 and trips ≥ 4 min, factor
+  clamped 0.8..1.35) and stores it as `AppSettings.etaFactor` / `etaSamples` (JSON keys `etaFactor`,
+  `etaSamples`). Every route option is calibrated as `Valhalla time × 0.72 × etaFactor`
+  (`RouteMath.calibrate` / `buildOptions(timeFactor = …)` — planner and reroute), so the ETA shown at
+  departure, the route cards and the HUD all follow the learned factor.
+- Verified: `GET https://valhalla.snassyyy.eu/status` → 200 (`3.9.3-907fb2291`), `POST /route` with
+  `date_time` → 200 (Sens area 15.4 km, 1314.7 s); full unit suite green.
+- Supersedes 0.15-hotfix-1.
+
+## 0.15-hotfix-1 — 2026-12-22 (alert info card closes itself after a "still there" / "not there" answer)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.15-hotfix-1-arm64-v8a.apk` (15 851 005 B, SHA-256 `F4140CFD…61DC22D3B`) · `-armeabi-v7a.apk` (12 425 387 B, `E164CB06…0626E6F`) · `-x86_64.apk` (16 437 203 B, `C84C26EA…260B5394`) · `-universal.apk` (52 712 887 B, `53428444…2DDAF0B22`) |
+| Debug APK | `dist/RadarWay-dev-0.15-hotfix-1.apk` (73 466 872 B, SHA-256 `1DCFD17E…502BD8F583`) |
+| Package | `com.radarway.app` · versionName `0.15-hotfix-1` · versionCode 23 · minSdk 23 · target/compileSdk 36 |
+| Tests | 576 unit tests (44 suites), 0 failed |
+
+- **One less tap while driving**: answering **STILL THERE** / **NOT HERE** on the alert info card (tapped
+  marker or nearby-alerts plate) now closes the card as soon as the SABRE plugin accepts the answer
+  (`onHere` / `onNotHere` in `MainActivity.kt` return `Boolean`; the sheet's `onConfirm` / `onNotHere`
+  clear `selectedAlertKey` on success). The hazard card's HERE / NOT HERE plates and the mute action are
+  unchanged; a refused answer keeps the card open so it can be retried.
+- Supersedes 0.15 (the 0.15 APK is still valid, this one only adds the auto-close).
+
+## 0.15 — 2026-12-22 (Signage theme — daylight paper + inverted night plates, paper/ink map style, music banner stays on the map HUD)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.15-arm64-v8a.apk` (15 850 986 B, SHA-256 `4174CF1F…210FCFC6`) · `-armeabi-v7a.apk` (12 425 362 B, `CA3DFA6E…07411F87`) · `-x86_64.apk` (16 437 185 B, `997238EE…2D9B2552`) · `-universal.apk` (52 712 861 B, `D0D5B523…232BCA51`) |
+| Debug APK | `dist/RadarWay-dev-0.15.apk` (74 702 390 B, SHA-256 `F8A1E2A7…63A8220DA`) |
+| Package | `com.radarway.app` · versionName `0.15` · versionCode 22 · minSdk 23 · target/compileSdk 36 |
+| Tests | 576 unit tests (44 suites), 0 failed |
+
+- **Signage theme (UI candidate C)**: the whole UI is road-sign plates — 2 dp ink outline, 3 dp hard ink
+  offset shadow (no translucency, no blur), 6–10 dp corners, bold/black weights, uppercase micro-labels,
+  sign blue `#1E4FD8` / yellow `#FFD23F` / red `#D93025` / green `#1E8E4E` on paper `#EAE6DC`.
+  Night is the **inverted Signage** variant: ink surfaces `#0F1214` / `#171B1F`, cream outline & text
+  `#F2ECDD`, blue `#6E9BFF` (Auto / Day / Night / Dynamic keep working; `outline` is the ink colour).
+- **Design system** (`ui/Design.kt`): `GlassPanel` is a sign plate (solid surface, 2 dp ink border, hard
+  shadow; `color = primary` makes a blue board), `RoundGlyphButton` a square 46 dp tile, `RWChip` an
+  uppercase tag, `RWPrimaryButton` a blue plate, `SignShadowBox` for custom plates.
+- **Free-drive HUD**: top = status tags + square tile column; bottom = music strip, hazard card,
+  nearby-alerts plate and the dock (big speed + speed-limit roundel); the "Where to?" search moved from
+  the top into the dock as a sign-blue plate that opens the planner.
+- **Navigation HUD**: the guidance card is a sign-blue board — white manoeuvre tile (ink glyph), 34 sp
+  distance, instruction, white STOP plate, THEN row, lanes, divider, ETA row; the dock shows the ETA.
+- **Hazard card / side chip**: white plate with level-coloured square icon tile, distance, 52 dp "HERE"
+  (blue) / "NOT HERE" (outline) plates; the collapsed chip is a rotated (diamond) level-coloured sign
+  with 2 dp ink outline and the distance tag.
+- **Map** (`map/SignageStyle.kt` new): Signage paper (day) and ink (night) Liberty styles — paper
+  `#EAE6DC`, white minor roads with `#C6BFAC` casings, `#FFF4C9` secondary, `#F2A100` motorway, ink
+  casings at night, light-halo labels, buildings below roads; `RadarWayMapController` uses it in both
+  modes. Route sign blue `#1E4FD8` with white casing by day / `#6E9BFF` at night; turn arrow, cursor
+  (disc + ink ring + blue arrow), destination pin, radar badges and alert roundels recoloured
+  (`MapSymbols`, `MapMarkers`). 10 new `SignageStyleTest` cases.
+- **Screens**: Settings, Plan a route, Quick report, alert info sheet, spoken-directions sheet,
+  onboarding and the Now Playing plate are restyled to plates / ink borders / hard shadows; switches are
+  44×26 ink-bordered sign switches; section labels are uppercase ink.
+- **Music banner layering fix**: the Now Playing banner / handle now live inside the bottom HUD stack
+  (map HUD only) and are composed **before** the overlay screens, scrims and sheets, so they no longer
+  paint over Settings, Report, Navigate, the alert sheet, the spoken-directions sheet or onboarding.
+- **System bars / window**: dark status-bar icons in the daylight Signage theme and light ones at night
+  (`WindowInsetsControllerCompat`), launch window background = paper / ink (`values` / `values-night`
+  `colors.xml`).
+- **Report screen header fix**: the local `SignButton` helper (ReportScreen.kt, same helper copy in
+  NavigationScreen.kt) wrapped a `fillMaxSize()` Surface in a wrap-content Box, so inside a Row the
+  button grabbed the whole row width: the "← CATEGORIES" plate stretched edge to edge, the group title
+  ("POLICE", "CAMERAS", "ACCIDENTS & HAZARDS") was squeezed into a 1-character column at the right edge,
+  and the stretched row left a huge blank gap. Now the Box uses `propagateMinConstraints = true` and the
+  Surface wraps its label: the plate hugs "← CATEGORIES", the title sits on the right, no gap.
+- Status: 576 unit tests green, dev APK + 4 signed release APKs built (offline toolchain). Installed
+  0.15 (versionCode 22) on the phone over adb: the Signage night HUD renders — ink map, cream-outlined
+  status tags and square tiles, cream cursor disc with blue arrow, red proximity ring, Now Playing plate
+  with cover art and square transport tiles, and the dock with the speed-limit roundel and the blue
+  "WHERE TO?" plate. The daylight palette and the overlay screens are being checked by the user.
+
+## 0.14-hotfix-1 — 2026-12-21 (album cover in the Now Playing banner, redesigned mini-player)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.14-hotfix-1-arm64-v8a.apk` (15 867 110 B, SHA-256 `D98077C4…01016B39C5`) · `-armeabi-v7a.apk` (`37CBF759…925D6BD2A0`) · `-x86_64.apk` (`E9A99C4B…2A19EDAA`) · `-universal.apk` (`FC9A32B9…9F8D63E8`) |
+| Debug APK | `dist/RadarWay-dev-0.14-hotfix-1.apk` (73 384 880 B, SHA-256 `AAF0D80E…96D802A0`) |
+| Package | `com.radarway.app` · versionName `0.14-hotfix-1` · versionCode 21 · minSdk 23 · target/compileSdk 36 |
+| Tests | 566 unit tests (43 suites), 0 failed |
+
+- **Album cover in the Now Playing banner**: `NowPlaying.art` (Bitmap read in `MediaSessionHub.artworkOf`
+  from `METADATA_KEY_ALBUM_ART`, else `METADATA_KEY_ART`, downscaled to ≤ 192 px) is drawn 54 dp,
+  rounded 12 dp, on the left of the banner; the music-note glyph stays as the fallback when the
+  player gives no artwork.
+- **Banner redesign**: title row + collapse chevron, then cover · artist · `elapsed / total`
+  ("1:23 / 2:49") with the thin progress bar · compact previous / play-pause / next buttons.
+- Verified on the device over adb (YT Music Morphe, "Deathwish — LOCKED YEARS"): the cover art
+  renders in the banner next to the live position / duration.
+
+## 0.14 — 2026-12-21 (Now Playing banner with timestamps & controls, hazard banner collapses to a side chip, compact nearby-alerts card)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.14-arm64-v8a.apk` (15 867 090 B, SHA-256 `0BFB8937…AA7768A4`) · `-armeabi-v7a.apk` (`C7FB6291…AA3ECD7`) · `-x86_64.apk` (`6334C75F…0BFE50E9`) · `-universal.apk` (`4102E797…B2A427A`) |
+| Debug APK | `dist/RadarWay-dev-0.14.apk` (73 896 784 B, SHA-256 `5B575919…56E4BC03`) |
+| Package | `com.radarway.app` · versionName `0.14` · versionCode 20 · minSdk 23 · target/compileSdk 36 |
+| Tests | 566 unit tests (43 suites), 0 failed |
+
+- **Now Playing banner (music)**: reads Android's media session, so it works with any player —
+  including YT Music Morphe / YouTube Music / Spotify — via a small `MediaListenerService`
+  (Notification access) + `media/MediaSessionHub.kt`. When the track changes a banner flashes
+  over the map for 5 s: music glyph, title, artist, **position / duration ("0:30 / 2:39") with a
+  thin progress bar** (ticks every second while playing), previous / play-pause / next buttons
+  (shown when the session advertises them) and a collapse chevron. A small **♪ + up-arrow handle
+  above the speed card** re-opens the banner on demand (pinned 8 s). Settings → Music: switch
+  "Show the Now Playing banner" (on by default) + "Allow" button that opens Android's Notification
+  access page, with granted/required status.
+- **Hazard banner no longer camps the top of the screen**: the big `HazardBanner` (Here / Not here
+  / Mute) now appears only for ~6 s when the nearest hazard (police / camera) changes while free
+  driving, then collapses into a **compact chip on the left edge** (type icon in its proximity
+  colour + distance, ×N when grouped); tapping the chip re-opens the banner for a few seconds (also
+  during navigation).
+- **Nearby alerts card is compact**: one row (nearest alert: icon, label, distance, mute) plus the
+  total count above the speed card — no more 3 stacked cards with answer buttons; tapping the
+  card opens the full alert info card (with Still there / Not there / Mute).
+- Verified on the device over adb with YT Music Morphe: track change banner, timestamps/progress,
+  collapse to the handle, reopen on tap; the notification listener was granted via
+  `cmd notification allow_listener`.
+## 0.13-hotfix-2 — 2026-12-21 (turn arrow drawn along the route geometry)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.13-hotfix-2-arm64-v8a.apk` (15 850 575 B, SHA-256 `DAAF06CF…1EE8389`) · `-armeabi-v7a.apk` (`0769C6AE…AF6F8E1B`) · `-x86_64.apk` (`89A8D94C…4E84AD293`) · `-universal.apk` (`3616B9CB…711745C99`) |
+| Debug APK | `dist/RadarWay-dev-0.13-hotfix-2.apk` (73 351 812 B, SHA-256 `A828AE05…7D8CF4`) |
+| Package | `com.radarway.app` · versionName `0.13-hotfix-2` · versionCode 19 · minSdk 23 · target/compileSdk 36 |
+| Tests | 557 unit tests (42 suites), 0 failed |
+
+- The turn arrow is now **real map geometry built from the route itself** (`map/TurnArrowShape.kt`):
+  a polygon whose shaft follows the route's own polyline from ~2.2 route-widths behind the manoeuvre
+  vertex, bends with the road at the vertex into the outgoing road, and ends in a triangular head
+  (1.7× the road wide, 1.5 route-widths long) pointing along the outgoing road. The map layer
+  (`rw-maneuver` white fill + `rw-maneuver-outline` dark outline) sizes it from the route line
+  width at the current zoom (`widthDp × metresPerPixel`), so the arrow is exactly as wide as the
+  route and always aligned with the road, whatever the map rotation/zoom (the old icon was a fixed
+  glyph rotated by the approach heading, which did not match the camera bearing or the real turn).
+- `NavHud.maneuverIndex` (step `beginIndex`) added so the map knows the manoeuvre vertex.
+- Verified on the phone over adb: navigation started on a 114 km route → the arrow paints the
+  incoming route, bends left at the junction and its head points along Rue des Ramonedes, same
+  width as the cyan route line.
+## 0.13-hotfix-1 — 2026-12-21 (road-wide on-road turn arrows)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.13-hotfix-1-arm64-v8a.apk` (15 850 573 B, SHA-256 `FF24E596…2A45DBD6`) · `-armeabi-v7a.apk` (`743D7C7E…F14E42B`) · `-x86_64.apk` (`643FC1A0…45DD5F5`) · `-universal.apk` (`0AAC4F1E…8FB0198`) |
+| Debug APK | `dist/RadarWay-dev-0.13-hotfix-1.apk` (73 335 429 B, SHA-256 `94489235…C10810`) |
+| Package | `com.radarway.app` · versionName `0.13-hotfix-1` · versionCode 18 · minSdk 23 · target/compileSdk 36 |
+| Tests | 552 unit tests (41 suites), 0 failed |
+
+- The on-road turn arrow is now **as wide as the route line it sits on**: the manoeuvre glyph was
+  redrawn on a 96 px canvas as a chunky arrow (30 px stroke, arrowhead 1.25× the stroke, thin
+  dark halo) and the map layer now sizes the icon from the route-width expression × screen
+  density ÷ stroke width, so the white arrow exactly covers the cyan route line at every zoom
+  (centred on the manoeuvre point, rotated to the approach heading). Fixes the thin/tiny arrow.
+## 0.13 — 2026-12-21 (spoken-directions sheet, alert info card, road-closure avoidance, POI search, dynamic zoom, on-road fixes)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.13-arm64-v8a.apk` (15 850 566 B, SHA-256 `C0971D18…7ADC9F`) · `-armeabi-v7a.apk` (`52514014…4D575CA0`) · `-x86_64.apk` (`6DFF51ED…13736F`) · `-universal.apk` (`230A671B…68A43151`) |
+| Debug APK | `dist/RadarWay-dev-0.13.apk` (73 335 422 B, SHA-256 `AB1296C3…583502`) |
+| Package | `com.radarway.app` · versionName `0.13` · versionCode 17 · minSdk 23 · target/compileSdk 36 |
+| Tests | 552 unit tests (41 suites), 0 failed |
+
+- **Spoken directions sheet on the map**: new speaker button (right column) opens a bottom sheet
+  with Normal / Less chatty / Only alerts / Off and a "Current voice" picker. "Less chatty"
+  skips the early ~450 m cue (near ~150 m + at the turn remain); the four modes map onto the
+  existing voice switches (`AppSettings.voiceMode` / `withVoiceMode`).
+- **Tap an alert on the map** → info card: type + icon, live distance, road, "3 days ago · by
+  anonymous", thumbs-up count (SABRE `n_confirmations`), source label, camera speed limit, and
+  Still there / Not there / Mute actions (`ui/AlertInfoSheet.kt`, `core/AlertInfoFormat.kt`).
+- **Avoid road closures** (Settings → Navigation, on by default, not on the planner): routing
+  sends reported road closures / lane closures / roadworks on the path to Valhalla as
+  `exclude_locations` and prefers options clear of them; during navigation a closure detected on
+  the active route triggers an automatic re-route (announced "rerouting…" / "route recalculated")
+  with a 45 s / 300 m retry gate (`nav/ClosureMath.kt`, `AlertType.isRoadClosure`).
+- **POI search overhaul**: far larger FR/EN category table (fuel, charging, parking, toilets,
+  bakery, supermarket, convenience, pharmacy, hospital, restaurant, hotel, ATM…), Overpass now
+  matches `name` OR `brand` OR `operator` with accent-insensitive regexes, keeps name-less POIs
+  (brand/operator/label fallback), bigger result pool, Photon gets `osm_tag` filters, ranking
+  keeps category POIs (e.g. "gas" finds TotalEnergies station-service).
+- **Dynamic zoom**: while navigating the map eases towards the road's class — zoomed in inside
+  built-up areas (≤ 50 km/h), wider on 110/130 km/h roads (`map/AutoZoom.kt`).
+- **Bigger on-road turn arrows** (1.7× glyph + larger icon size).
+- **Theme cohesion + seasons**: dark/light + dynamic palette resolved once from the collected
+  driver/settings/weather so the UI and the map can never disagree (the palette used to fall
+  back to system dark before the first fix); Dynamic palette adds a season tint
+  (`SunMath.season`) on top of phase + weather.
+- **On-road fixes**: removed the stationary low-power location downgrade (it cut location when
+  stopped at lights, re-inserting into traffic after a turn, or doing gates at the start of a
+  route); off-route distance is now measured to road *segments* instead of vertices (endless
+  reroutes on sparse-vertex straights / exits); a speed filter rejects single-sample GPS speed
+  spikes (no random overspeed flashes while under the limit); the manoeuvre arrow glyphs now
+  actually render — Material Symbols path data lives in a 960×960 viewport (`0 -960 960 960`)
+  and the old 24×24 builder pushed every arrow out of the viewport, which is why the direction
+  banner, THEN row, step list and lane arrows showed no arrow.
+## 0.12 — 2026-12-21 (in-app update download, voice alerts at the yellow ring, search retry, on-road turn arrows, Home/Work, battery)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.12-arm64-v8a.apk` (15 834 173 B, SHA-256 `A333AC6D…835E4D9`) · `-armeabi-v7a.apk` (`55DAF461…87A9E95`) · `-x86_64.apk` (`B6F4ED84…1E5155`) · `-universal.apk` (`83E9EDE1…B95D6148`) |
+| Debug APK | `dist/RadarWay-dev-0.12.apk` (73 368 744 B, SHA-256 `E45476D4…B0118CC`) |
+| Package | `com.radarway.app` · versionName `0.12` · versionCode 16 · minSdk 23 · target/compileSdk 36 |
+| Tests | 482 unit tests (36 suites), 0 failed |
+
+- **Updates download and install from inside the app** (users never open GitHub): the update
+  banner now says "Tap to download & install vX" and downloads the APK matching the device ABI
+  directly from the private release with the built-in token (GitHub asset API,
+  `Accept: application/octet-stream`, redirect followed without leaking the token to the storage
+  host), with a progress bar; when done the banner (and Settings → About) offers "Install vX" and
+  opens the system installer through a FileProvider. `REQUEST_INSTALL_PACKAGES` is declared and
+  the "install unknown apps" settings page is opened once when that permission is still missing.
+  New: `data/UpdateDownloader.kt`, `update/ApkInstaller.kt`, `res/xml/file_paths.xml`; `UpdateInfo`
+  now carries every `.apk` asset (name, API URL, browser URL, size) and `pickApk(abis)`.
+- **Spoken camera/police alerts** now fire once per alert, at the YELLOW proximity threshold
+  (the "Yellow (m)" distance setting) instead of fixed 800 m / 300 m tiers — one announcement
+  with the distance and the section speed limit when known, no reminder.
+- **Search reliability**: `PlaceSearch` retries a source once on an empty/failed/timed-out
+  answer (sources that returned results are not retried) and reports whether every source
+  failed; the planner then shows "Search failed — check your connection" with a **Retry**
+  button (same query re-run) instead of "Nothing found". 8 new `PlaceSearchTest` cases.
+- **Turn-by-turn directions**: the top banner now always shows the manoeuvre it counts down to
+  (instruction + arrow + distance match; the "THEN" row got its own arrow glyph), so the first
+  instruction has an arrow too. On the map the upcoming manoeuvre is drawn as a **white turn
+  arrow painted on the road**, rotated to the approach heading (`nav/TurnArrowMath.kt`,
+  `MapSymbols.createManeuverIcon` now renders a transparent-background arrow with a dark halo,
+  layer uses `rotation`), and the marker is read live from the engine (it was captured stale
+  before, so the marker barely showed up).
+- **Home / Work and recents**: Home and Work can now be set, changed and removed at any time —
+  search results carry "save as Home / Work" buttons, the search screen lists Home/Work under
+  SAVED PLACES with Change/Remove and the recents under RECENT SEARCHES; recents only appear in
+  the search screen, no longer on the main planner page, and Home/Work taps no longer pollute
+  recents. Changing a shortcut does not change the trip destination.
+- **Battery optimisations**: the 30 Hz cursor/map loop is lifecycle-bound (`STARTED`, so it
+  pauses with the screen off and keeps running in PiP), road/route snapping is skipped while
+  parked, the alert relevance filter over the whole national radar list is cached and only
+  recomputed after 20 m of movement, a 20° turn (free driving) or a change of alerts/route/roads,
+  the risk scan only refreshes when the driver moved 25 m or inputs changed, weather is only
+  polled on the Dynamic theme, and the on-map manoeuvre marker is de-duplicated before
+  re-sending it to the map.
+## 0.11 — 2026-12-21 (engine/service ownership, PiP, lanes, alternatives, search, voice alerts, themes, Android Auto)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.11-arm64-v8a.apk` (15 800 827 B, SHA-256 `F08E1D8A68CDCAF22B751E2B77C6264255E6CB04F79F11B18DE1966B080EB1B8`) · `-armeabi-v7a.apk` (`25705019…22C4FBEF`) · `-x86_64.apk` (`4AD63024…BF1CC7`) · `-universal.apk` (`406C11DF…403C7B`) |
+| Debug APK | `dist/RadarWay-dev-0.11.apk` (73 220 098 B) |
+| Package | `com.radarway.app` · versionName `0.11` · versionCode 15 · minSdk 23 · target/compileSdk 36 |
+| Tests | 459 unit tests, 0 failed |
+
+- **Background work moved into an application-scoped `DriveEngine`** (`RadarWayApplication` +
+  `drive/DriveEngine.kt`): location, SABRE fetch, speed limits + prefetch, proximity/beeps/risk,
+  navigation/reroute/voice, compass, update check and the foreground notification now run outside
+  the Activity, so the service keeps everything alive when the Activity is destroyed.
+- **Picture-in-picture**: pressing Home while navigating shrinks the map into a PiP window (HUD
+  hidden, cursor + engine keep running), `supportsPictureInPicture` + config changes added.
+- **Lane guidance**: Valhalla intersections/lanes/signs are parsed (`nav/LaneGuidance.kt`), the
+  nav banner shows lane arrows (active lanes highlighted) and the exit sign ("Sortie 12 · Paris");
+  a turn-arrow marker is drawn on the map at the next manoeuvre.
+- **Alternative routes on the map**: drawn in deep blue, barely visible, under the main route;
+  tapping one switches to that option; route cards show the compared ETA ("+5 min" / "similar ETA").
+- **Search**: category queries (station service, boulangerie, épicerie, proxy, parking, toilettes…)
+  now hit Overpass by tag instead of name, POIs searched along the active route corridor, and
+  Home / Work + recent destination chips appear in the planner.
+- **Alert UX**: report screen is now 3 category cards → tap a category to expand its types → tap
+  a type to send and close the report screen; the hazard banner shows when the alert was last
+  confirmed/reported.
+- **Spoken alerts (opt-in)**: cameras & police announced early (~800 m, with the speed limit of
+  the section when known, again at ~300 m), also outside navigation via a second opt-in; TTS now
+  requests transient audio focus (ducks music); "rerouting" / "route recalculated" are spoken.
+- **Battery/motion awareness**: after 30 s below 2 km/h the location provider drops to a 5 s /
+  balanced-power cadence until speed exceeds 7 km/h; the notification only re-posts on change.
+- **Themes**: Automatic now follows the sunset/sunrise at the driver's position (`Core/SunMath`),
+  plus a fourth **Dynamic (weather & time)** mode that tints the Material palette from dawn/day/
+  dusk/night and Open-Meteo current weather; optional night screen dimming.
+- **SABRE dataset**: bumped to the current official data.gouv file (updated 2025-12-30, hash
+  checked — already identical to the bundled one); section-control (average speed) cameras now get
+  their own alert type + icon.
+- **Android Auto / Automotive**: Car App Library integration skeleton (`car/RadarWayCarAppService`,
+  `NavigationTemplate` with action strip + surface placeholder, automotive descriptor + manifest).
+- Polish: adaptive/status icon kept, `Automotive` uses-feature, manifest for PiP; `SECTION_CONTROL`
+  icon in the incident icon set.
+## 0.10-hotfix-2 — 2026-12-21 (built-in update token, voice fixes)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.10-hotfix-2-arm64-v8a.apk` (15 671 192 B, SHA-256 `7764C91DBCE8C8CE1219490DA22828B92FEED047A72423DE98E4CFDE23B507EA`) · `dist/RadarWay-0.10-hotfix-2-armeabi-v7a.apk` (`38E55586…B985`) · `dist/RadarWay-0.10-hotfix-2-x86_64.apk` (`E1EEB5FF…DB5A`) · `dist/RadarWay-0.10-hotfix-2-universal.apk` (`BE08F8D0…DB62`) |
+| Debug APK | `dist/RadarWay-dev-0.10-hotfix-2.apk` (71 901 772 B) |
+| Package | `com.radarway.app` · versionName `0.10-hotfix-2` · versionCode 14 · minSdk 23 · target/compileSdk 36 |
+| Tests | 388 unit tests, 0 failed |
+
+- **Built-in update token**: every user's app now finds updates on the private release repository
+  without entering anything. The APK embeds a read-only fine-grained GitHub token (Contents:
+  read-only on `snassyyyVLR/RadarWay-Reskin` only), injected at build time from the
+  `RADARWAY_UPDATE_TOKEN` environment variable (`BuildConfig.UPDATE_TOKEN`, never committed).
+  The Settings field is now just an optional override (rotation without a new build). Note: an
+  embedded token is extractable from the APK — it grants read-only access to this repository's
+  contents only; revoke/rotate it in GitHub settings if abused and rebuild.
+- **Voice guidance fixed**: the announcement now targets the *upcoming* manoeuvre (the next step,
+  e.g. "Dans 69 mètres, tournez à gauche sur Rue des Ramoneds" at route start) instead of the
+  step already being driven, and the next instruction is spoken immediately whenever a step becomes
+  active — including "Continuez sur D 976" style straight/continue steps right after a turn — then
+  again at 450 m / 150 m / at the turn.
+- **Planner**: removed the "Type a destination to plan a route …" hint card.
+## 0.10-hotfix-1 — 2026-12-21 (hotfix on 0.10: update check for the private repo)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.10-hotfix-1-arm64-v8a.apk` (15 671 195 B, SHA-256 `61E22D0B3C8535FE923FFBF63196747876C3623948B3614DEC71BB73EF9DCF22`) · `dist/RadarWay-0.10-hotfix-1-armeabi-v7a.apk` (`F3B1EC11…D68B`) · `dist/RadarWay-0.10-hotfix-1-x86_64.apk` (`CB580A23…AD03`) · `dist/RadarWay-0.10-hotfix-1-universal.apk` (`EDAF635D…709D`) |
+| Debug APK | `dist/RadarWay-dev-0.10-hotfix-1.apk` (72 132 435 B) |
+| Package | `com.radarway.app` · versionName `0.10-hotfix-1` · versionCode 13 · minSdk 23 · target/compileSdk 36 |
+| Tests | 388 unit tests, 0 failed |
+
+The update check can now read this **private** repository: a GitHub token entered in
+Settings › About & licences › "GitHub token (private repo, optional)" is sent as
+`Authorization: Bearer …` on the latest-release request (never logged, stored only on the phone).
+Leave it blank for public repos. Create a fine-grained PAT limited to this repository with
+read-only "Contents" access (classic `repo` scope also works but is broader).
+## 0.10 — 2026-12-21 (feature release: foreground service, POI search, voice guidance, release builds)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.10-arm64-v8a.apk` (15 671 182 B) · `dist/RadarWay-0.10-armeabi-v7a.apk` (12 245 570 B) · `dist/RadarWay-0.10-x86_64.apk` (16 257 382 B) · `dist/RadarWay-0.10-universal.apk` (52 533 058 B) |
+| SHA-256 | arm64-v8a `2E8FCBF621AB038B37007995F20B6B4F74095D6DC3D403281F823B9D36E9198E` · armeabi-v7a `D598BB2E3B0B1D82C28219F40A4C0333507E6B1D84EE8CE903FCCA2042245284` · x86_64 `96D9AB06B528D3C2348B6FD0F325E47CF611CB6ED1FC493B99A2AC7DDD143D72` · universal `C4BDB98311C98D2E89C26F09DC45FD03FF151E785DC167C8D03D7F34D1501769` |
+| Debug APK | `dist/RadarWay-dev-0.10.apk` (71 730 284 B) · `com.radarway.app.dev` · versionName `0.10-dev` |
+| Release package | `com.radarway.app` · versionName `0.10` · versionCode 12 · minSdk 23 · targetSdk/compileSdk 36 · signed with the RadarWay release key (CN=RadarWay, cert SHA-256 `c238dab56baecf5cd9f02ed652312330ae102a5c7b1f47b7531710c189ba64ad`) |
+| Tests | 386 unit tests, 0 failed (`testDebugUnitTest`) |
+
+Install the APK matching the phone's ABI (almost every recent phone is `arm64-v8a`):
+
+```powershell
+adb install -r dist\RadarWay-0.10-arm64-v8a.apk
+```
+
+### Changes
+
+- **Foreground service** (`service/DriveService.kt`, `DriveNotification.kt`): location, alerts and
+  navigation keep running while the app is in the background; persistent notification shows the
+  current instruction (or "watching for alerts") plus speed / speed limit, updates once a second,
+  has a **Stop** action (stops location tracking too) and opens the app on tap. New permissions:
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`.
+- **Keep screen on**: while RadarWay is in front the display stays on (`FLAG_KEEP_SCREEN_ON`),
+  toggle in Settings › Map & display.
+- **First-run onboarding** (`ui/OnboardingScreen.kt`): explains precise location, notifications
+  and battery optimisation with status cards + buttons; shown until "Start driving / Continue".
+- **POI search & ranking**: Photon + Nominatim + a new **Overpass POI** source
+  (`nav/OverpassPoiClient.kt`) queried concurrently, merged and ranked by `nav/PlaceRanking.kt`
+  (exact name ≫ prefix ≫ contains, city/town/village kind bonus, distance penalty, near-duplicate
+  merge). Searching "Sens" now puts the city of Sens first. `Place` gained `kind` + `importance`.
+- **Voice guidance (TTS, opt-in)** (`nav/VoiceGuidance.kt`, `audio/TtsSpeaker.kt`): announces the
+  manoeuvre ≈450 m before, again at 150 m, at the turn and on arrival; picks the highest-quality
+  installed voice of the language (neural/network voices preferred; offline wins ties); Settings
+  voice picker + "Test voice".
+- **Directions language**: new setting (Français, English, Deutsch, Español, Italiano, Português,
+  Nederlands, Polski) applied to the Valhalla instructions (`directions_options.language`) and to
+  the spoken guidance (voice + phrase templates). The UI stays English for now.
+- **Update check** (`data/UpdateChecker.kt`): reads the GitHub "latest release" API (or a simple
+  JSON manifest), compares versions (`0.10` > `0.9`, `-hotfix-N` ordering), shows an "Update
+  available" banner on the map and a "Check for updates" button in Settings › About.
+- **Release engineering**: release signing from the environment (`RADARWAY_KEYSTORE_FILE`,
+  `RADARWAY_KEYSTORE_PASSWORD`, `RADARWAY_KEY_ALIAS`, `RADARWAY_KEY_PASSWORD`), R8 code shrinking +
+  resource shrinking, per-ABI splits and a `packageReleaseApk` Gradle task. The signed release
+  APKs are 12–16 MB per ABI (universal 52 MB) instead of the 71 MB debug APK.
+- **UI fixes from feedback**: the trip editor is back to the 0.9 glass card (chevrons, red pin)
+  with a full-width "Add a stop" pill; the route option cards are back to the compact 0.8 design
+  (kind icon, description, duration right, badges row).
+## 0.9-hotfix-1 — 2026-12-21 (hotfix on 0.9)
+
+| | |
+|---|---|
+| APK | [`dist/RadarWay-dev-0.9-hotfix-1.apk`](dist/RadarWay-dev-0.9-hotfix-1.apk) |
+| Size | 71 631 039 bytes |
+| SHA-256 | `FCEF9E6E5096FB6797E9EC8857674D18B1F4C386D6107D445097A6CAD1F23DE5` |
+| Package | `com.radarway.app.dev` · versionName `0.9-hotfix-1-dev` · versionCode 11 · minSdk 23 · targetSdk/compileSdk 36 |
+| Signing | debug-signed |
+| Tests | 324 unit tests, 0 failed |
+
+Hotfix: the redesigned trip card in the route planner looked cluttered. Restored the 0.8 trip
+card visuals (solid 18 dp surface, 14 dp padding, 10 dp dots, "Change / Edit" text buttons, thin
+dividers, "+ Add a stop" / "Use my location" outlined buttons) while keeping the 0.9 interaction:
+the whole FROM / STOP / TO row is still tappable and opens the search for that field.
+The rest of the planner (route cards, mode pill, auto-routing) is unchanged.
+## 0.9 — 2026-12-20 (reskin, first release of this fork)
+
+| | |
+|---|---|
+| APK | [`dist/RadarWay-dev-0.9.apk`](dist/RadarWay-dev-0.9.apk) |
+| Size | 71 614 646 bytes |
+| SHA-256 | `FDA6D6A1FD0980464868592CF017E6B32F45E365ED12E1127D98684EB52DA366` |
+| Package | `com.radarway.app.dev` · versionName `0.9-dev` · versionCode 10 · minSdk 23 · targetSdk/compileSdk 36 |
+| Signing | debug-signed (installable with `adb install -r`) |
+| Tests | 324 unit tests, 0 failed (`testDebugUnitTest`) |
+
+Install:
+
+```powershell
+adb install -r dist\RadarWay-dev-0.9.apk
+```
+
+### Changes
+
+- **Shared design system** (`ui/Design.kt`): glass panels, round glyph buttons, chips, pill
+  buttons, trip field rows; all colours from the Material theme so the day and night palettes both
+  work.
+- **Route planner redesign** (`ui/NavigationScreen.kt`): one trip card with tappable **From**,
+  **To** and stop rows (tap a row to search that field — the separate search bar is gone),
+  Drive/Walk segmented pill, auto-routing with a 250 ms debounce (with a manual
+  Find/Refresh routes button), Google-Maps-style route cards (big duration, "via …", toll/risk
+  chips, selected accent border), collapsible steps, full-width pill "Start navigation".
+- **Map HUD redesign** (`MainActivity.kt`): floating "Where to?" search pill (replaces the bottom
+  Navigate button), Waze-style navigation banner (56 dp manoeuvre badge, big distance, THEN row,
+  ETA row, Stop pill), glass status chips (SABRE, risk, permissions) + round recenter/report/
+  settings buttons, Google-Maps-like speed cluster with a speed-limit sign, restyled nearby-alerts
+  card and police/camera hazard banner.
+- **Manoeuvre glyph fix** (`ui/ManeuverGlyph.kt`): Valhalla start types 1–3 show the straight
+  arrow instead of the ring glyph that looked like an empty circle in the banner.
+- **Settings and Quick report reskinned** (`ui/SettingsScreen.kt`, `ui/ReportScreen.kt`):
+  collapsible glass category cards with animated chevrons, chips/steppers, report type tiles;
+  all behaviour and callbacks unchanged.
+
+### Notes
+
+- Built from the fork source in a sandbox-writable mirror of this folder; the APK is copied back
+  into `dist/`.
+- Not device-tested in this release (unit tests + build only).

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Signage night ink, mirrors ui/Theme.kt background #0F1214. -->
+    <color name="rw_window_background">#0F1214</color>
+</resources>

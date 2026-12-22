@@ -1,4 +1,241 @@
-# RadarWay — prototype summary (run 2, v0.8)
+# RadarWay — reskin fork summary (v0.17-hotfix-1)
+
+**Artifact (this fork, 0.17-hotfix-1):** `dist/RadarWay-0.17-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.17-hotfix-1.apk`;
+versionName `0.17-hotfix-1` · versionCode 27 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+(Previous releases: 0.17 versionCode 26, 0.16-hotfix-1 versionCode 25.)
+
+## v0.17-hotfix-1 — hotfix (POI index download)
+
+- **Settings → About & licences → Download index failed** in 0.17: the release lookup sent
+  `Accept: application/octet-stream` to the GitHub releases list (GitHub answers **415**) and the
+  `.sha256` asset was fetched without following GitHub's 302 to the signed storage URL (the
+  `Accept` mix made GitHub answer with JSON metadata instead of the file). Now the releases list
+  is fetched as JSON (`Accept: application/vnd.github+json`) and release assets go through
+  `UpdateDownloader.openWithRedirects` (octet-stream, redirect followed, token dropped on the host
+  change). Verified against the live `poi-fr-2026.12` release: list 200 JSON → asset 302 →
+  signed URL 200 with the digest. `PoiIndexManagerTest` added.
+
+## v0.17 — French search refactor: intent router, offline POI index, no live Overpass
+
+- **`nav/SearchText.kt`** — one folding everywhere: NFD strip marks, `œ→oe` / `æ→ae`,
+  lower-case, punctuation → single space, LIKE escaping; also splits a trailing location hint
+  ("pharmacie près de Sens" → body + `sens`), strips proximity fillers ("à proximité", "près de moi")
+  and leading politeness ("je cherche une").
+- **`nav/FrenchSynonyms.kt`** — 41-category FR/EN synonym table mapping category terms to OSM tags
+  (`fuel` → `amenity=fuel`, `charging` → `amenity=charging_station`, …), with guards
+  (`poste de secours` stays a named query) and longest-whole-word matching;
+  `SearchCategories` is now a thin delegating view over it (same results as before for the legacy
+  call sites in `PhotonClient` / `PlaceRanking`).
+- **`nav/IntentRouter.kt`** — `SearchIntent`: `Category(categoryIds, nameFilter, locationHint, pure)`
+  / `Named` / `TooShort`. "boulangerie Marie" → bakery + name filter `marie`,
+  "pharmacie près de Sens" → pharmacy + hint `sens`, "station service" → fuel, brands and
+  addresses stay `Named`.
+- **`nav/PoiIndex.kt` + `nav/PoiIndexQueries.kt` + `data/SqlitePoiIndex.kt`** — read-only SQLite
+  reader over the R*Tree (`bboxAround`, corridor boxes + `route_boxes` temp table, name filter,
+  exact haversine / polyline distance in Kotlin, de-dup + sort), `NoPoiIndex` when no file,
+  `data/ManagedPoiIndex.kt` re-opens when the file changes, `PRAGMA user_version` + `meta`
+  validation, R*Tree capability probe with a `pois(lat, lon)` fallback.
+- **`nav/PlaceSearch.kt`** — routes via `IntentRouter`: category + index installed → answered
+  by the index with **zero network calls** (a location hint costs one Photon lookup and becomes the
+  search centre); named/address or no index → Photon (+ Nominatim 3+ chars). A residual name filter
+  that matches nothing is dropped once; empty index result is a success ("nothing found"), not a
+  failure. **Live Overpass is gone from the search path** (`OverpassPoiClient` deleted; the speed
+  limit lookup keeps its own OSM/Overpass client).
+- **`data/PoiIndexManager.kt` + `PoiIndexReleases`** — newest `poi-fr-*` GitHub release → download
+  `radarway-poi-fr.db.gz`, verify `.sha256`, gunzip, validate with `SqlitePoiIndex.open`, atomic
+  swap, delete; Settings → About & licences → **Offline places index** (data date + POI count,
+  Download/Update/Delete, "Use the offline index" switch `AppSettings.offlinePoiIndexEnabled`).
+- **`tools/search-index/`** — `categories.json` (41 categories, `tier` 1/2), `schema.sql`
+  (POIs + R*Tree + triggers), `build_poi_index.py` (pyosmium `FileProcessor` + C++ `KeyFilter`:
+  130× faster than a `SimpleHandler`), `README.md`. Measured on the 2026-12-22 Geofabrik France
+  extract (4.9 GB, 31 min): all tiers 3 010 558 POIs / 680 MB; Tier A build ~0.9 M POIs.
+- 678 unit tests (51 suites) green, including `IntentRouterTest`, `SearchTextTest`,
+  `PoiIndexQueriesTest`, `PoiIndexReleasesTest`, `SearchCategoriesParityTest`
+  (`categories.json` ↔ `FrenchSynonyms`) and the rewritten `PlaceSearchTest` (local-index path,
+  location hint, corridor, no-index fallback).
+
+## Traffic feed — TomTom shared sheet → Valhalla (tooling, 2026-12-22; no APK change)
+
+- **`tools/traffic/tomtom_sheet.py`** — the only TomTom caller: polls the **Traffic Flow vector
+  tiles** ("relative" = current / free-flow speed), decodes them to a compact segment list and
+  publishes **one shared sheet** (`sheet.json.gz` + `manifest.json`) so neither Valhalla nor the app
+  ever queries TomTom. Freemium = 50 000 tile requests/day; `DEFAULT_PLAN` = `france-z8` (56 tiles,
+  `min_age` 600 s) + `yonne-z10` (36 tiles, 120 s) ≈ 34 000 req/day (75 % of a 45 000 budget),
+  sheet ≈ 6.3 MB gz / 210 000 segments. Decoded tiles cached on disk + `If-None-Match`; sheet
+  rewritten at most every 120 s when a tile changed; France polygon filter (the bbox otherwise pulls
+  southern England, Belgium, Germany, Switzerland, Italy, Spain); `--loop --sleep 60` for a systemd
+  service.
+- **`tools/traffic/build_valhalla_traffic.py`** — sheet → Valhalla **predicted-traffic CSV**
+  (`<level>/<tile 3+3>.csv`, rows `edge_id,freeflow,constrained`, uint8 km/h): one sample per
+  congested segment (`relative < 0.85`), batched `/locate` (25 locations/request) + a
+  point → graph-edge cache, heading ±75° and ≤ 35 m snap; `freeflow = base speed`,
+  `constrained = clamp(base × relative, 5, base)`.
+- Two bugs found and fixed: `mapbox_vector_tile.decode()` flips y by default (every segment was
+  mirrored inside its tile — median snap 110 m → 3.5 m with `y_coord_down: True`); Valhalla
+  `/locate` answers a **JSON array**, not an object. On a France-only subset: 1 539 congested
+  segments → 784 graph edges in 54 locate requests.
+- **Live on server1** (hosted by the infra agent, 2026-12-22): `/srv/radarway-traffic/{tools,sheet,venv}`
+  + key at `/etc/radarway/tomtom-api.txt`; `radarway-traffic-poller.service` runs the sheet poller
+  (`--loop --sleep 60`, 211 404 segments / 92 requests / 6.3 MB); `radarway-traffic-ingest.timer`
+  runs the chain every 30 min: CSV build (~3 s, warm locate cache, 166 `/locate` calls) → reset
+  `valhalla_tiles` to the pristine pre-traffic copy → `valhalla_add_predicted_traffic -c
+  /custom_files/valhalla.json -t /custom_files/traffic_csv` (22 760 directed edges) → rebuild the
+  tile tar + `docker restart valhalla` (~15 s, RAM peak 6.6 GB). The pristine reset is needed
+  because the CSV only carries congested edges: without it an edge that cleared up would keep its
+  old constrained speed.
+- **Verified on the public endpoint** (Paris→Sens, 126.6 km): `date_time` 03:00 = 6 318 s,
+  08:00 / 16:30 / none = 7 423 s — `GraphTile::GetSpeed` uses `constrained_flow_speed` 07–19 local
+  and `free_flow_speed` at night, so the Settings switch now moves the ETA (+17 % here).
+- Not done: no app-side traffic overlay and no static URL for `sheet.json.gz` (offered by infra if
+  wanted); no live `traffic.tar` (Valhalla ships no builder for it).
+
+## v0.16-hotfix-1 — hotfix
+
+- Settings → Navigation → **Traffic-aware routing** switch (`AppSettings.trafficAwareRouting`, default on): controls whether driving route requests carry `date_time` (time-dependent routing in Valhalla); wired via `ValhallaRouter.trafficAware` + a DriveEngine settings collector; hint text + unit tests.
+
+## v0.16 additions — self-hosted Valhalla, direction filter, ETA calibration
+
+- **Self-hosted Valhalla** (`nav/ValhallaRouter.kt`): default endpoint `https://valhalla.snassyyy.eu/route`
+  (France tiles, Valhalla 3.9.3, server1), public `valhalla1.openstreetmap.de` kept as automatic fallback;
+  driving requests carry `date_time` (type 1, local `YYYY-MM-DDTHH:MM`) for time-dependent routing.
+- **Opposite-direction alert filter** (`core/DirectionMath.kt`): SABRE heading within 90° when present,
+  else bearing within 100° while moving (≥ 5 m/s); wired before `proximityEngine.evaluate` in DriveEngine.
+- **Learned ETA calibration** (`nav/EtaCalibration.kt`): EWMA (α 0.3, ratio 0.5..2.0, trips ≥ 240 s, factor
+  clamped 0.8..1.35), stored in `AppSettings.etaFactor` / `etaSamples`, applied via
+  `RouteMath.calibrate(…, timeFactor)` / `buildOptions(timeFactor = …)` (planner + reroute) and recorded at
+  arrival in DriveEngine.
+- 613 unit tests green (46 suites).
+
+## v0.15-hotfix-1 — hotfix
+
+- Alert info card auto-closes after an accepted **STILL THERE** / **NOT HERE** answer (one tap less while driving): `onHere` / `onNotHere` return `Boolean`; the sheet callbacks clear `selectedAlertKey` on success.
+
+## v0.15 additions — "Signage" theme (UI candidate C)
+
+- **Palette** (`ui/Theme.kt`): daylight = paper `#EAE6DC`, white plates, ink `#101418` (outline/text), sign blue `#1E4FD8`, yellow `#FFD23F`, red `#D93025`, green `#1E8E4E`; night = inverted Signage (ink `#0F1214`/`#171B1F`, cream `#F2ECDD` outline & text, blue `#6E9BFF`). `LevelColors` moved to the signage colours; `DynamicTheme` day weather tint softened so paper stays a light background.
+- **Design system** (`ui/Design.kt`): `GlassPanel` = sign plate (solid, 2 dp ink border, 3 dp hard ink shadow; `color = primary` → blue board), `RoundGlyphButton` = 46 dp square tile, `RWChip` = uppercase tag, `RWPrimaryButton` = blue plate, `RWSectionLabel` = uppercase ink heading, `SignShadowBox` for custom plates.
+- **HUD** (`MainActivity.kt`): top = status tags + tile column; bottom stack = Now Playing plate, hazard card (level-coloured icon tile + 52 dp HERE / NOT HERE plates), nearby-alerts plate, dock (38 sp speed, limit roundel, blue "WHERE TO?" plate when free driving / ETA block when navigating); navigation card = sign-blue board with white manoeuvre tile, 34 sp distance, STOP plate, THEN row, lanes, ETA; collapsed hazard chip = rotated diamond with 2 dp ink outline.
+- **Map** (`map/SignageStyle.kt` new, wired in `RadarWayMapController`): paper day style and ink night style (Liberty JSON transform, buildings below roads), sign-blue route + white casing / `#6E9BFF` at night, new cursor disc, pins, radar badges and alert roundels (`MapSymbols`, `MapMarkers`); 10 `SignageStyleTest` cases.
+- **Screens**: Settings, Plan a route, Quick report, alert info sheet, spoken directions, onboarding and Now Playing restyled to plates / ink borders / hard shadows; sign switches 44×26.
+- **Now Playing layering fix**: banner + handle moved into the bottom HUD stack and composed before the overlays/sheets/scrims → no longer painted over Settings / Report / Navigate / alert sheet / voice sheet / onboarding.
+- **Report header fix**: the local `SignButton` helpers (ReportScreen + NavigationScreen) hugged their label with a wrap-content Surface — before, `fillMaxSize()` made the "← CATEGORIES" plate grab the whole row, squeezing the group title to a vertical 1-character column and leaving a huge blank gap.
+- **System bars**: dark icons by day, light at night; window background = paper / ink (`values` / `values-night` `colors.xml`).
+- 576 unit tests green (44 suites).
+
+## v0.14-hotfix-1 — hotfix
+
+- **Album cover in the Now Playing banner**: `NowPlaying.art` (Bitmap from `MediaSessionHub.artworkOf`,
+  `METADATA_KEY_ALBUM_ART` else `METADATA_KEY_ART`, downscaled ≤ 192 px), rendered 54 dp / 12 dp radius on
+  the left, music-note fallback when the player has no artwork.
+- **Banner redesign**: title row + collapse chevron; cover · artist · `elapsed / total` with progress bar ·
+  compact previous / play-pause / next. Verified on the phone over adb (YT Music Morphe).
+- **UI candidates** (`design/`): `ui-candidate-b.html` "Night drive" (solid surfaces, bottom dock, driver card),
+  `ui-candidate-c.html` "Signage" (daylight paper map, road-sign plates), `ui-candidate-d.html` "Reach"
+  (ergonomics: bottom thumb zone, ≥ 56 px targets, shape-coded alerts); renders `ui-b-01.png`, `ui-c-01.png`, `ui-d-01.png`.
+
+## v0.14 additions
+
+- Music / Now Playing: `media/MediaSessionHub.kt` (MediaSessionManager active-sessions listener, metadata/playback callbacks, transport controls, `bannerToken` on track change, position/duration + extrapolation), `media/MediaListenerService.kt` (Notification access entry, manifest service), `media/NowPlaying.kt` (`NowPlaying`, `TransportActions.fromMask`, `NowPlayingFormat`), `ui/NowPlayingBanner.kt` (`NowPlayingBanner` with timestamps + progress bar + collapse, `NowPlayingHandle` pill above the speed card), setting `nowPlayingBanner` (Settings → Music card with Notification-access status/Allow button).
+- Hazards: `HazardBanner` shows ~6 s on nearest police/camera change (free driving) or when the new `HazardSideChip` is tapped, then collapses to the chip on the left edge; `ProximityPanel` is now a single compact row (nearest alert + count + mute, tap opens the alert info card).
+- 566 unit tests green.
+
+## v0.13-hotfix-2 — hotfix
+
+- Turn arrow redrawn as a polygon along the route geometry: `map/TurnArrowShape.arrowPolygon` (shaft 2.2 w behind the vertex + 0.9 w corner + 1.5 w head at 1.7 w width), `MapMarkers.buildTurnArrowFeatureCollection`, `RadarWayMapController.showTurnArrow(geometry, maneuverIndex, zoom)` with `routeWidthDp`/`metersPerPixel`, fill + outline layers on `SOURCE_MANEUVER` (symbol icon layer removed), `NavHud.maneuverIndex`, MainActivity cursor loop passes the live route geometry + eased auto zoom. Verified on device via adb.
+
+## v0.13-hotfix-1 — hotfix
+
+- On-road turn arrows: chunky 96 px glyph (30 px stroke, wider arrowhead, dark halo); `RadarWayMapController.attach(..., density)` sizes the icon as route width (dp) × density ÷ stroke so the white arrow matches the route width exactly; anchor centred, rotated to the approach heading.
+
+## v0.13 additions
+
+- Spoken directions sheet on the map: `ui/SpokenDirectionsSheet.kt` (`SpokenDirectionsPanel`), `VoiceMode` + `AppSettings.voiceMode` / `withVoiceMode`, `voiceLessChatty`; `VoiceAnnouncer.onProgress(..., lessChatty)` skips the far cue.
+- Alert info card: `core/AlertInfoFormat.kt`, `ui/AlertInfoSheet.kt`, tap handler in `RadarWayMapController.onAlertTap` (dedupe key from `properties.id`), `DriveEngine.alertByKey`, wired in MainActivity (scrim + sheet).
+- Avoid road closures: `avoidRoadClosures` setting (Settings → Navigation), `AlertType.isRoadClosure`, `nav/ClosureMath.kt`, `RouteQuery.excludeLocations` → Valhalla `exclude_locations`, planner filtering, in-nav automatic re-route (`DriveEngine.rerouteActive`).
+- POI search: `nav/SearchCategories.kt` expanded keyword/category table + `photonTag`, `nav/OverpassPoiClient.kt` text clauses (name/brand/operator, accent-flexible regex, brand/operator name fallback, larger pool), `PhotonClient` `osm_tag`, `PlaceRanking` keeps category POIs.
+- Dynamic zoom: `map/AutoZoom.kt` (limit-driven zoom buckets, eased), `followCamera` honours the explicit zoom, cursor loop passes the eased zoom.
+- Bigger on-road turn arrows (MapSymbols 1.7× glyph + layer icon size).
+- Theme: single night flag + dynamic palette resolved in `RadarWayApp` (UI and map agree); `SunMath.season` + seasonal tint in `DynamicTheme`.
+- On-road fixes: no stationary low-power location downgrade; `NavMath.progress` off-route distance to segments (not vertices); `core/SpeedFilter.kt` rejects GPS speed spikes; `ui/ManeuverGlyph.kt` renders Material Symbols on a 960 viewport (+960 Y translation) so banner/steps/lane arrows appear; maneuver SVG viewBox fixed.
+- 552 unit tests green.
+
+## v0.12 additions
+
+- In-app update download & install: `UpdateChecker` keeps every `.apk` asset (`apiUrl`, `size`), `pickApk(SupportedAbis)`; `data/UpdateDownloader.kt` streams the APK (token-authenticated GitHub asset API, redirects without forwarding auth to storage hosts, progress, size check, `.part` temp file); `update/ApkInstaller.kt` opens the system installer via FileProvider (`res/xml/file_paths.xml`, `REQUEST_INSTALL_PACKAGES`, unknown-sources settings fallback); DriveEngine exposes `updateDownload`/`downloadUpdate()`; update banner + Settings → About show progress and "Install vX".
+- Voice alerts: `AlertVoiceAnnouncer` announces camera/police once, at the YELLOW threshold passed by the engine (`settings.yellowDistanceMeters`), no far/near tiers; settings hint updated.
+- Search: `PlaceSearch` retries empty/failed sources once (injectable `retryDelayMs`), returns `SearchOutcome(places, anySourceSucceeded, allSourcesFailed)`; planner shows "Search failed — check your connection" + Retry button (`searchNonce`), 20 s outer timeout; `PlaceSearchTest` (8 cases).
+- Navigation HUD/map: banner shows the upcoming manoeuvre (instruction + arrow + distance aligned), THEN row has a glyph; on-road white turn arrow (`MapSymbols.createManeuverIcon` transparent + halo, `rotation` property, `TurnArrowMath.approachHeadingDeg`, live `engine.navHud.value` in the cursor loop, de-duplicated `showManeuverMarker`).
+- Home/Work: editable/removable shortcuts (search result buttons, SAVED PLACES list with Change/Remove, RECENT SEARCHES only in search; planner shows only Home/Work chips; Home/Work picks no longer add to recents).
+- Battery: cursor/map loop wrapped in `repeatOnLifecycle(STARTED)`, snapping skipped when not moving, relevance filter cached (20 m / 20° / list identity), risk snapshot only on 25 m movement or input change, weather poll only on the Dynamic theme.
+- 482 unit tests green.
+
+## v0.11 additions
+
+- Application-scoped `DriveEngine` (+ `RadarWayApplication`): all background loops moved out of Compose/MainActivity; foreground service keeps them alive; PiP on Home while navigating (HUD hidden in PiP).
+- Lane guidance (`nav/LaneGuidance.kt`) parsed from Valhalla intersections: lane arrows + exit sign in the NavBanner, on-map turn-arrow marker (`RadarWayMapController.showManeuverMarker`).
+- Alternative routes on the map (deep blue, tappable → switch route) + compared ETA on route cards.
+- Search: `SearchCategories` (FR/EN category → Overpass tag filters), corridor search along the route (`OverpassPoiClient.searchAlong`), `RecentPlacesStore` (Home/Work/recents chips in the planner).
+- Report screen: 3 category cards → expand → tap type → sends and closes.
+- Hazard banner "Confirmed/Reported … ago"; voice alerts (`nav/AlertVoice.kt`, 800 m/300 m tiers, camera speed limit, opt-in outside navigation), TTS audio-focus ducking, reroute/recalculated announcements.
+- Battery/motion: `DriverLocationProvider.setLowPowerMode` (5 s/balanced after 30 s < 2 km/h, back at 7 km/h); notification only re-posted when changed.
+- Themes: `ThemeMode` AUTO = sunset (`core/SunMath.kt`), new DYNAMIC palette from day phase + Open-Meteo weather (`data/WeatherClient.kt`, `DynamicTheme`), night screen dimming.
+- Radar: `AlertType.SECTION_CONTROL` (average-speed cameras) + icon; dataset verified current (gouv 2025-12-30, identical hash).
+- Android Auto: `car/RadarWayCarAppService` + `RadarWayCarSession` (NavigationTemplate, Car App Library), manifest + `automotive_app_desc`.
+- 459 unit tests green.
+
+## v0.10 additions — foreground service, POI search, voice, release builds
+
+- **Foreground service** (`service/DriveService.kt` + `DriveNotification.kt`): the app keeps
+  tracking in the background; persistent notification with instruction / status / speed (1 Hz,
+  silent channel), Stop action, tap opens the app. MainActivity no longer stops the location
+  provider in `onStop`; manifest gains `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`,
+  `POST_NOTIFICATIONS` and the `location`-typed service.
+- **Keep screen on** while the app is open (`FLAG_KEEP_SCREEN_ON`, setting `keepScreenOn`).
+- **Onboarding** (`ui/OnboardingScreen.kt`): first-run permission/status cards for precise
+  location, notifications and battery optimisation; `settings.onboardingDone` gates it.
+- **Search** — `PlaceSearch` (Photon + Nominatim + new `OverpassPoiClient`), `PlaceRanking`
+  (name match ≫ kind bonus ≫ distance; "Sens" → city first), `Place.kind` / `Place.importance`.
+- **Voice guidance (TTS, opt-in)** — `VoiceAnnouncer` (tiers 450 m / 150 m / now / arrival, French
+  by default, per-language templates) + `TtsSpeaker` (best-quality voice ranking, per-language
+  voice list, picker + test in Settings).
+- **Directions language** setting (`DirectionsLanguage`: fr-FR, en-US, de-DE, es-ES, it-IT, pt-PT,
+  nl-NL, pl-PL) wired to `ValhallaRouter.language` and the voice guidance.
+- **Update check** — `UpdateChecker` / `VersionMath` (GitHub latest release JSON or manifest),
+  banner on the map, "Check for updates" in Settings › About (`settings.updateCheckUrl`).
+- **Release engineering** — env-driven release signing, R8 + resource shrinking, ABI splits,
+  `packageReleaseApk` task; signed release APKs 12–16 MB per ABI.
+- **Planner feedback fixes** — trip card back to the 0.9 glass look with a new "Add a stop" pill;
+  route option cards back to the compact 0.8 design.
+
+**Artifact (this fork, 0.9):** [`dist/RadarWay-dev-0.9.apk`](../dist/RadarWay-dev-0.9.apk)
+`com.radarway.app.dev` · versionName `0.9-dev` · versionCode 10 · minSdk 23 · targetSdk/compileSdk 36 · debug-signed · SHA-256 `FDA6D6A1FD0980464868592CF017E6B32F45E365ED12E1127D98684EB52DA366`. See `RELEASES.md`.
+
+**Hotfix 0.9-hotfix-1:** the planned trip card went back to the 0.8 look (solid 18 dp card, dots,
+Change/Edit text buttons, outlined Add a stop / Use my location) — the FROM / STOP / TO rows stay
+tappable. APK `dist/RadarWay-dev-0.9-hotfix-1.apk` (versionCode 11), SHA-256 `FCEF9E6E…F23DE5`.
+## v0.9 additions — UI redesign (Waze × Google Maps)
+
+- **Design system** (`ui/Design.kt`): `GlassPanel`, `RoundGlyphButton`, `RWChip`, `RWSectionLabel`,
+  `RWPrimaryButton`, `TripFieldRow` + `RW` tokens (22 dp cards, 16 dp panels, pill buttons). All
+  colours come from `MaterialTheme.colorScheme`, so day and night themes both work.
+- **Planner** (`ui/NavigationScreen.kt`): the trip editor is one glass card with tappable FROM /
+  STOP / TO rows (tap a row → search that field; the separate search bar is gone), "+ Add stop" /
+  "Use my location" at its foot; Drive/Walk segmented pill; Avoid tolls / Lowest risk chips;
+  **auto-routing** (250 ms debounce, generation counter drops stale answers, GPS drift < 50 m does
+  not re-route) plus a manual Find/Refresh button; Google-Maps-style route cards (big duration,
+  distance, "via …", kind chip, toll chip via `TollMath`, risk chip, accent border when selected);
+  collapsible steps; full-width pill "Start navigation".
+- **Map HUD** (`MainActivity.kt`): "Where to?" search pill at the top (replaced the bottom
+  Navigate button), Waze-style nav banner (56 dp manoeuvre badge, 26 sp distance, instruction,
+  THEN row, duration/dist/ETA row, Stop pill, OFF ROUTE chip), glass status chips for SABRE / risk /
+  permissions / mock, round recenter/report/settings buttons, Google-Maps-like speed cluster
+  (speed + road name + speed-limit sign, red when overspeeding), restyled nearby-alerts card and
+  hazard banner.
+- **Manoeuvre glyph**: Valhalla start types 1–3 draw the straight arrow instead of the ring glyph
+  (looked like an empty circle in the banner).
+- **Settings + Quick report reskinned**: glass category cards with rotating chevrons, chips and
+  pill steppers, report type tiles — every callback and string unchanged.
 
 ## v0.8 additions (from on-road testing)
 

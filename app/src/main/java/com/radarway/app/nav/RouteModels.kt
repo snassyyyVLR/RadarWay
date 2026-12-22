@@ -28,7 +28,9 @@ data class RouteStep(
     val type: Int = 0,
     val verbalInstruction: String = "",
     /** True when this manoeuvre runs on a toll road (Valhalla `maneuver.toll`). */
-    val toll: Boolean = false
+    val toll: Boolean = false,
+    /** Lanes / exit sign of this manoeuvre (Valhalla `maneuver.intersections`). */
+    val laneGuidance: LaneGuidance = LaneGuidance()
 )
 
 /** A raw route returned by the routing back-end, before RadarWay classifies it. */
@@ -89,12 +91,18 @@ data class RoutePlan(
     fun option(kind: RouteKind): RouteOption? = options.firstOrNull { it.kind == kind }
 }
 
+/** Broad category of a search result, used by [PlaceRanking] and optionally by the UI. */
+enum class PlaceKind { CITY, TOWN, VILLAGE, HAMLET, SUBURB, STREET, POI, ADDRESS, OTHER }
+
 /** A geocoded place (search result or destination). */
 data class Place(
     val name: String,
     val displayName: String,
     val lat: Double,
-    val lon: Double
+    val lon: Double,
+    val kind: PlaceKind = PlaceKind.OTHER,
+    /** Source-provided importance (Nominatim/Photon), 0 when unknown; kept for ranking context. */
+    val importance: Double = 0.0
 ) {
     val latLon: LatLon get() = LatLon(lat, lon)
 }
@@ -105,7 +113,12 @@ data class RouteQuery(
     val stops: List<LatLon>,
     val mode: TravelMode,
     val avoidTolls: Boolean,
-    val alternatives: Int = 3
+    val alternatives: Int = 3,
+    /**
+     * Locations (closed roads, reported road closures) the router must avoid: sent to Valhalla as
+     * `exclude_locations`. Empty = no exclusion.
+     */
+    val excludeLocations: List<LatLon> = emptyList()
 )
 
 /**
@@ -125,12 +138,18 @@ object RouteMath {
     /** Fuel-saving and lowest-risk options are not allowed to be more than 35 % slower than the fastest route. */
     const val MAX_DETOUR_FACTOR: Double = 1.35
 
-    /** Applies the driving calibration to a candidate's durations (trip and steps). */
-    fun calibrate(candidate: RouteCandidate, mode: TravelMode): RouteCandidate {
+    /**
+     * Applies the driving calibration to a candidate's durations (trip and steps):
+     * `DRIVING_TIME_FACTOR × timeFactor`. [timeFactor] is the learned residual correction from
+     * [EtaCalibration] (1.0 = the factory factor only); invalid values fall back to 1.0.
+     */
+    fun calibrate(candidate: RouteCandidate, mode: TravelMode, timeFactor: Double = 1.0): RouteCandidate {
         if (mode != TravelMode.DRIVING) return candidate
+        val tf = if (timeFactor.isFinite() && timeFactor > 0.0) timeFactor else 1.0
+        val factor = DRIVING_TIME_FACTOR * tf
         return candidate.copy(
-            durationSeconds = candidate.durationSeconds * DRIVING_TIME_FACTOR,
-            steps = candidate.steps.map { it.copy(durationSeconds = it.durationSeconds * DRIVING_TIME_FACTOR) }
+            durationSeconds = candidate.durationSeconds * factor,
+            steps = candidate.steps.map { it.copy(durationSeconds = it.durationSeconds * factor) }
         )
     }
 
@@ -183,9 +202,10 @@ object RouteMath {
         mode: TravelMode,
         includeRisk: Boolean,
         avoidTolls: Boolean = false,
+        timeFactor: Double = 1.0,
         riskPer100Km: (RouteCandidate) -> Double
     ): List<RouteOption> {
-        val calibrated = dedupe(candidates.map { calibrate(it, mode) })
+        val calibrated = dedupe(candidates.map { calibrate(it, mode, timeFactor) })
         // "Avoid tolls": Valhalla's use_tolls=0 still leaks toll roads through its *alternates*, so
         // any toll-free candidate removes every tolled one from the options.
         val unique = if (avoidTolls && mode == TravelMode.DRIVING) {
