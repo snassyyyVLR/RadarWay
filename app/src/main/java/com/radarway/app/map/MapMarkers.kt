@@ -268,12 +268,12 @@ fun buildRingFeatureCollection(
     return featureCollection(features)
 }
 
-/** CSS hex colour of a proximity level, matching [com.radarway.app.map.MapSymbols.levelColor]. */
+/** CSS hex colour of a proximity level — the Signage LevelColors (ui/Theme.kt), shared with the map markers. */
 fun ringColorHex(level: ProximityLevel): String = when (level) {
-    ProximityLevel.RED -> "#FF1744"
-    ProximityLevel.ORANGE -> "#FF9100"
-    ProximityLevel.YELLOW -> "#FFD600"
-    ProximityLevel.GREEN -> "#00E676"
+    ProximityLevel.RED -> "#D93025"
+    ProximityLevel.ORANGE -> "#E8641B"
+    ProximityLevel.YELLOW -> "#E9B100"
+    ProximityLevel.GREEN -> "#1E8E4E"
 }
 
 /** GeoJSON `FeatureCollection` of `LineString` features, one per polyline in [lines]. */

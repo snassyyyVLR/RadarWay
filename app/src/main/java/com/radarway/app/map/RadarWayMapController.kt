@@ -21,14 +21,14 @@ import org.maplibre.android.style.sources.GeoJsonSource
 
 /**
  * Owns everything that touches the MapLibre map: the style (built from the bundled Liberty asset
- * by [NightStyle]), the marker images, the GeoJSON sources/layers and the camera.
+ * by [SignageStyle]), the marker images, the GeoJSON sources/layers and the camera.
  *
  * Layer order, bottom to top: proximity rings (fill, line), alternative routes, route casing,
  * route, destination pin, manoeuvre arrow, driver heading whisker, alert markers, radar badges,
  * driver cursor. Every RadarWay layer is appended on top of the whole base style
  * (`style.addLayer`), so nothing
  * in the base map — in particular buildings and labels — can draw over the roads' markers, the
- * cursor or the route. Buildings themselves are moved below the roads by [NightStyle].
+ * cursor or the route. Buildings themselves are moved below the roads by [SignageStyle].
  *
  * Threading: every public method must be called on the main thread. The class never blocks.
  */
@@ -146,9 +146,9 @@ class RadarWayMapController {
     // -----------------------------------------------------------------------------------------
 
     /**
-     * Attaches the map and loads RadarWay's style built from [libertyStyleJson] (the bundled
-     * OpenFreeMap Liberty style JSON): the night style when [night] is true, the day style
-     * otherwise.
+     * Attaches the map and loads RadarWay's Signage style built from [libertyStyleJson] (the
+     * bundled OpenFreeMap Liberty style JSON): the Signage night variant when [night] is true, the
+     * daylight paper variant otherwise.
      *
      * @param buildings2d initial value of the "2D buildings" setting.
      * @param night initial value of the night/day setting (resolved from [AppSettings.themeMode]).
@@ -236,7 +236,7 @@ class RadarWayMapController {
     }
 
     /**
-     * Switches between the night style and the day style (Liberty's own colours). Rebuilds and
+     * Switches between the Signage night variant and the Signage daylight style. Rebuilds and
      * reapplies the style only when the value actually changed; all data pushed so far is replayed
      * once the new style is ready. Safe to call before [attach] (the value is kept for it).
      */
@@ -252,15 +252,15 @@ class RadarWayMapController {
         nightApplied = night
         styleReady = false
         val json = try {
-            if (night) {
-                NightStyle.buildNightStyleJson(libertyJson, buildings2d)
-            } else {
-                NightStyle.buildDayStyleJson(libertyJson, buildings2d)
-            }
+            SignageStyle.buildSignageStyleJson(libertyJson, buildings2d, night)
         } catch (_: Throwable) {
             libertyJson
         }
         if (json.isBlank()) return
+        try {
+            mapLibreMap.uiSettings.setAttributionTintColor(SignageStyle.attributionTintColor(night))
+        } catch (_: Throwable) {
+        }
         try {
             mapLibreMap.setStyle(Style.Builder().fromJson(json)) { loaded -> onStyleLoaded(loaded) }
         } catch (_: Throwable) {
@@ -287,7 +287,7 @@ class RadarWayMapController {
         ui.setAttributionEnabled(false)
         ui.setAttributionGravity(Gravity.BOTTOM or Gravity.START)
         ui.setAttributionMargins(24, 24, 24, 24)
-        ui.setAttributionTintColor(0xFFB8C4D9.toInt())
+        ui.setAttributionTintColor(SignageStyle.attributionTintColor(nightApplied))
         ui.setLogoEnabled(false)
         ui.setRotateGesturesEnabled(true)
         ui.setTiltGesturesEnabled(true)
@@ -302,7 +302,7 @@ class RadarWayMapController {
     private fun onStyleLoaded(loaded: Style) {
         // Register every marker bitmap before any layer references it.
         try {
-            MapSymbols.registerMarkerImages(loaded)
+            MapSymbols.registerMarkerImages(loaded, nightApplied)
         } catch (_: Throwable) {
         }
         installSources(loaded)
@@ -335,6 +335,7 @@ class RadarWayMapController {
 
     /** Appends every RadarWay layer on top of the base style (see the class KDoc for the order). */
     private fun installLayers(style: Style) {
+        val night = nightApplied
         addLayer(style, LAYER_RINGS_FILL) {
             FillLayer(LAYER_RINGS_FILL, SOURCE_RINGS).withProperties(
                 PropertyFactory.fillColor(Expression.toColor(Expression.get("color"))),
@@ -345,13 +346,13 @@ class RadarWayMapController {
             LineLayer(LAYER_RINGS_LINE, SOURCE_RINGS).withProperties(
                 PropertyFactory.lineColor(Expression.toColor(Expression.get("color"))),
                 PropertyFactory.lineWidth(2.0f),
-                PropertyFactory.lineOpacity(0.95f)
+                PropertyFactory.lineOpacity(1.0f)
             )
         }
         addLayer(style, LAYER_ROUTE_ALT) {
             LineLayer(LAYER_ROUTE_ALT, SOURCE_ROUTE_ALT).withProperties(
-                // Deep blue, barely visible: alternatives sit under the cyan main route.
-                PropertyFactory.lineColor("#1E3A8A"),
+                // Dimmed Signage blue: alternatives sit under the main route.
+                PropertyFactory.lineColor(SignageStyle.alternativeRouteColor(night)),
                 PropertyFactory.lineWidth(zoomWidth(10.0, 3.0f, 15.0, 5.0f, 18.0, 7.0f)),
                 PropertyFactory.lineOpacity(0.55f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -360,7 +361,7 @@ class RadarWayMapController {
         }
         addLayer(style, LAYER_ROUTE_CASING) {
             LineLayer(LAYER_ROUTE_CASING, SOURCE_ROUTE).withProperties(
-                PropertyFactory.lineColor("#04202E"),
+                PropertyFactory.lineColor(SignageStyle.routeCasingColor(night)),
                 PropertyFactory.lineWidth(zoomWidth(10.0, 8f, 15.0, 14f, 18.0, 20f)),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
@@ -368,7 +369,7 @@ class RadarWayMapController {
         }
         addLayer(style, LAYER_ROUTE) {
             LineLayer(LAYER_ROUTE, SOURCE_ROUTE).withProperties(
-                PropertyFactory.lineColor("#00D1FF"),
+                PropertyFactory.lineColor(SignageStyle.routeColor(night)),
                 PropertyFactory.lineWidth(zoomWidth(10.0, 4.5f, 15.0, 8.5f, 18.0, 12f)),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
@@ -383,12 +384,12 @@ class RadarWayMapController {
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM)
             )
         }
-        // White turn arrow painted ON the route (a polygon built from the route's own geometry, so
-        // it is always glued to the road whatever the map rotation/zoom): dark outline first, then
-        // the white fill on top.
+        // Signage turn arrow painted ON the route (a polygon built from the route's own geometry,
+        // so it is always glued to the road whatever the map rotation/zoom): outline first, then
+        // the sign-blue fill on top.
         addLayer(style, LAYER_MANEUVER_OUTLINE) {
             LineLayer(LAYER_MANEUVER_OUTLINE, SOURCE_MANEUVER).withProperties(
-                PropertyFactory.lineColor("#04202E"),
+                PropertyFactory.lineColor(SignageStyle.turnArrowOutlineColor(night)),
                 PropertyFactory.lineWidth(zoomWidth(10.0, 1.8f, 15.0, 3.0f, 18.0, 4.4f)),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
@@ -396,13 +397,13 @@ class RadarWayMapController {
         }
         addLayer(style, LAYER_MANEUVER) {
             FillLayer(LAYER_MANEUVER, SOURCE_MANEUVER).withProperties(
-                PropertyFactory.fillColor("#FFFFFF"),
+                PropertyFactory.fillColor(SignageStyle.turnArrowFillColor(night)),
                 PropertyFactory.fillOpacity(1.0f)
             )
         }
         addLayer(style, LAYER_LINE) {
             LineLayer(LAYER_LINE, SOURCE_LINE).withProperties(
-                PropertyFactory.lineColor(MapSymbols.COLOR_CURSOR),
+                PropertyFactory.lineColor(SignageStyle.cursorWhiskerColor(night)),
                 PropertyFactory.lineWidth(zoomWidth(10.0, 2.5f, 15.0, 4f, 18.0, 6f)),
                 PropertyFactory.lineOpacity(0.55f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),

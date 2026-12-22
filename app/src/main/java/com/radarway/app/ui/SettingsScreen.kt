@@ -3,6 +3,7 @@ package com.radarway.app.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,13 +17,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -33,23 +38,15 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -62,11 +59,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -165,18 +165,24 @@ fun SettingsScreen(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                TopAppBar(
-                    title = { Text("Settings", fontWeight = FontWeight.SemiBold) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .statusBarsPadding()
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BackPlateButton(onClick = onBack)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Settings",
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-0.5).sp,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                )
+                }
             }
         ) { innerPadding ->
             LazyColumn(
@@ -184,14 +190,16 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Each category is one collapsible glass card: header row + expanded body.
+                // Each category is one collapsible sign plate: header row + expanded body.
                 item(key = "alerts") {
                     SettingsCategoryCard(
                         title = "Alerts & beeps",
                         subtitle = "Beeper, levels, test beep",
                         glyph = "BELL",
                         expanded = expanded["alerts"] == true,
-                        onToggle = { toggle("alerts") }
+                        onToggle = { toggle("alerts") },
+                        container = MaterialTheme.colorScheme.primaryContainer,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
                     ) {
                         BeeperSection(settings, onSetting, onTestBeep)
                         ProximitySection(settings, onSetting)
@@ -204,7 +212,9 @@ fun SettingsScreen(
                         subtitle = "Speed limits, overspeed alert",
                         glyph = "GAUGE",
                         expanded = expanded["driving"] == true,
-                        onToggle = { toggle("driving") }
+                        onToggle = { toggle("driving") },
+                        container = MaterialTheme.colorScheme.tertiaryContainer,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer
                     ) {
                         DrivingSection(settings, onSetting)
                     }
@@ -216,7 +226,9 @@ fun SettingsScreen(
                         subtitle = "Tolls, risk route, language, voice",
                         glyph = "ROUTE",
                         expanded = expanded["nav"] == true,
-                        onToggle = { toggle("nav") }
+                        onToggle = { toggle("nav") },
+                        container = MaterialTheme.colorScheme.primaryContainer,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
                     ) {
                         NavigationSection(
                             settings, onSetting, voiceOptions, selectedVoice, onSelectVoice, onTestVoice
@@ -230,7 +242,9 @@ fun SettingsScreen(
                         subtitle = "Now Playing banner & controls",
                         glyph = "SOUND",
                         expanded = expanded["music"] == true,
-                        onToggle = { toggle("music") }
+                        onToggle = { toggle("music") },
+                        container = MaterialTheme.colorScheme.secondaryContainer,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
                     ) {
                         MusicSection(settings, onSetting, notificationAccessGranted, onOpenNotificationAccess)
                     }
@@ -246,7 +260,9 @@ fun SettingsScreen(
                         },
                         glyph = "RECENTER",
                         expanded = expanded["location"] == true,
-                        onToggle = { toggle("location") }
+                        onToggle = { toggle("location") },
+                        container = MaterialTheme.colorScheme.errorContainer,
+                        tint = MaterialTheme.colorScheme.onErrorContainer
                     ) {
                         LocationSection(settings, onSetting, fusedLocationAvailable)
                     }
@@ -258,7 +274,9 @@ fun SettingsScreen(
                         subtitle = "Theme, follow, rings, buildings, radars",
                         glyph = "MAP",
                         expanded = expanded["map"] == true,
-                        onToggle = { toggle("map") }
+                        onToggle = { toggle("map") },
+                        container = MaterialTheme.colorScheme.primaryContainer,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
                     ) {
                         MapSection(settings, onSetting)
                     }
@@ -270,7 +288,9 @@ fun SettingsScreen(
                         subtitle = sabreSubtitle(sabreStatus, plugins.size),
                         glyph = "SIREN",
                         expanded = expanded["sabre"] == true,
-                        onToggle = { toggle("sabre") }
+                        onToggle = { toggle("sabre") },
+                        container = MaterialTheme.colorScheme.primaryContainer,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
                     ) {
                         SabreSection(
                             settings, sabreStatus, plugins, activePlugin,
@@ -285,7 +305,9 @@ fun SettingsScreen(
                         subtitle = "Beep switch and sound for each of the ${alertsByCategory.sumOf { it.second.size }} alert types",
                         glyph = "SLIDERS",
                         expanded = expanded["perAlert"] == true,
-                        onToggle = { toggle("perAlert") }
+                        onToggle = { toggle("perAlert") },
+                        container = MaterialTheme.colorScheme.tertiaryContainer,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer
                     ) {
                         alertsByCategory.forEach { (category, types) ->
                             Column(
@@ -307,7 +329,9 @@ fun SettingsScreen(
                         subtitle = "Version $appVersion, radar dataset, attributions",
                         glyph = "INFO",
                         expanded = expanded["about"] == true,
-                        onToggle = { toggle("about") }
+                        onToggle = { toggle("about") },
+                        container = MaterialTheme.colorScheme.secondaryContainer,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
                     ) {
                         AboutSection(
                             appVersion, datasetLabel, datasetLastUpdate,
@@ -326,7 +350,7 @@ fun SettingsScreen(
 // Category card
 // ---------------------------------------------------------------------------------------------
 
-/** Collapsible category card: header row with glyph badge + chevron, body inside the same card. */
+/** Collapsible category card: header row with glyph tile + chevron, body inside the same plate. */
 @Composable
 private fun SettingsCategoryCard(
     title: String,
@@ -334,34 +358,26 @@ private fun SettingsCategoryCard(
     glyph: String,
     expanded: Boolean,
     onToggle: () -> Unit,
+    container: Color = MaterialTheme.colorScheme.primaryContainer,
+    tint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val ink = MaterialTheme.colorScheme.outline
     GlassPanel(modifier = Modifier.fillMaxWidth(), corner = RW.cardCorner) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(role = Role.Button, onClick = onToggle)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                AppGlyph(
-                    name = glyph,
-                    modifier = Modifier.size(21.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
+            SignIconTile(glyph = glyph, container = container, tint = tint)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -382,18 +398,44 @@ private fun SettingsCategoryCard(
             Icon(
                 imageVector = Icons.Filled.KeyboardArrowDown,
                 contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-                modifier = Modifier.size(24.dp).rotate(chevronRotation),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                modifier = Modifier.size(22.dp).rotate(chevronRotation),
+                tint = ink.copy(alpha = 0.55f)
             )
         }
         if (expanded) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            HorizontalDivider(thickness = 1.5.dp, color = MaterialTheme.colorScheme.surfaceVariant)
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = content
             )
         }
+    }
+}
+
+/** 36 dp square sign tile: pale container fill, 1.5 dp ink border, centred glyph. */
+@Composable
+private fun SignIconTile(
+    glyph: String,
+    container: Color,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(container)
+            .border(1.5.dp, MaterialTheme.colorScheme.outline, shape),
+        contentAlignment = Alignment.Center
+    ) {
+        AppGlyph(
+            name = glyph,
+            modifier = Modifier.size(size * 0.5f),
+            tint = tint
+        )
     }
 }
 
@@ -422,7 +464,7 @@ private fun AboutSection(
             Text(
                 text = "RadarWay $appVersion",
                 fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Black,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -433,13 +475,14 @@ private fun AboutSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
-                    onClick = onCheckUpdate,
+                PlateActionButton(
+                    text = if (updateChecking) "Checking…" else "Check for updates",
+                    glyph = null,
+                    filled = true,
                     enabled = !updateChecking,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(if (updateChecking) "Checking…" else "Check for updates")
-                }
+                    onClick = onCheckUpdate,
+                    height = 40.dp
+                )
                 if (!updateStatus.isNullOrBlank()) {
                     Text(
                         text = updateStatus,
@@ -460,7 +503,9 @@ private fun AboutSection(
                             val fraction = downloading.fraction
                             LinearProgressIndicator(
                                 progress = { if (fraction >= 0f) fraction else 0f },
-                                modifier = Modifier.fillMaxWidth().height(4.dp)
+                                modifier = Modifier.fillMaxWidth().height(6.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
                             )
                             Text(
                                 text = if (fraction >= 0f) {
@@ -472,21 +517,21 @@ private fun AboutSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        ready != null -> OutlinedButton(
+                        ready != null -> PlateActionButton(
+                            text = "Install v${ready.version}",
+                            glyph = "CHECK",
+                            filled = true,
                             onClick = onInstallUpdate,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Install v${ready.version}")
-                        }
-                        else -> OutlinedButton(
+                            height = 40.dp
+                        )
+                        else -> PlateActionButton(
+                            text = if (failed != null) "Retry download v${updateInfo.version}"
+                            else "Download & install v${updateInfo.version}",
+                            glyph = null,
+                            filled = true,
                             onClick = onDownloadUpdate,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                if (failed != null) "Retry download v${updateInfo.version}"
-                                else "Download & install v${updateInfo.version}"
-                            )
-                        }
+                            height = 40.dp
+                        )
                     }
                     if (failed != null && downloading == null) {
                         Text(
@@ -497,16 +542,18 @@ private fun AboutSection(
                     }
                 }
             }
-            OutlinedTextField(
+            SignTextField(
                 value = updateToken.orEmpty(),
                 onValueChange = { onUpdateTokenChange(it) },
+                label = "Update token override (optional)",
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                label = { Text("Update token override (optional)") },
-                placeholder = { Text("github_pat_…") },
+                placeholder = "github_pat_…",
                 visualTransformation = PasswordVisualTransformation(),
-                textStyle = MaterialTheme.typography.bodySmall
+                textStyle = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             )
             Text(
                 text = "A read-only token for the release repository is built into the app, so " +
@@ -522,7 +569,7 @@ private fun AboutSection(
             Text(
                 text = datasetLabel.ifBlank { "No radar dataset" },
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
@@ -564,19 +611,13 @@ private fun BeeperSection(
     Section(title = "Beeper") {
         SwitchRow("Proximity beeping", settings.beepEnabled) { onSetting(settings.copy(beepEnabled = it)) }
         SwitchRow("Vibrate", settings.vibrationEnabled) { onSetting(settings.copy(vibrationEnabled = it)) }
-        OutlinedButton(
+        PlateActionButton(
+            text = "Test beep",
+            glyph = "BELL",
+            filled = false,
             onClick = { onTestBeep(AlertSound.CLASSIC_BEEP) },
-            shape = RW.pillCorner,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-        ) {
-            AppGlyph(
-                name = "BELL",
-                modifier = Modifier.size(15.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(6.dp))
-            Text("Test beep", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        }
+            height = 38.dp
+        )
         StepperRow(
             label = "Beep distance",
             valueText = "${settings.beepDistanceMeters} m",
@@ -671,19 +712,21 @@ private fun SabreSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            PillActionButton(
+            PlateActionButton(
                 text = "Refresh plugins",
                 glyph = "REFRESH",
                 filled = false,
                 onClick = onRefreshPlugins,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                height = 42.dp
             )
-            PillActionButton(
+            PlateActionButton(
                 text = "Start / connect",
                 glyph = "SIREN",
                 filled = true,
                 onClick = onConnectPlugin,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                height = 42.dp
             )
         }
         SectionCaption("Plugin")
@@ -708,7 +751,8 @@ private fun SabreSection(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 activePlugin.supportedSources.forEach { source ->
-                    FilterChip(
+                    SignChip(
+                        text = source,
                         selected = settings.isSabreSourceEnabled(source),
                         onClick = {
                             val updated = toggledSources(
@@ -717,8 +761,7 @@ private fun SabreSection(
                                 source
                             )
                             onSetting(settings.copy(sabreEnabledSources = updated))
-                        },
-                        label = { Text(source) }
+                        }
                     )
                 }
             }
@@ -895,6 +938,7 @@ private fun NavigationSection(
                     Text(
                         text = "Voice",
                         fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
@@ -906,12 +950,14 @@ private fun NavigationSection(
                     )
                 }
                 Box {
-                    TextButton(
+                    PlateActionButton(
+                        text = if (voiceOptions.isEmpty()) "No voices" else "Choose",
+                        glyph = null,
+                        filled = false,
+                        enabled = voiceOptions.isNotEmpty(),
                         onClick = { voiceMenuOpen = true },
-                        enabled = voiceOptions.isNotEmpty()
-                    ) {
-                        Text(if (voiceOptions.isEmpty()) "No voices" else "Choose")
-                    }
+                        height = 36.dp
+                    )
                     DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text("Automatic (best voice)") },
@@ -926,12 +972,13 @@ private fun NavigationSection(
                     }
                 }
             }
-            OutlinedButton(
+            PlateActionButton(
+                text = "Test voice",
+                glyph = "SOUND",
+                filled = false,
                 onClick = onTestVoice,
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Test voice")
-            }
+                height = 38.dp
+            )
             HintText("Announces the manoeuvre about 450 m before it, again at 150 m, and at the turn. Uses the installed voice with the highest quality in the directions language (network voices win when they sound better; offline ones when equal).")
         }
         SwitchRow("Voice alerts (cameras & police)", settings.alertVoiceEnabled) {
@@ -986,12 +1033,13 @@ private fun MusicSection(
                 },
                 modifier = Modifier.weight(1f)
             )
-            OutlinedButton(
+            PlateActionButton(
+                text = if (notificationAccessGranted) "Change" else "Allow",
+                glyph = null,
+                filled = !notificationAccessGranted,
                 onClick = onOpenNotificationAccess,
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(if (notificationAccessGranted) "Change" else "Allow")
-            }
+                height = 36.dp
+            )
         }
         if (!notificationAccessGranted) {
             HintText("Android only lets an app see which track is playing once it is enabled under Notification access. Tap Allow and switch RadarWay on in the list.")
@@ -1003,8 +1051,8 @@ private fun MusicSection(
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SectionCaption(title.uppercase())
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        RWSectionLabel(title.uppercase())
+        HorizontalDivider(thickness = 1.5.dp, color = MaterialTheme.colorScheme.surfaceVariant)
         Column(
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1027,13 +1075,7 @@ private fun sabreSubtitle(status: SabreStatus, pluginCount: Int): String = when 
 
 @Composable
 private fun SectionCaption(text: String) {
-    Text(
-        text = text,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 1.1.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    RWSectionLabel(text)
 }
 
 @Composable
@@ -1052,17 +1094,62 @@ private fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean
         modifier = Modifier
             .fillMaxWidth()
             .clip(RW.panelCorner)
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 3.dp),
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
             fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f).padding(end = 12.dp)
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        SignSwitch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** Signage toggle: 44x26 ink-bordered track, sign blue + white knob when on, pale neutral + ink knob when off. */
+@Composable
+private fun SignSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val ink = MaterialTheme.colorScheme.outline
+    val trackShape = RoundedCornerShape(13.dp)
+    val track = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer
+    val knob = if (checked) MaterialTheme.colorScheme.onPrimary else ink
+    Row(
+        modifier = modifier
+            .size(width = 44.dp, height = 26.dp)
+            .clip(trackShape)
+            .background(track)
+            .border(2.dp, ink, trackShape)
+            .then(
+                if (onCheckedChange != null) {
+                    Modifier.toggleable(
+                        value = checked,
+                        enabled = enabled,
+                        role = Role.Switch,
+                        onValueChange = onCheckedChange
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (checked) Arrangement.End else Arrangement.Start
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(knob)
+                .border(1.5.dp, ink, CircleShape)
+        )
     }
 }
 
@@ -1082,24 +1169,25 @@ private fun StepperRow(
         Text(
             text = label,
             fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f).padding(end = 8.dp)
         )
-        RoundStepButton(
+        StepPlateButton(
             icon = Icons.Filled.Remove,
             contentDescription = "Decrease $label",
             enabled = canDecrement,
             onClick = onDecrement
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(8.dp))
         RWChip(
             text = valueText,
             container = MaterialTheme.colorScheme.primaryContainer,
             content = MaterialTheme.colorScheme.onPrimaryContainer,
             emphasised = true
         )
-        Spacer(Modifier.width(6.dp))
-        RoundStepButton(
+        Spacer(Modifier.width(8.dp))
+        StepPlateButton(
             icon = Icons.Filled.Add,
             contentDescription = "Increase $label",
             enabled = canIncrement,
@@ -1108,45 +1196,55 @@ private fun StepperRow(
     }
 }
 
-/** Small round −/+ button for a [StepperRow]. */
+/** Square sign-plate −/+ button for a [StepperRow]: ink border, hard shadow, ink chevrons. */
 @Composable
-private fun RoundStepButton(
+private fun StepPlateButton(
     icon: ImageVector,
     contentDescription: String,
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val shape = RoundedCornerShape(8.dp)
+    val ink = MaterialTheme.colorScheme.outline
     val tint = if (enabled) {
-        MaterialTheme.colorScheme.onPrimaryContainer
+        MaterialTheme.colorScheme.onSurface
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
     }
-    val fill = if (enabled) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    Surface(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        shape = CircleShape,
-        color = fill,
-        contentColor = tint
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(18.dp),
-                tint = tint
+    val fill = if (enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainer
+    val borderColor = if (enabled) ink else MaterialTheme.colorScheme.outlineVariant
+    Box(modifier = Modifier.size(34.dp), propagateMinConstraints = true) {
+        if (enabled) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 2.dp, y = 2.dp)
+                    .background(ink, shape)
             )
+        }
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            shape = shape,
+            color = fill,
+            contentColor = tint,
+            border = BorderStroke(2.dp, borderColor)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(18.dp),
+                    tint = tint
+                )
+            }
         }
     }
 }
 
-/** Small circular glyph action (per-alert sound preview). */
+/** Small square glyph plate (per-alert sound preview). */
 @Composable
 private fun SmallGlyphButton(
     glyph: String,
@@ -1155,59 +1253,148 @@ private fun SmallGlyphButton(
     modifier: Modifier = Modifier,
     size: Dp = 32.dp
 ) {
-    Surface(
-        modifier = modifier.size(size).clip(CircleShape).clickable(onClick = onClick),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            AppGlyph(
-                name = glyph,
-                modifier = Modifier.size(size * 0.5f),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                contentDescription = contentDescription
-            )
+    val shape = RoundedCornerShape(8.dp)
+    val ink = MaterialTheme.colorScheme.outline
+    Box(modifier = modifier.size(size), propagateMinConstraints = true) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .clickable(role = Role.Button, onClick = onClick),
+            shape = shape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            border = BorderStroke(1.5.dp, ink)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                AppGlyph(
+                    name = glyph,
+                    modifier = Modifier.size(size * 0.5f),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    contentDescription = contentDescription
+                )
+            }
         }
     }
 }
 
-/** Compact pill action ("Refresh plugins", "Start / connect"). */
+/** Compact sign-plate action ("Refresh plugins", "Start / connect", "Check for updates"…). */
 @Composable
-private fun PillActionButton(
+private fun PlateActionButton(
     text: String,
     glyph: String?,
     filled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    height: Dp? = null
 ) {
-    val container = if (filled) MaterialTheme.colorScheme.primary else Color.Transparent
-    val contentColor = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
-    val border = if (filled) {
-        null
-    } else {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+    val shape = RW.pillCorner
+    val ink = MaterialTheme.colorScheme.outline
+    val container = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerHighest
+        filled -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surface
     }
-    Surface(
-        modifier = modifier.height(40.dp).clip(RW.pillCorner).clickable(onClick = onClick),
-        shape = RW.pillCorner,
-        color = container,
-        contentColor = contentColor,
-        border = border
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+    val contentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        filled -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val heightModifier = if (height != null) Modifier.height(height) else Modifier
+    SignShadowBox(modifier = modifier.then(heightModifier), shape = shape, offset = 2.dp) {
+        Surface(
+            modifier = Modifier
+                .clip(shape)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            shape = shape,
+            color = container,
+            contentColor = contentColor,
+            border = BorderStroke(2.dp, if (enabled) ink else MaterialTheme.colorScheme.outlineVariant)
         ) {
-            if (glyph != null) {
-                AppGlyph(name = glyph, modifier = Modifier.size(15.dp), tint = contentColor)
-                Spacer(Modifier.width(6.dp))
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (glyph != null) {
+                    AppGlyph(name = glyph, modifier = Modifier.size(15.dp), tint = contentColor)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.3.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+        }
+    }
+}
+
+/** Square ink-outlined back plate tile used in the Settings header. */
+@Composable
+private fun BackPlateButton(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    val ink = MaterialTheme.colorScheme.outline
+    Box(modifier = Modifier.size(40.dp), propagateMinConstraints = true) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .clickable(role = Role.Button, onClick = onClick),
+            shape = shape,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = RW.plateBorder
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    modifier = Modifier.size(20.dp),
+                    tint = ink
+                )
+            }
+        }
+    }
+}
+
+/** Selectable source chip: blue plate when on, white plate when off, ink border + hard shadow. */
+@Composable
+private fun SignChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RW.chipCorner
+    val container = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+    val content = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    SignShadowBox(shape = shape, offset = 2.dp) {
+        Surface(
+            modifier = Modifier
+                .clip(shape)
+                .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() }),
+            shape = shape,
+            color = container,
+            contentColor = content,
+            border = RW.tagBorder
+        ) {
             Text(
                 text = text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1220,7 +1407,7 @@ private fun PillActionButton(
  *
  * Only digits are accepted. An in-range value is committed on every change; a value above the next
  * level's threshold is clamped and committed; a value below the previous level's threshold stays
- * visible (flagged with [OutlinedTextField.isError]) while the user is typing and reverts to the
+ * visible (flagged with [SignTextField]'s error border) while the user is typing and reverts to the
  * stored value on focus loss. The text is keyed on [value], so external changes always win.
  */
 @Composable
@@ -1238,15 +1425,15 @@ private fun DistanceField(
     val typed = text.toIntOrNull()
     val belowMin = typed != null && typed < minValue
 
-    OutlinedTextField(
+    SignTextField(
         value = text,
         onValueChange = { raw ->
             val digits = raw.filter { it in '0'..'9' }.take(MAX_DISTANCE_DIGITS)
             if (digits.isEmpty()) {
                 text = ""
-                return@OutlinedTextField
+                return@SignTextField
             }
-            val parsed = digits.toIntOrNull() ?: return@OutlinedTextField
+            val parsed = digits.toIntOrNull() ?: return@SignTextField
             when {
                 parsed > maxValue -> {
                     val clamped = if (maxValue >= minValue) maxValue else minValue
@@ -1260,26 +1447,80 @@ private fun DistanceField(
                 }
             }
         },
-        modifier = modifier.onFocusChanged { focusState ->
+        label = label,
+        modifier = modifier,
+        labelColor = accent,
+        isError = belowMin,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        fieldModifier = Modifier.onFocusChanged { focusState ->
             if (!focusState.isFocused && text.toIntOrNull() != value) {
                 text = value.toString()
             }
-        },
-        label = { Text(label) },
-        singleLine = true,
-        isError = belowMin,
-        shape = RW.chipCorner,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = MaterialTheme.colorScheme.onSurface,
-            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-            focusedBorderColor = accent,
-            unfocusedBorderColor = accent,
-            focusedLabelColor = accent,
-            unfocusedLabelColor = accent,
-            cursorColor = accent
-        )
+        }
     )
+}
+
+/**
+ * Signage text input: caption label above a white plate with a 2 dp ink border, 8 dp corners,
+ * ink text and muted placeholder.
+ */
+@Composable
+private fun SignTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    textStyle: TextStyle = TextStyle(
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold
+    ),
+    labelColor: Color? = null,
+    fieldModifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(8.dp)
+    val borderColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+    val resolvedLabelColor = labelColor ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+    val resolvedTextStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface)
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 1.4.sp,
+            color = resolvedLabelColor
+        )
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = fieldModifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(2.dp, borderColor, shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            singleLine = true,
+            textStyle = resolvedTextStyle,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            decorationBox = { innerTextField ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty() && placeholder != null) {
+                        Text(
+                            text = placeholder,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    innerTextField()
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1318,7 +1559,7 @@ private fun AlertBehaviorRow(
             Text(
                 text = type.label,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
@@ -1330,14 +1571,15 @@ private fun AlertBehaviorRow(
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box {
                     Surface(
                         modifier = Modifier.clip(RW.chipCorner).clickable { soundMenuOpen = true },
                         shape = RW.chipCorner,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = RW.tagBorder
                     ) {
                         Row(
                             modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -1346,7 +1588,7 @@ private fun AlertBehaviorRow(
                             Text(
                                 text = settings.soundFor(type).label,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1354,7 +1596,7 @@ private fun AlertBehaviorRow(
                                 imageVector = Icons.Filled.ArrowDropDown,
                                 contentDescription = "Choose sound for ${type.label}",
                                 modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
                             )
                         }
                     }
@@ -1390,7 +1632,7 @@ private fun AlertBehaviorRow(
                 )
             }
         }
-        Switch(
+        SignSwitch(
             checked = settings.isBeepEnabledFor(type),
             onCheckedChange = { enabled ->
                 val updated = if (enabled) {
@@ -1411,20 +1653,35 @@ private fun RadioOptionRow(
     onClick: () -> Unit,
     subtitle: String? = null
 ) {
+    val shape = RW.panelCorner
+    val ink = MaterialTheme.colorScheme.outline
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RW.panelCorner)
+            .clip(shape)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent
+                if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
             )
+            .then(if (selected) Modifier.border(1.5.dp, ink, shape) else Modifier)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RadioButton(selected = selected, onClick = null)
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = MaterialTheme.colorScheme.primary,
+                unselectedColor = ink
+            )
+        )
         Column(Modifier.padding(start = 6.dp)) {
-            Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                label,
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1445,11 +1702,18 @@ private fun SabreStatusLine(sabreStatus: SabreStatus) {
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.size(8.dp).background(color, CircleShape))
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(color)
+                .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+        )
         Spacer(Modifier.width(8.dp))
         Text(
             text = text,
             fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
             color = color,
             modifier = Modifier.weight(1f)
         )

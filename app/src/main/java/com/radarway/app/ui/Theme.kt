@@ -14,22 +14,23 @@ import com.radarway.app.data.WeatherKind
 import kotlin.math.pow
 
 /**
- * RadarWay colour palette. Two schemes share the same accents (cyan primary, amber tertiary):
- * a dark, high-contrast night palette (navy background) and a daylight palette for the day mode
- * chosen in Settings › Map & display (Automatic follows the system dark-mode setting).
+ * RadarWay "Signage" palette (the 0.15 theme, from UI candidate C).
+ *
+ * Daylight: paper map, white sign plates with ink outlines, signage blue / yellow / red / green.
+ * Night: the same plate language inverted — ink surfaces, cream outlines and text, the same accents.
  */
 object LevelColors {
-    /** Very close (≤ red threshold). */
-    val RED: Color = Color(0xFFFF1744)
+    /** Very close (≤ red threshold) — signage red. */
+    val RED: Color = Color(0xFFD93025)
 
     /** Close (≤ orange threshold). */
-    val ORANGE: Color = Color(0xFFFF9100)
+    val ORANGE: Color = Color(0xFFE8641B)
 
     /** Approaching (≤ yellow threshold). */
-    val YELLOW: Color = Color(0xFFFFD600)
+    val YELLOW: Color = Color(0xFFE9B100)
 
-    /** In the outer ring (≤ green threshold). */
-    val GREEN: Color = Color(0xFF00E676)
+    /** In the outer ring (≤ green threshold) — signage green. */
+    val GREEN: Color = Color(0xFF1E8E4E)
 
     /** Colour of a proximity [level]; neutral grey when there is no level. */
     fun color(level: ProximityLevel?): Color = when (level) {
@@ -37,7 +38,7 @@ object LevelColors {
         ProximityLevel.ORANGE -> ORANGE
         ProximityLevel.YELLOW -> YELLOW
         ProximityLevel.GREEN -> GREEN
-        null -> Color(0xFF8A94A6)
+        null -> Color(0xFF8C8577)
     }
 
     /** Short uppercase label used on the proximity cards. */
@@ -50,67 +51,72 @@ object LevelColors {
     }
 }
 
+/** Signage night (inverted): ink surfaces, cream outlines/text, blue #6E9BFF accent, sign yellow/red. */
 private val RadarWayDarkColors = darkColorScheme(
-    primary = Color(0xFF00B0FF),
-    onPrimary = Color(0xFF00131F),
-    primaryContainer = Color(0xFF00344D),
-    onPrimaryContainer = Color(0xFFBDE9FF),
-    secondary = Color(0xFF8FA8C8),
-    onSecondary = Color(0xFF10243A),
-    secondaryContainer = Color(0xFF1C2740),
-    onSecondaryContainer = Color(0xFFE6EDF7),
-    tertiary = Color(0xFFFFD600),
-    onTertiary = Color(0xFF2A2200),
-    background = Color(0xFF0B1220),
-    onBackground = Color(0xFFE6EDF7),
-    surface = Color(0xFF131C2E),
-    onSurface = Color(0xFFE6EDF7),
-    surfaceVariant = Color(0xFF1C2740),
-    onSurfaceVariant = Color(0xFFB8C4D9),
-    surfaceContainerLowest = Color(0xFF080D17),
-    surfaceContainerLow = Color(0xFF0F1728),
-    surfaceContainer = Color(0xFF131C2E),
-    surfaceContainerHigh = Color(0xFF18233A),
-    surfaceContainerHighest = Color(0xFF1C2740),
-    outline = Color(0xFF3A4864),
-    outlineVariant = Color(0xFF26324A),
-    error = Color(0xFFFF5252),
-    onError = Color(0xFF2A0000),
-    errorContainer = Color(0xFF5C1414),
-    onErrorContainer = Color(0xFFFFDAD6),
+    primary = Color(0xFF6E9BFF),
+    onPrimary = Color(0xFF04123A),
+    primaryContainer = Color(0xFF1B2C63),
+    onPrimaryContainer = Color(0xFFDCE6FF),
+    secondary = Color(0xFFCFC7B5),
+    onSecondary = Color(0xFF1A1812),
+    secondaryContainer = Color(0xFF2A2620),
+    onSecondaryContainer = Color(0xFFEDE6D6),
+    tertiary = Color(0xFFFFD23F),
+    onTertiary = Color(0xFF1F1600),
+    tertiaryContainer = Color(0xFF4A3C10),
+    onTertiaryContainer = Color(0xFFFFEDB0),
+    background = Color(0xFF0F1214),
+    onBackground = Color(0xFFF2ECDD),
+    surface = Color(0xFF171B1F),
+    onSurface = Color(0xFFF2ECDD),
+    surfaceVariant = Color(0xFF1F2429),
+    onSurfaceVariant = Color(0xFFB9AF9C),
+    surfaceContainerLowest = Color(0xFF0B0D0F),
+    surfaceContainerLow = Color(0xFF121518),
+    surfaceContainer = Color(0xFF171B1F),
+    surfaceContainerHigh = Color(0xFF1E2328),
+    surfaceContainerHighest = Color(0xFF252B31),
+    outline = Color(0xFFEDE6D6),
+    outlineVariant = Color(0xFF3A4148),
+    error = Color(0xFFF26D5E),
+    onError = Color(0xFF2A0703),
+    errorContainer = Color(0xFF5C1B14),
+    onErrorContainer = Color(0xFFFFDAD5),
     scrim = Color(0xCC000000)
 )
 
-/** Daylight scheme: paper-white surfaces, dark ink, the same cyan/amber accents as the night one. */
+/** Signage daylight: paper #EAE6DC, white plates, ink #101418 outline/text, blue #1E4FD8 accent. */
 private val RadarWayLightColors = lightColorScheme(
-    primary = Color(0xFF0068A8),
+    primary = Color(0xFF1E4FD8),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFCBE6FF),
-    onPrimaryContainer = Color(0xFF001D33),
-    secondary = Color(0xFF4A6179),
+    primaryContainer = Color(0xFFDCE6FF),
+    onPrimaryContainer = Color(0xFF0A1F5C),
+    secondary = Color(0xFF2F3742),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD8E6F7),
-    onSecondaryContainer = Color(0xFF0B1B2B),
-    tertiary = Color(0xFF7A5C00),
-    onTertiary = Color(0xFFFFFFFF),
-    background = Color(0xFFF4F7FB),
-    onBackground = Color(0xFF0B1220),
+    secondaryContainer = Color(0xFFE4DFD2),
+    onSecondaryContainer = Color(0xFF101418),
+    tertiary = Color(0xFFFFD23F),
+    onTertiary = Color(0xFF1F1600),
+    tertiaryContainer = Color(0xFFFFEDB0),
+    onTertiaryContainer = Color(0xFF221900),
+    background = Color(0xFFEAE6DC),
+    onBackground = Color(0xFF101418),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0B1220),
-    surfaceVariant = Color(0xFFE3EAF3),
-    onSurfaceVariant = Color(0xFF44526A),
+    onSurface = Color(0xFF101418),
+    surfaceVariant = Color(0xFFDFD9CB),
+    onSurfaceVariant = Color(0xFF5D646D),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF2F5FA),
-    surfaceContainer = Color(0xFFEBF0F7),
-    surfaceContainerHigh = Color(0xFFE4EBF4),
-    surfaceContainerHighest = Color(0xFFDBE4F0),
-    outline = Color(0xFF7C8BA3),
-    outlineVariant = Color(0xFFC5D0DF),
-    error = Color(0xFFB3261E),
+    surfaceContainerLow = Color(0xFFF7F4EC),
+    surfaceContainer = Color(0xFFF0ECE1),
+    surfaceContainerHigh = Color(0xFFE8E3D6),
+    surfaceContainerHighest = Color(0xFFDFD9CB),
+    outline = Color(0xFF101418),
+    outlineVariant = Color(0xFFC6BFAC),
+    error = Color(0xFFD93025),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-    scrim = Color(0x66000000)
+    errorContainer = Color(0xFFFFE0DC),
+    onErrorContainer = Color(0xFF5C0F0A),
+    scrim = Color(0x99000000)
 )
 
 /**
@@ -327,13 +333,15 @@ object DynamicTheme {
             WeatherKind.RAIN -> {
                 c = desaturate(c, 0.22f * strength)
                 c = if (night) tint(c, WEATHER_COOL_NIGHT, 0.14f * strength)
-                else tint(c, WEATHER_COOL, 0.12f * strength)
-                scaleRgb(c, if (night) 0.84f else 0.96f)
+                // Daylight Signage paper (#EAE6DC) is a mid-light tone: keep the day weather tint
+                // gentle so the paper never drops out of the "light background" range.
+                else tint(c, WEATHER_COOL, 0.10f * strength)
+                scaleRgb(c, if (night) 0.84f else 0.98f)
             }
             WeatherKind.STORM -> {
                 c = desaturate(c, 0.30f * strength)
-                c = tint(c, if (night) WEATHER_STORM_NIGHT else WEATHER_STORM, 0.18f * strength)
-                scaleRgb(c, if (night) 0.80f else 0.93f)
+                c = tint(c, if (night) WEATHER_STORM_NIGHT else WEATHER_STORM, if (night) 0.18f * strength else 0.14f * strength)
+                scaleRgb(c, if (night) 0.80f else 0.96f)
             }
             WeatherKind.SNOW -> {
                 c = tint(c, WEATHER_SNOW, 0.14f * strength)

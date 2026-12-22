@@ -1,22 +1,25 @@
 package com.radarway.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -51,10 +54,10 @@ import androidx.compose.ui.unit.sp
 import com.radarway.app.core.VoiceMode
 
 /**
- * "Spoken directions" bottom panel, Google-Maps style: the four verbosity modes
- * ([VoiceMode.NORMAL], [VoiceMode.LESS_CHATTY], [VoiceMode.ONLY_ALERTS], [VoiceMode.OFF]) with an
- * icon and a checkmark on the selected row, then the "CURRENT VOICE" caption and the current TTS
- * voice row that expands inline into the list of available voices.
+ * "Spoken directions" sign plate panel (UI candidate C): the four verbosity modes
+ * ([VoiceMode.NORMAL], [VoiceMode.LESS_CHATTY], [VoiceMode.ONLY_ALERTS], [VoiceMode.OFF]) as ink
+ * bordered plates (the selected one is a sign-blue plate), then the "CURRENT VOICE" section label
+ * and the current TTS voice plate that expands inline into the list of available voices.
  *
  * Self-contained and stateless apart from the inline voice-list expand state: the caller places it
  * inside its own overlay container (e.g. a scrim [Box] aligned to the bottom) and owns dismiss /
@@ -79,49 +82,32 @@ fun SpokenDirectionsPanel(
 ) {
     val scheme = MaterialTheme.colorScheme
     var voiceListExpanded by remember { mutableStateOf(false) }
-    val panelShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = panelShape,
-        color = scheme.surfaceContainerHigh,
-        contentColor = scheme.onSurface,
-        shadowElevation = 12.dp
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, bottom = 14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp)
+        GlassPanel(
+            modifier = Modifier.fillMaxWidth(),
+            corner = RW.cardCorner,
+            padding = PaddingValues(bottom = 16.dp)
         ) {
-            // Drag-handle pill at the top centre.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 40.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(scheme.onSurfaceVariant.copy(alpha = 0.45f))
-                )
-            }
-
-            // Header: bold title + close button.
+            // Header: uppercase black title + close button.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 8.dp),
+                    .padding(start = 16.dp, end = 8.dp, top = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Spoken directions",
+                    text = "Spoken directions".uppercase(),
                     modifier = Modifier.weight(1f),
                     color = scheme.onSurface,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.4.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -129,14 +115,14 @@ fun SpokenDirectionsPanel(
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = "Close",
-                        tint = scheme.onSurfaceVariant
+                        tint = scheme.outline
                     )
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // Four selectable mode rows.
+            // Four selectable mode plates.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -152,107 +138,42 @@ fun SpokenDirectionsPanel(
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // "CURRENT VOICE" caption.
-            Text(
+            // "CURRENT VOICE" section label.
+            RWSectionLabel(
                 text = "CURRENT VOICE",
-                modifier = Modifier.padding(horizontal = 20.dp),
-                color = scheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.2.sp
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
 
-            // Current voice row — taps toggle the inline voice list.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(scheme.surfaceContainerHighest)
-                    .clickable(role = Role.Button) { voiceListExpanded = !voiceListExpanded }
-                    .height(52.dp)
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.RecordVoiceOver,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = voiceName ?: "Automatic (best voice)",
-                    modifier = Modifier.weight(1f),
-                    color = scheme.onSurface,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Icon(
-                    imageVector = Icons.Filled.ChevronRight,
-                    contentDescription = if (voiceListExpanded) "Hide voices" else "Show voices",
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .rotate(if (voiceListExpanded) 90f else 0f)
-                )
-            }
+            // Current voice plate — taps toggle the inline voice list.
+            CurrentVoiceRow(
+                label = voiceName ?: "Automatic (best voice)",
+                expanded = voiceListExpanded,
+                onClick = { voiceListExpanded = !voiceListExpanded },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
 
-            // Inline voice list (shown when the current-voice row is tapped).
+            // Inline voice list (shown when the current-voice plate is tapped).
             if (voiceListExpanded) {
                 Spacer(Modifier.height(8.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(scheme.surfaceContainerLow)
-                        .heightIn(max = 230.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 4.dp)
-                ) {
-                    if (voiceOptions.isEmpty()) {
-                        Text(
-                            text = "No voices available",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 12.dp)
-                                .alpha(0.55f),
-                            color = scheme.onSurfaceVariant,
-                            fontSize = 14.sp
-                        )
-                    } else {
-                        VoiceEntryRow(
-                            label = "Automatic (best voice)",
-                            selected = voiceName == null,
-                            onClick = {
-                                onVoiceSelect(null)
-                                voiceListExpanded = false
-                            }
-                        )
-                        for (id in voiceOptions) {
-                            VoiceEntryRow(
-                                label = id,
-                                selected = voiceName == id,
-                                onClick = {
-                                    onVoiceSelect(id)
-                                    voiceListExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
+                VoiceListPlate(
+                    voiceName = voiceName,
+                    voiceOptions = voiceOptions,
+                    onPick = { id ->
+                        onVoiceSelect(id)
+                        voiceListExpanded = false
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
             }
         }
     }
 }
 
-/** One selectable spoken-directions mode row (icon, label, checkmark when selected). */
+/** One selectable spoken-directions mode plate: icon tile, label, checkmark when selected. */
 @Composable
 private fun ModeOptionRow(
     mode: VoiceMode,
@@ -260,51 +181,189 @@ private fun ModeOptionRow(
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
-    val rowBackground = if (selected) {
-        scheme.primary.copy(alpha = 0.14f)
-    } else {
-        scheme.surfaceContainerHighest
-    }
-    Row(
+    val ink = scheme.outline
+    val shape = RW.panelCorner
+    val fill = if (selected) scheme.primary else scheme.surface
+    val content = if (selected) scheme.onPrimary else scheme.onSurface
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(52.dp)
             .clip(shape)
-            .background(rowBackground)
-            .then(if (selected) Modifier.border(1.5.dp, scheme.primary, shape) else Modifier)
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable(role = Role.RadioButton, onClick = onClick),
+        shape = shape,
+        color = fill,
+        contentColor = content,
+        border = BorderStroke(2.dp, ink),
+        shadowElevation = 0.dp
     ) {
-        Icon(
-            imageVector = modeIcon(mode),
-            contentDescription = null,
-            tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(Modifier.width(14.dp))
-        Text(
-            text = mode.label,
-            modifier = Modifier.weight(1f),
-            color = scheme.onSurface,
-            fontSize = 16.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (selected) {
-            Icon(
-                imageVector = Icons.Filled.Check,
-                contentDescription = "Selected",
-                tint = scheme.primary,
-                modifier = Modifier.size(22.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Small sign tile (pale blue when unselected, inverse plate when selected).
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RW.chipCorner)
+                    .background(if (selected) scheme.surface else scheme.primaryContainer)
+                    .border(1.5.dp, ink, RW.chipCorner),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = modeIcon(mode),
+                    contentDescription = null,
+                    tint = if (selected) scheme.onSurface else scheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = mode.label,
+                modifier = Modifier.weight(1f),
+                color = content,
+                fontSize = 15.sp,
+                fontWeight = if (selected) FontWeight.Black else FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = "Selected",
+                    tint = content,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
 
-/** One row of the inline voice list (label + checkmark when selected). */
+/** Current-voice plate: voice icon tile, voice name and a rotating chevron. */
+@Composable
+private fun CurrentVoiceRow(
+    label: String,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val ink = scheme.outline
+    val shape = RW.panelCorner
+    Box(modifier = modifier.fillMaxWidth().height(54.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .clickable(role = Role.Button, onClick = onClick),
+            shape = shape,
+            color = scheme.surface,
+            contentColor = scheme.onSurface,
+            border = BorderStroke(2.dp, ink),
+            shadowElevation = 0.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RW.chipCorner)
+                        .background(scheme.primaryContainer)
+                        .border(1.5.dp, ink, RW.chipCorner),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = label,
+                    modifier = Modifier.weight(1f),
+                    color = scheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = Icons.Filled.ChevronRight,
+                    contentDescription = if (expanded) "Hide voices" else "Show voices",
+                    tint = ink,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .rotate(if (expanded) 90f else 0f)
+                )
+            }
+        }
+    }
+}
+
+/** Inline voice list plate: ink hairline-separated rows, selected row on a pale-blue band. */
+@Composable
+private fun VoiceListPlate(
+    voiceName: String?,
+    voiceOptions: List<String>,
+    onPick: (String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RW.panelCorner
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = 230.dp),
+        shape = shape,
+        color = scheme.surfaceContainerLow,
+        contentColor = scheme.onSurface,
+        border = BorderStroke(1.5.dp, scheme.outline),
+        shadowElevation = 0.dp
+    ) {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            if (voiceOptions.isEmpty()) {
+                Text(
+                    text = "No voices available",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    color = scheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            } else {
+                VoiceEntryRow(
+                    label = "Automatic (best voice)",
+                    selected = voiceName == null,
+                    onClick = { onPick(null) }
+                )
+                for (id in voiceOptions) {
+                    VoiceEntryRow(
+                        label = id,
+                        selected = voiceName == id,
+                        onClick = { onPick(id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One row of the inline voice list (label + checkmark when selected), followed by a hairline. */
 @Composable
 private fun VoiceEntryRow(
     label: String,
@@ -315,8 +374,10 @@ private fun VoiceEntryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(46.dp)
+            .then(
+                if (selected) Modifier.background(scheme.primaryContainer) else Modifier
+            )
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -324,9 +385,9 @@ private fun VoiceEntryRow(
         Text(
             text = label,
             modifier = Modifier.weight(1f),
-            color = if (selected) scheme.primary else scheme.onSurface,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Black else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -334,11 +395,12 @@ private fun VoiceEntryRow(
             Icon(
                 imageVector = Icons.Filled.Check,
                 contentDescription = "Selected",
-                tint = scheme.primary,
+                tint = scheme.onPrimaryContainer,
                 modifier = Modifier.size(18.dp)
             )
         }
     }
+    HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
 }
 
 /** Left-hand icon of each spoken-directions mode row. */

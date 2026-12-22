@@ -1,6 +1,7 @@
 package com.radarway.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,14 +16,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -42,23 +43,17 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Work
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,7 +63,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -79,6 +73,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -503,17 +498,10 @@ fun NavigationScreen(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                TopAppBar(
-                    title = { Text("Plan a route", fontWeight = FontWeight.SemiBold) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground
-                    )
+                SignHeader(
+                    title = "Plan a route",
+                    backContentDescription = "Back",
+                    onBack = onBack
                 )
             }
         ) { innerPadding ->
@@ -531,12 +519,15 @@ fun NavigationScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                IconButton(onClick = { closeSearch() }) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search")
-                                }
+                                SignTileButton(
+                                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Close search",
+                                    onClick = { closeSearch() },
+                                    size = 40.dp
+                                )
+                                Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = when (savingShortcut) {
                                         ShortcutSlot.HOME -> "Set Home address"
@@ -547,46 +538,70 @@ fun NavigationScreen(
                                             SearchTarget.STOP -> "Add a stop"
                                         }
                                     },
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = (-0.3).sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            OutlinedTextField(
-                                value = query,
-                                onValueChange = { query = it; searchError = null; shortcutNotice = null },
-                                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                placeholder = {
-                                    Text(
-                                        when (savingShortcut) {
-                                            ShortcutSlot.HOME -> "New Home address"
-                                            ShortcutSlot.WORK -> "New Work address"
-                                            null -> "Address, town or POI"
-                                        }
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                trailingIcon = {
-                                    when {
-                                        searching -> CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp
+                            SignShadowBox(modifier = Modifier.fillMaxWidth(), shape = RW.panelCorner) {
+                                OutlinedTextField(
+                                    value = query,
+                                    onValueChange = { query = it; searchError = null; shortcutNotice = null },
+                                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                                    singleLine = true,
+                                    shape = RW.panelCorner,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        cursorColor = MaterialTheme.colorScheme.primary,
+                                        focusedBorderColor = MaterialTheme.colorScheme.outline,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                                        focusedLeadingIconColor = MaterialTheme.colorScheme.onSurface,
+                                        unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        focusedTrailingIconColor = MaterialTheme.colorScheme.onSurface,
+                                        unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    placeholder = {
+                                        Text(
+                                            when (savingShortcut) {
+                                                ShortcutSlot.HOME -> "New Home address"
+                                                ShortcutSlot.WORK -> "New Work address"
+                                                null -> "Address, town or POI"
+                                            }
                                         )
-                                        query.isNotEmpty() -> IconButton(onClick = {
-                                            query = ""
-                                            results = emptyList()
-                                            searchError = null
-                                            shortcutNotice = null
-                                        }) {
-                                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                                    },
+                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                    trailingIcon = {
+                                        when {
+                                            searching -> CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            query.isNotEmpty() -> IconButton(onClick = {
+                                                query = ""
+                                                results = emptyList()
+                                                searchError = null
+                                                shortcutNotice = null
+                                            }) {
+                                                Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                                            }
                                         }
-                                    }
-                                },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })
-                            )
+                                    },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -611,9 +626,13 @@ fun NavigationScreen(
                                     }
                                 )
                                 if (searchError != null && !searching) {
-                                    TextButton(onClick = { searchNonce += 1 }) {
-                                        Text("Retry")
-                                    }
+                                    SignButton(
+                                        text = "Retry",
+                                        onClick = { searchNonce += 1 },
+                                        height = 32.dp,
+                                        fontSize = 11,
+                                        horizontalPadding = 10.dp
+                                    )
                                 }
                             }
                             if (trimmedQuery.length < 2) {
@@ -708,20 +727,15 @@ fun NavigationScreen(
                                     title = stop.name,
                                     subtitle = stop.displayName,
                                     trailing = {
-                                        IconButton(
+                                        SignTileButton(
+                                            icon = Icons.Filled.Close,
+                                            contentDescription = "Remove stop ${index + 1}",
                                             onClick = {
                                                 viaStops = viaStops.filterIndexed { i, _ -> i != index }
                                                 onTripEdited()
                                             },
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Close,
-                                                contentDescription = "Remove stop ${index + 1}",
-                                                modifier = Modifier.size(18.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                            size = 34.dp
+                                        )
                                     },
                                     onClick = { openSearch(SearchTarget.STOP, stopIndex = index) }
                                 )
@@ -749,46 +763,33 @@ fun NavigationScreen(
                                 onClick = { openSearch(SearchTarget.TO) }
                             )
                             TripDivider()
-                            // "Add a stop": a full-width tappable pill at the foot of the card.
+                            // "Add a stop": sign-plate buttons at the foot of the trip card.
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val canAddStop = viaStops.size < MAX_STOPS
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable(enabled = canAddStop) { openSearch(SearchTarget.STOP) }
-                                        .alpha(if (canAddStop) 1f else 0.45f),
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Add,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = if (canAddStop) "Add a stop" else "Stop limit ($MAX_STOPS)",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
+                                SignButton(
+                                    text = if (canAddStop) "Add a stop" else "Stop limit ($MAX_STOPS)",
+                                    onClick = { openSearch(SearchTarget.STOP) },
+                                    enabled = canAddStop,
+                                    icon = Icons.Filled.Add,
+                                    height = 36.dp,
+                                    fontSize = 11,
+                                    horizontalPadding = 12.dp
+                                )
                                 Spacer(Modifier.weight(1f))
                                 if (startPlace != null) {
-                                    TextButton(onClick = {
-                                        startPlace = null
-                                        onTripEdited()
-                                    }) {
-                                        Text("Use my location")
-                                    }
+                                    SignButton(
+                                        text = "Use my location",
+                                        onClick = {
+                                            startPlace = null
+                                            onTripEdited()
+                                        },
+                                        height = 36.dp,
+                                        fontSize = 11,
+                                        horizontalPadding = 12.dp
+                                    )
                                 }
                             }
                         }
@@ -847,29 +848,31 @@ fun NavigationScreen(
                         )
                     }
 
-                    // ---- options ---------------------------------------------------------------
+                    // ---- options: sign toggle tags (yellow for tolls, blue for risk) -----------
                     item(key = "options") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FilterChip(
+                            SignToggleTag(
+                                text = "Avoid tolls",
                                 selected = settings.avoidTolls,
                                 onClick = {
                                     onSettingsChange(settings.copy(avoidTolls = !settings.avoidTolls))
                                     onTripEdited()
                                 },
-                                label = { Text("Avoid tolls") }
+                                selectedContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                                selectedContent = MaterialTheme.colorScheme.onTertiaryContainer
                             )
                             if (mode == TravelMode.DRIVING) {
-                                FilterChip(
+                                SignToggleTag(
+                                    text = "Lowest risk route",
                                     selected = settings.showRiskRoute,
                                     onClick = {
                                         onSettingsChange(settings.copy(showRiskRoute = !settings.showRiskRoute))
                                         onTripEdited()
-                                    },
-                                    label = { Text("Lowest risk route") }
+                                    }
                                 )
                             }
                         }
@@ -880,16 +883,15 @@ fun NavigationScreen(
                         val hasPlan = plan?.options?.isNotEmpty() == true
                         val canRoute = startLatLon != null && destination != null && !planning
                         if (hasPlan) {
-                            OutlinedButton(
+                            SignButton(
+                                text = "Refresh routes",
                                 onClick = { launchRouting() },
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = RW.pillCorner,
-                                enabled = canRoute
-                            ) {
-                                AppGlyph("NAVIGATE", modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Refresh routes", fontWeight = FontWeight.SemiBold)
-                            }
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = canRoute,
+                                glyph = "NAVIGATE",
+                                height = 48.dp,
+                                fontSize = 13
+                            )
                         } else {
                             RWPrimaryButton(
                                 text = "Find routes",
@@ -932,17 +934,21 @@ fun NavigationScreen(
                     // ---- error -----------------------------------------------------------------
                     error?.let { message ->
                         item(key = "error") {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RW.panelCorner,
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            ) {
-                                Text(
-                                    text = message,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                                )
+                            SignShadowBox(modifier = Modifier.fillMaxWidth(), shape = RW.panelCorner) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RW.panelCorner,
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    border = RW.plateBorder
+                                ) {
+                                    Text(
+                                        text = message,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1000,9 +1006,13 @@ fun NavigationScreen(
                                         )
                                         Spacer(Modifier.weight(1f))
                                         if (option.steps.isNotEmpty()) {
-                                            TextButton(onClick = { showSteps = !showSteps }) {
-                                                Text(if (showSteps) "Hide steps" else "Show steps")
-                                            }
+                                            SignButton(
+                                                text = if (showSteps) "Hide steps" else "Show steps",
+                                                onClick = { showSteps = !showSteps },
+                                                height = 32.dp,
+                                                fontSize = 11,
+                                                horizontalPadding = 10.dp
+                                            )
                                         }
                                     }
                                     if (option.steps.isEmpty()) {
@@ -1059,7 +1069,7 @@ private fun TripDivider() {
     )
 }
 
-/** Small tappable chip for a saved Home / Work shortcut under the trip card. */
+/** Small sign tag for a saved Home / Work shortcut under the trip card (white plate, ink border, hard shadow). */
 @Composable
 private fun QuickPlaceChip(
     text: String,
@@ -1067,42 +1077,55 @@ private fun QuickPlaceChip(
     subtitle: String? = null,
     onClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = RW.glassBorder
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
+    val shape = RW.chipCorner
+    val ink = MaterialTheme.colorScheme.outline
+    Box(modifier = Modifier) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier.clip(shape).clickable(onClick = onClick),
+            shape = shape,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = RW.tagBorder,
+            shadowElevation = 0.dp
         ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.width(6.dp))
-            }
-            Column {
-                Text(
-                    text = text,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!subtitle.isNullOrBlank()) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Column {
                     Text(
-                        text = subtitle,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = text.uppercase(),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -1141,50 +1164,48 @@ private fun SavedPlaceRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
+            SignTile(size = 34.dp) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
             }
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = label,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = address,
                     fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            TextButton(onClick = onChange) {
-                Text(if (place == null) "Set $label" else "Change $label")
-            }
+            SignButton(
+                text = if (place == null) "Set $label" else "Change $label",
+                onClick = onChange,
+                height = 34.dp,
+                fontSize = 10,
+                horizontalPadding = 10.dp
+            )
             if (place != null) {
-                IconButton(onClick = onClear, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = "Remove $label",
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Spacer(Modifier.width(6.dp))
+                SignTileButton(
+                    icon = Icons.Filled.Close,
+                    contentDescription = "Remove $label",
+                    onClick = onClear,
+                    size = 30.dp
+                )
             }
         }
     }
@@ -1209,16 +1230,13 @@ private fun FieldChevron() {
 
 @Composable
 private fun TravelModePill(mode: TravelMode, onModeChange: (TravelMode) -> Unit) {
-    Surface(
+    GlassPanel(
         modifier = Modifier.fillMaxWidth(),
-        shape = RW.pillCorner,
-        color = RW.glassColor,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = RW.glassBorder,
-        shadowElevation = 6.dp
+        corner = RW.panelCorner,
+        padding = PaddingValues(4.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(4.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             ModePillHalf(
@@ -1247,13 +1265,16 @@ private fun ModePillHalf(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val container = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val shape = RW.chipCorner
+    val ink = MaterialTheme.colorScheme.outline
+    val container = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
     val content = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     Row(
         modifier = modifier
             .height(40.dp)
-            .background(container, RW.pillCorner)
-            .clip(RW.pillCorner)
+            .background(container, shape)
+            .border(1.5.dp, ink, shape)
+            .clip(shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -1261,7 +1282,13 @@ private fun ModePillHalf(
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = content)
         Spacer(Modifier.width(8.dp))
-        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = content)
+        Text(
+            text = label.uppercase(),
+            fontWeight = FontWeight.Black,
+            fontSize = 13.sp,
+            letterSpacing = 0.6.sp,
+            color = content
+        )
     }
 }
 
@@ -1284,33 +1311,28 @@ private fun SearchResultRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
+            SignTile(size = 34.dp) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
             }
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = place.name,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = place.displayName,
                     fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1325,32 +1347,31 @@ private fun SearchResultRow(
                 )
             }
             if (onSaveHome != null) {
-                IconButton(onClick = onSaveHome, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Filled.Home,
-                        contentDescription = "Save \"${place.name}\" as Home",
-                        modifier = Modifier.size(17.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Spacer(Modifier.width(4.dp))
+                SignTileButton(
+                    icon = Icons.Filled.Home,
+                    contentDescription = "Save \"${place.name}\" as Home",
+                    onClick = onSaveHome,
+                    size = 30.dp
+                )
             }
             if (onSaveWork != null) {
-                IconButton(onClick = onSaveWork, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Filled.Work,
-                        contentDescription = "Save \"${place.name}\" as Work",
-                        modifier = Modifier.size(17.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Spacer(Modifier.width(4.dp))
+                SignTileButton(
+                    icon = Icons.Filled.Work,
+                    contentDescription = "Save \"${place.name}\" as Work",
+                    onClick = onSaveWork,
+                    size = 30.dp
+                )
             }
         }
     }
 }
 
 /**
- * Route option card — the compact 0.8 look: kind icon in an accent-tinted circle, kind label and
- * description, duration on the right, then the badges row (distance, risk, tolls).
+ * Route option card — a Signage plate: selected = sign-blue board with onPrimary text, unselected
+ * = white plate with ink border. Square accent tile, kind label + description, duration on the
+ * right, then the sign-tag badges row (distance, risk, tolls).
  */
 @Composable
 private fun RouteOptionCard(
@@ -1360,56 +1381,56 @@ private fun RouteOptionCard(
     onClick: () -> Unit,
     fastestDurationSeconds: Double = option.durationSeconds
 ) {
-    val accent = routeAccent(option.kind)
-    val borderColor = if (selected) accent else MaterialTheme.colorScheme.outlineVariant
-    val container = if (selected) {
-        MaterialTheme.colorScheme.surfaceContainerHighest
+    val content = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val muted = if (selected) {
+        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(width = if (selected) 2.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = container)
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        corner = RW.cardCorner,
+        onClick = onClick,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        padding = PaddingValues(14.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .background(accent.copy(alpha = 0.18f), CircleShape),
-                    contentAlignment = Alignment.Center
+                SignTile(
+                    size = 38.dp,
+                    container = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
                     Icon(
                         imageVector = routeIcon(option.kind),
                         contentDescription = null,
-                        tint = accent,
+                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = option.kind.label,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = option.kind.label.uppercase(),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.4.sp,
+                        color = content
                     )
                     Text(
                         text = option.kind.description,
                         fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = FontWeight.SemiBold,
+                        color = muted
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = formatDuration(option.durationSeconds),
-                        fontSize = 18.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Black,
-                        color = if (selected) accent else MaterialTheme.colorScheme.onSurface
+                        color = content
                     )
                     // Compared ETA against the fastest route: "+5 min", "−2 min" or "similar ETA".
                     val deltaMin = ((option.durationSeconds - fastestDurationSeconds) / 60.0).roundToInt()
@@ -1421,16 +1442,31 @@ private fun RouteOptionCard(
                     Text(
                         text = deltaText,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (deltaMin >= 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            selected -> muted
+                            deltaMin >= 1 -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Badge(formatDistance(option.distanceMeters))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                RWChip(
+                    text = formatDistance(option.distanceMeters),
+                    container = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow,
+                    content = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 if (option.kind == RouteKind.LOWEST_RISK) {
-                    Badge("Risk ${option.riskScore}/100")
+                    RWChip(
+                        text = "Risk ${option.riskScore}/100",
+                        container = MaterialTheme.colorScheme.tertiaryContainer,
+                        content = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
                 }
                 if (option.hasTolls && !isWalking) {
                     val estimate = option.tollCostEur
@@ -1439,32 +1475,15 @@ private fun RouteOptionCard(
                         option.tollMeters > 0.0 -> "Tolls · ${formatDistance(option.tollMeters)}"
                         else -> "Tolls"
                     }
-                    Badge(tollText, color = LevelColors.YELLOW, container = Color(0xFF3A2F00))
+                    RWChip(
+                        text = tollText,
+                        container = MaterialTheme.colorScheme.tertiaryContainer,
+                        content = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
                 }
             }
         }
     }
-}
-
-@Composable
-private fun Badge(
-    text: String,
-    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    container: Color = MaterialTheme.colorScheme.surfaceContainerLow
-) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = container,
-        contentColor = color
-    ) {
-        Text(
-            text = text,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-        )
-    }
-    Spacer(Modifier.width(6.dp))
 }
 
 private fun routeIcon(kind: RouteKind): ImageVector = when (kind) {
@@ -1472,13 +1491,6 @@ private fun routeIcon(kind: RouteKind): ImageVector = when (kind) {
     RouteKind.SHORTEST -> Icons.Filled.Straighten
     RouteKind.FUEL_SAVING -> Icons.Filled.LocalGasStation
     RouteKind.LOWEST_RISK -> Icons.Filled.Shield
-}
-
-private fun routeAccent(kind: RouteKind): Color = when (kind) {
-    RouteKind.FASTEST -> Color(0xFF00B0FF)
-    RouteKind.SHORTEST -> Color(0xFF9CCC65)
-    RouteKind.FUEL_SAVING -> Color(0xFF4DB6AC)
-    RouteKind.LOWEST_RISK -> Color(0xFFFFB300)
 }
 
 @Composable
@@ -1500,22 +1512,20 @@ private fun StepsPanel(steps: List<RouteStep>) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.size(30.dp)
+                SignTile(
+                    size = 30.dp,
+                    container = if (index == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                    contentColor = if (index == 0) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                 ) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        ManeuverGlyph(
-                            type = step.type,
-                            modifier = Modifier.size(18.dp),
-                            tint = if (index == 0) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
+                    ManeuverGlyph(
+                        type = step.type,
+                        modifier = Modifier.size(17.dp),
+                        tint = if (index == 0) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1578,4 +1588,225 @@ private fun formatDuration(seconds: Double): String {
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60
     return if (hours <= 0) "$minutes min" else "$hours h $minutes"
+}
+
+// ---------------------------------------------------------------------------------------------
+// Signage building blocks local to the planner (the shared ones live in ui/Design.kt).
+// ---------------------------------------------------------------------------------------------
+
+/** Screen header: square ink-outlined back tile + 30 sp Black title on the paper background. */
+@Composable
+private fun SignHeader(
+    title: String,
+    backContentDescription: String,
+    onBack: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SignTileButton(
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = backContentDescription,
+            onClick = onBack,
+            size = 44.dp
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = title,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = (-0.5).sp,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Small square sign tile button (back, close, remove, save): white plate, ink border, hard shadow. */
+@Composable
+private fun SignTileButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp
+) {
+    val shape = RW.panelCorner
+    val ink = MaterialTheme.colorScheme.outline
+    Box(modifier = modifier.size(size)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .clickable(onClick = onClick),
+            shape = shape,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = RW.plateBorder,
+            shadowElevation = 0.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(size * 0.46f),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+/** Small square icon tile (pale blue plate, thin ink outline) — sign plates are never circles. */
+@Composable
+private fun SignTile(
+    modifier: Modifier = Modifier,
+    size: Dp = 34.dp,
+    container: Color = MaterialTheme.colorScheme.primaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = modifier.size(size),
+        shape = RW.panelCorner,
+        color = container,
+        contentColor = contentColor,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+        shadowElevation = 0.dp
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+/**
+ * Outline sign-plate button: white plate, 2 dp ink border, hard ink shadow, uppercase Black label.
+ * [primary] switches to the sign-blue plate; [enabled] = false greys it out.
+ */
+@Composable
+private fun SignButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    glyph: String? = null,
+    icon: ImageVector? = null,
+    primary: Boolean = false,
+    height: Dp = 46.dp,
+    fontSize: Int = 12,
+    horizontalPadding: Dp = 14.dp
+) {
+    val shape = RW.pillCorner
+    val ink = MaterialTheme.colorScheme.outline
+    val fill = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerHighest
+        primary -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val tint = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        primary -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    // propagateMinConstraints + wrap-content Surface: inside a Row the plate hugs its label
+    // (a fillMaxSize Surface would swallow the whole row and squeeze the siblings to zero width).
+    Box(modifier = modifier.height(height), propagateMinConstraints = true) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .clip(shape)
+                .clickable(enabled = enabled, onClick = onClick),
+            shape = shape,
+            color = fill,
+            contentColor = tint,
+            border = BorderStroke(2.dp, ink),
+            shadowElevation = 0.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (glyph != null) {
+                    AppGlyph(glyph, modifier = Modifier.size(16.dp), tint = tint)
+                    Spacer(Modifier.width(6.dp))
+                } else if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = tint
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = text.uppercase(),
+                    fontSize = fontSize.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** Sign toggle tag (option chips): selected plate in [selectedContainer], white ink-bordered plate when off. */
+@Composable
+private fun SignToggleTag(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selectedContainer: Color = MaterialTheme.colorScheme.primary,
+    selectedContent: Color = MaterialTheme.colorScheme.onPrimary
+) {
+    val shape = RW.chipCorner
+    val ink = MaterialTheme.colorScheme.outline
+    val fill = if (selected) selectedContainer else MaterialTheme.colorScheme.surface
+    val content = if (selected) selectedContent else MaterialTheme.colorScheme.onSurface
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier.clip(shape).clickable(onClick = onClick),
+            shape = shape,
+            color = fill,
+            contentColor = content,
+            border = BorderStroke(2.dp, ink),
+            shadowElevation = 0.dp
+        ) {
+            Text(
+                text = text.uppercase(),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }

@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -24,18 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,9 +43,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.radarway.app.core.AlertCategory
@@ -107,7 +106,6 @@ private val REPORT_GROUPS = listOf(
  * and an accepted report closes the screen to save the extra tap back to the map. "Opposite way"
  * and "Test (dry run)" are compact toggles at the top.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportScreen(
     location: DriverLocation?,
@@ -156,31 +154,39 @@ fun ReportScreen(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Quick report", fontWeight = FontWeight.SemiBold)
-                            if (sentCount > 0) {
-                                Spacer(Modifier.width(10.dp))
-                                RWChip(
-                                    text = "$sentCount sent",
-                                    container = MaterialTheme.colorScheme.primaryContainer,
-                                    content = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    emphasised = true
-                                )
-                            }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SignHeaderTile(
+                        icon = Icons.Filled.Close,
+                        contentDescription = "Close",
+                        onClick = onBack
                     )
-                )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Quick report",
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-0.5).sp,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (sentCount > 0) {
+                        Spacer(Modifier.width(10.dp))
+                        RWChip(
+                            text = "$sentCount sent",
+                            container = MaterialTheme.colorScheme.primaryContainer,
+                            content = MaterialTheme.colorScheme.onPrimaryContainer,
+                            emphasised = true
+                        )
+                    }
+                }
             }
         ) { innerPadding ->
             LazyVerticalGrid(
@@ -201,14 +207,12 @@ fun ReportScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .background(
-                                        if (connected) LevelColors.GREEN else LevelColors.ORANGE,
-                                        CircleShape
-                                    )
-                            )
+                            Surface(
+                                modifier = Modifier.size(10.dp),
+                                shape = CircleShape,
+                                color = if (connected) LevelColors.GREEN else LevelColors.ORANGE,
+                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
+                            ) {}
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = when {
@@ -218,7 +222,7 @@ fun ReportScreen(
                                         String.format(Locale.ROOT, "%.5f, %.5f", location.lat, location.lon)
                                 },
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -230,15 +234,17 @@ fun ReportScreen(
                 // Quick toggles.
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TogglePill(
+                        ToggleTag(
                             label = "Opposite way",
                             selected = opposite,
                             onClick = { opposite = !opposite }
                         )
-                        TogglePill(
+                        ToggleTag(
                             label = "Test (dry run)",
                             selected = testMode,
-                            onClick = { testMode = !testMode }
+                            onClick = { testMode = !testMode },
+                            selectedContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                            selectedContent = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                     }
                 }
@@ -271,22 +277,14 @@ fun ReportScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(
+                            SignButton(
+                                text = "Categories",
                                 onClick = { expandedGroup = null },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "Categories",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                height = 34.dp,
+                                fontSize = 11,
+                                horizontalPadding = 10.dp
+                            )
                             Spacer(Modifier.weight(1f))
                             RWSectionLabel(
                                 text = group.title.uppercase(),
@@ -308,14 +306,14 @@ fun ReportScreen(
     }
 }
 
-/** Big category card: tinted circular icon, title + example types, trailing chevron. */
+/** Big category card: square tinted ink-outlined icon tile, title + example types, trailing chevron. */
 @Composable
 private fun CategoryCard(
     group: ReportGroup,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = Color(categoryAccent(group.accentCategory))
+    val accent = categoryAccent(group.accentCategory)
     GlassPanel(
         modifier = modifier.fillMaxWidth().height(80.dp),
         corner = RW.cardCorner,
@@ -326,12 +324,7 @@ private fun CategoryCard(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .background(accent.copy(alpha = 0.22f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
+            SignTile(size = 44.dp, container = accent.copy(alpha = 0.18f), contentColor = accent) {
                 IncidentIcon(
                     type = group.iconType,
                     modifier = Modifier.size(24.dp),
@@ -341,9 +334,10 @@ private fun CategoryCard(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = group.title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = group.title.uppercase(),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.4.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -352,6 +346,7 @@ private fun CategoryCard(
                 Text(
                     text = group.subtitle,
                     fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -361,51 +356,61 @@ private fun CategoryCard(
             Icon(
                 imageVector = Icons.Filled.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurface
             )
         }
     }
 }
 
-/** Pill toggle ("Opposite way", "Test (dry run)"). */
+/** Sign toggle tag ("Opposite way", "Test (dry run)"): selected plate or white ink-bordered plate. */
 @Composable
-private fun TogglePill(
+private fun ToggleTag(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedContainer: Color = MaterialTheme.colorScheme.primary,
+    selectedContent: Color = MaterialTheme.colorScheme.onPrimary
 ) {
-    val shape = RW.pillCorner
-    Surface(
-        modifier = modifier
-            .height(34.dp)
-            .clip(shape)
-            .clickable(onClick = onClick),
-        shape = shape,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        border = if (selected) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            RW.glassBorder
-        }
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                modifier = Modifier.padding(horizontal = 14.dp),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+    val shape = RW.chipCorner
+    val ink = MaterialTheme.colorScheme.outline
+    val fill = if (selected) selectedContainer else MaterialTheme.colorScheme.surface
+    val content = if (selected) selectedContent else MaterialTheme.colorScheme.onSurface
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .clip(shape)
+                .clickable(onClick = onClick),
+            shape = shape,
+            color = fill,
+            contentColor = content,
+            border = BorderStroke(2.dp, ink),
+            shadowElevation = 0.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = label.uppercase(),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun ReportButton(type: AlertType, enabled: Boolean, onClick: () -> Unit) {
-    val accent = Color(categoryAccent(type.category))
+    val accent = categoryAccent(type.category)
     GlassPanel(
         modifier = Modifier.fillMaxWidth().height(94.dp),
         corner = RW.panelCorner,
@@ -417,11 +422,10 @@ private fun ReportButton(type: AlertType, enabled: Boolean, onClick: () -> Unit)
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .background(accent.copy(alpha = if (enabled) 0.22f else 0.08f), CircleShape),
-                contentAlignment = Alignment.Center
+            SignTile(
+                size = 36.dp,
+                container = accent.copy(alpha = if (enabled) 0.18f else 0.08f),
+                contentColor = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant
             ) {
                 IncidentIcon(
                     type = type,
@@ -429,12 +433,13 @@ private fun ReportButton(type: AlertType, enabled: Boolean, onClick: () -> Unit)
                     tint = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = type.label,
+                text = type.label.uppercase(),
                 fontSize = 11.sp,
                 lineHeight = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.3.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -444,12 +449,148 @@ private fun ReportButton(type: AlertType, enabled: Boolean, onClick: () -> Unit)
     }
 }
 
-private fun categoryAccent(category: AlertCategory): Long = when (category) {
-    AlertCategory.POLICE -> 0xFF1E6BFF
-    AlertCategory.CAMERA -> 0xFF8E24AA
-    AlertCategory.ACCIDENT -> 0xFFE53935
-    AlertCategory.ROAD_HAZARD -> 0xFFFB8C00
-    AlertCategory.WEATHER -> 0xFF00ACC1
-    AlertCategory.TRAFFIC -> 0xFFF9A825
-    AlertCategory.OTHER -> 0xFF757575
+/** Category accent from the Signage palette (sign blue / red / orange / muted), never a hard-coded hex. */
+@Composable
+private fun categoryAccent(category: AlertCategory): Color = when (category) {
+    AlertCategory.POLICE -> MaterialTheme.colorScheme.primary
+    AlertCategory.CAMERA -> MaterialTheme.colorScheme.error
+    AlertCategory.ACCIDENT -> MaterialTheme.colorScheme.error
+    AlertCategory.ROAD_HAZARD -> LevelColors.ORANGE
+    AlertCategory.WEATHER -> MaterialTheme.colorScheme.primary
+    AlertCategory.TRAFFIC -> LevelColors.ORANGE
+    AlertCategory.OTHER -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+// ---------------------------------------------------------------------------------------------
+// Signage building blocks local to the report screen (the shared ones live in ui/Design.kt).
+// ---------------------------------------------------------------------------------------------
+
+/** Square ink-outlined sign tile used for the header close action. */
+@Composable
+private fun SignHeaderTile(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp
+) {
+    val shape = RW.panelCorner
+    val ink = MaterialTheme.colorScheme.outline
+    Box(modifier = modifier.size(size)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .clickable(onClick = onClick),
+            shape = shape,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = RW.plateBorder,
+            shadowElevation = 0.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(size * 0.46f),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+/** Small square icon tile (thin ink outline, tinted plate) — sign plates are never circles. */
+@Composable
+private fun SignTile(
+    modifier: Modifier = Modifier,
+    size: Dp = 34.dp,
+    container: Color = MaterialTheme.colorScheme.primaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = modifier.size(size),
+        shape = RW.panelCorner,
+        color = container,
+        contentColor = contentColor,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+        shadowElevation = 0.dp
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+/** Outline sign-plate button: white plate, 2 dp ink border, hard ink shadow, uppercase Black label. */
+@Composable
+private fun SignButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    height: Dp = 40.dp,
+    fontSize: Int = 11,
+    horizontalPadding: Dp = 12.dp
+) {
+    val shape = RW.pillCorner
+    val ink = MaterialTheme.colorScheme.outline
+    val fill = if (enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHighest
+    val tint = if (enabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    }
+    // propagateMinConstraints + wrap-content Surface: inside a Row the plate hugs its label
+    // (a fillMaxSize Surface would swallow the whole row and squeeze the siblings to zero width).
+    Box(modifier = modifier.height(height), propagateMinConstraints = true) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .clip(shape)
+                .clickable(enabled = enabled, onClick = onClick),
+            shape = shape,
+            color = fill,
+            contentColor = tint,
+            border = BorderStroke(2.dp, ink),
+            shadowElevation = 0.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = tint
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    text = text.uppercase(),
+                    fontSize = fontSize.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }

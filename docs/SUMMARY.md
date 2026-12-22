@@ -1,8 +1,20 @@
-# RadarWay — reskin fork summary (v0.14-hotfix-1)
+# RadarWay — reskin fork summary (v0.15)
 
-**Artifact (this fork, 0.14-hotfix-1):** `dist/RadarWay-0.14-hotfix-1-arm64-v8a.apk` (15.9 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.14-hotfix-1.apk`. `com.radarway.app` ·
-versionName `0.14-hotfix-1` · versionCode 21 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.15):** `dist/RadarWay-0.15-arm64-v8a.apk` (15.9 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.15.apk`. `com.radarway.app` ·
+versionName `0.15` · versionCode 22 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.15 additions — "Signage" theme (UI candidate C)
+
+- **Palette** (`ui/Theme.kt`): daylight = paper `#EAE6DC`, white plates, ink `#101418` (outline/text), sign blue `#1E4FD8`, yellow `#FFD23F`, red `#D93025`, green `#1E8E4E`; night = inverted Signage (ink `#0F1214`/`#171B1F`, cream `#F2ECDD` outline & text, blue `#6E9BFF`). `LevelColors` moved to the signage colours; `DynamicTheme` day weather tint softened so paper stays a light background.
+- **Design system** (`ui/Design.kt`): `GlassPanel` = sign plate (solid, 2 dp ink border, 3 dp hard ink shadow; `color = primary` → blue board), `RoundGlyphButton` = 46 dp square tile, `RWChip` = uppercase tag, `RWPrimaryButton` = blue plate, `RWSectionLabel` = uppercase ink heading, `SignShadowBox` for custom plates.
+- **HUD** (`MainActivity.kt`): top = status tags + tile column; bottom stack = Now Playing plate, hazard card (level-coloured icon tile + 52 dp HERE / NOT HERE plates), nearby-alerts plate, dock (38 sp speed, limit roundel, blue "WHERE TO?" plate when free driving / ETA block when navigating); navigation card = sign-blue board with white manoeuvre tile, 34 sp distance, STOP plate, THEN row, lanes, ETA; collapsed hazard chip = rotated diamond with 2 dp ink outline.
+- **Map** (`map/SignageStyle.kt` new, wired in `RadarWayMapController`): paper day style and ink night style (Liberty JSON transform, buildings below roads), sign-blue route + white casing / `#6E9BFF` at night, new cursor disc, pins, radar badges and alert roundels (`MapSymbols`, `MapMarkers`); 10 `SignageStyleTest` cases.
+- **Screens**: Settings, Plan a route, Quick report, alert info sheet, spoken directions, onboarding and Now Playing restyled to plates / ink borders / hard shadows; sign switches 44×26.
+- **Now Playing layering fix**: banner + handle moved into the bottom HUD stack and composed before the overlays/sheets/scrims → no longer painted over Settings / Report / Navigate / alert sheet / voice sheet / onboarding.
+- **Report header fix**: the local `SignButton` helpers (ReportScreen + NavigationScreen) hugged their label with a wrap-content Surface — before, `fillMaxSize()` made the "← CATEGORIES" plate grab the whole row, squeezing the group title to a vertical 1-character column and leaving a huge blank gap.
+- **System bars**: dark icons by day, light at night; window background = paper / ink (`values` / `values-night` `colors.xml`).
+- 576 unit tests green (44 suites).
 
 ## v0.14-hotfix-1 — hotfix
 

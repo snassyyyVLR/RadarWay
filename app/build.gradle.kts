@@ -15,8 +15,8 @@ android {
         applicationId = "com.radarway.app"
         minSdk = 23
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.14-hotfix-1"
+        versionCode = 22
+        versionName = "0.15"
         // Read-only token baked into the APK so every user's update check can read the private
         // release repository (fine-grained PAT, Contents: read-only on that repo). Supplied from
         // the environment at build time — never committed; empty = anonymous check only.

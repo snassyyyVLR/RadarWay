@@ -4,6 +4,58 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.15 — 2026-12-22 (Signage theme — daylight paper + inverted night plates, paper/ink map style, music banner stays on the map HUD)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.15-arm64-v8a.apk` (15 850 986 B, SHA-256 `4174CF1F…210FCFC6`) · `-armeabi-v7a.apk` (12 425 362 B, `CA3DFA6E…07411F87`) · `-x86_64.apk` (16 437 185 B, `997238EE…2D9B2552`) · `-universal.apk` (52 712 861 B, `D0D5B523…232BCA51`) |
+| Debug APK | `dist/RadarWay-dev-0.15.apk` (74 702 390 B, SHA-256 `F8A1E2A7…63A8220DA`) |
+| Package | `com.radarway.app` · versionName `0.15` · versionCode 22 · minSdk 23 · target/compileSdk 36 |
+| Tests | 576 unit tests (44 suites), 0 failed |
+
+- **Signage theme (UI candidate C)**: the whole UI is road-sign plates — 2 dp ink outline, 3 dp hard ink
+  offset shadow (no translucency, no blur), 6–10 dp corners, bold/black weights, uppercase micro-labels,
+  sign blue `#1E4FD8` / yellow `#FFD23F` / red `#D93025` / green `#1E8E4E` on paper `#EAE6DC`.
+  Night is the **inverted Signage** variant: ink surfaces `#0F1214` / `#171B1F`, cream outline & text
+  `#F2ECDD`, blue `#6E9BFF` (Auto / Day / Night / Dynamic keep working; `outline` is the ink colour).
+- **Design system** (`ui/Design.kt`): `GlassPanel` is a sign plate (solid surface, 2 dp ink border, hard
+  shadow; `color = primary` makes a blue board), `RoundGlyphButton` a square 46 dp tile, `RWChip` an
+  uppercase tag, `RWPrimaryButton` a blue plate, `SignShadowBox` for custom plates.
+- **Free-drive HUD**: top = status tags + square tile column; bottom = music strip, hazard card,
+  nearby-alerts plate and the dock (big speed + speed-limit roundel); the "Where to?" search moved from
+  the top into the dock as a sign-blue plate that opens the planner.
+- **Navigation HUD**: the guidance card is a sign-blue board — white manoeuvre tile (ink glyph), 34 sp
+  distance, instruction, white STOP plate, THEN row, lanes, divider, ETA row; the dock shows the ETA.
+- **Hazard card / side chip**: white plate with level-coloured square icon tile, distance, 52 dp "HERE"
+  (blue) / "NOT HERE" (outline) plates; the collapsed chip is a rotated (diamond) level-coloured sign
+  with 2 dp ink outline and the distance tag.
+- **Map** (`map/SignageStyle.kt` new): Signage paper (day) and ink (night) Liberty styles — paper
+  `#EAE6DC`, white minor roads with `#C6BFAC` casings, `#FFF4C9` secondary, `#F2A100` motorway, ink
+  casings at night, light-halo labels, buildings below roads; `RadarWayMapController` uses it in both
+  modes. Route sign blue `#1E4FD8` with white casing by day / `#6E9BFF` at night; turn arrow, cursor
+  (disc + ink ring + blue arrow), destination pin, radar badges and alert roundels recoloured
+  (`MapSymbols`, `MapMarkers`). 10 new `SignageStyleTest` cases.
+- **Screens**: Settings, Plan a route, Quick report, alert info sheet, spoken-directions sheet,
+  onboarding and the Now Playing plate are restyled to plates / ink borders / hard shadows; switches are
+  44×26 ink-bordered sign switches; section labels are uppercase ink.
+- **Music banner layering fix**: the Now Playing banner / handle now live inside the bottom HUD stack
+  (map HUD only) and are composed **before** the overlay screens, scrims and sheets, so they no longer
+  paint over Settings, Report, Navigate, the alert sheet, the spoken-directions sheet or onboarding.
+- **System bars / window**: dark status-bar icons in the daylight Signage theme and light ones at night
+  (`WindowInsetsControllerCompat`), launch window background = paper / ink (`values` / `values-night`
+  `colors.xml`).
+- **Report screen header fix**: the local `SignButton` helper (ReportScreen.kt, same helper copy in
+  NavigationScreen.kt) wrapped a `fillMaxSize()` Surface in a wrap-content Box, so inside a Row the
+  button grabbed the whole row width: the "← CATEGORIES" plate stretched edge to edge, the group title
+  ("POLICE", "CAMERAS", "ACCIDENTS & HAZARDS") was squeezed into a 1-character column at the right edge,
+  and the stretched row left a huge blank gap. Now the Box uses `propagateMinConstraints = true` and the
+  Surface wraps its label: the plate hugs "← CATEGORIES", the title sits on the right, no gap.
+- Status: 576 unit tests green, dev APK + 4 signed release APKs built (offline toolchain). Installed
+  0.15 (versionCode 22) on the phone over adb: the Signage night HUD renders — ink map, cream-outlined
+  status tags and square tiles, cream cursor disc with blue arrow, red proximity ring, Now Playing plate
+  with cover art and square transport tiles, and the dock with the speed-limit roundel and the blue
+  "WHERE TO?" plate. The daylight palette and the overlay screens are being checked by the user.
+
 ## 0.14-hotfix-1 — 2026-12-21 (album cover in the Now Playing banner, redesigned mini-player)
 
 | | |

@@ -1,17 +1,22 @@
 package com.radarway.app.ui
 
 import android.os.SystemClock
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,9 +30,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,9 +54,11 @@ import com.radarway.app.media.NowPlayingFormat
 import kotlinx.coroutines.delay
 
 /**
- * "Now playing" mini-player shown for a few seconds over the map whenever the track changes (or
- * opened from [NowPlayingHandle]): album cover on the left, title + artist, elapsed / total time
- * with a progress bar, compact previous / play-pause / next buttons and a collapse chevron.
+ * Signage "Now playing" mini-player (UI candidate C player plate): white plate with ink border +
+ * hard shadow, 44 dp album cover with ink border, black title / muted artist, thin sign-blue
+ * progress bar on the surfaceVariant track and square ink-bordered transport plates (play =
+ * sign-blue plate). Shown for a few seconds over the map whenever the track changes (or opened
+ * from [NowPlayingHandle]).
  */
 @Composable
 fun NowPlayingBanner(
@@ -70,6 +77,8 @@ fun NowPlayingBanner(
             delay(1_000L)
         }
     }
+    val scheme = MaterialTheme.colorScheme
+    val ink = scheme.outline
     val positionMs = if (item.isPlaying) item.positionAt(nowElapsed) else item.positionMs.coerceAtLeast(0L)
     val elapsedText = NowPlayingFormat.timeText(positionMs) ?: "0:00"
     val totalText = NowPlayingFormat.timeText(item.durationMs)
@@ -77,42 +86,18 @@ fun NowPlayingBanner(
 
     GlassPanel(
         modifier = modifier.fillMaxWidth(),
-        corner = RW.panelCorner,
-        padding = PaddingValues(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 10.dp)
+        corner = RW.cardCorner,
+        padding = PaddingValues(start = 10.dp, end = 10.dp, top = 9.dp, bottom = 10.dp)
     ) {
-        // Header line: title + collapse chevron.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = item.title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowDown,
-                contentDescription = "Hide the player",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onCollapse)
-                    .padding(3.dp)
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        // Main line: album cover, artist + timeline, transport buttons.
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Album cover: 44 dp plate with ink border; music-note placeholder when there is no art.
+            val coverShape = RoundedCornerShape(6.dp)
             Box(
                 modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .size(44.dp)
+                    .clip(coverShape)
+                    .background(scheme.surfaceVariant)
+                    .border(1.5.dp, ink, coverShape),
                 contentAlignment = Alignment.Center
             ) {
                 val art = item.art
@@ -127,77 +112,103 @@ fun NowPlayingBanner(
                     Icon(
                         imageVector = Icons.Filled.MusicNote,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(26.dp)
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = item.title,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = "Hide the player",
+                        tint = ink,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RW.chipCorner)
+                            .clickable(onClick = onCollapse)
+                            .padding(3.dp)
+                    )
+                }
                 Text(
                     text = item.artist.ifBlank { "Unknown artist" },
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(5.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = elapsedText,
                         fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = scheme.onSurfaceVariant,
                         maxLines = 1
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     if (fraction != null) {
-                        LinearProgressIndicator(
-                            progress = { fraction },
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(4.dp)
+                                .height(5.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                        )
+                                .background(scheme.surfaceVariant)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                                    .fillMaxHeight()
+                                    .background(scheme.primary)
+                            )
+                        }
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = totalText ?: "--:--",
                         fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = scheme.onSurfaceVariant,
                         maxLines = 1
                     )
                 }
             }
             Spacer(Modifier.width(6.dp))
-            if (item.actions.previous) {
-                IconButton(onClick = onPrevious, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipPrevious,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (item.actions.previous) {
+                    TransportButton(
+                        icon = Icons.Filled.SkipPrevious,
                         contentDescription = "Previous track",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
+                        onClick = onPrevious
                     )
                 }
-            }
-            if (item.actions.playPause) {
-                IconButton(onClick = onPlayPause, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = if (item.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (item.actions.playPause) {
+                    TransportButton(
+                        icon = if (item.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (item.isPlaying) "Pause" else "Play",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp)
+                        onClick = onPlayPause,
+                        primary = true
                     )
                 }
-            }
-            if (item.actions.next) {
-                IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipNext,
+                if (item.actions.next) {
+                    TransportButton(
+                        icon = Icons.Filled.SkipNext,
                         contentDescription = "Next track",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
+                        onClick = onNext
                     )
                 }
             }
@@ -205,35 +216,90 @@ fun NowPlayingBanner(
     }
 }
 
+/** 36 dp square transport plate: 1.5 dp ink border, hard 2 dp shadow; play = sign-blue plate. */
+@Composable
+private fun TransportButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    primary: Boolean = false
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(6.dp)
+    val ink = scheme.outline
+    val fill = if (primary) scheme.primary else scheme.surface
+    val tint = if (primary) scheme.onPrimary else scheme.onSurface
+    Box(modifier = Modifier.size(36.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .clickable(onClick = onClick),
+            shape = shape,
+            color = fill,
+            contentColor = tint,
+            border = BorderStroke(1.5.dp, ink),
+            shadowElevation = 0.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
 /**
- * Small tab shown above the bottom HUD (speed card) whenever a music track is known: a music note
- * with an up-arrow that opens the Now Playing banner on demand.
+ * Small plate chip shown above the bottom HUD (speed card) whenever a music track is known: a
+ * music note with an up-chevron that opens the Now Playing plate on demand.
  */
 @Composable
 fun NowPlayingHandle(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    GlassPanel(
-        modifier = modifier,
-        corner = RW.pillCorner,
-        onClick = onClick,
-        padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Filled.MusicNote,
-                contentDescription = "Show the Now Playing player",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowUp,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
+    val scheme = MaterialTheme.colorScheme
+    val ink = scheme.outline
+    val shape = RW.chipCorner
+    SignShadowBox(modifier = modifier, shape = shape, offset = 2.dp) {
+        Surface(
+            modifier = Modifier
+                .clip(shape)
+                .clickable(onClick = onClick),
+            shape = shape,
+            color = scheme.surface,
+            contentColor = scheme.onSurface,
+            border = BorderStroke(1.5.dp, ink),
+            shadowElevation = 0.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.MusicNote,
+                    contentDescription = "Show the Now Playing player",
+                    tint = scheme.primary,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowUp,
+                    contentDescription = null,
+                    tint = ink,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
         }
     }
 }

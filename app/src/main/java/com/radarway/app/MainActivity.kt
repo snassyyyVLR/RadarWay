@@ -22,6 +22,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -53,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,8 +65,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +82,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.radarway.app.audio.ProximityState
 import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertInfoFormat
@@ -86,6 +92,7 @@ import com.radarway.app.core.AppSettings
 import com.radarway.app.core.DriverLocation
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
+import com.radarway.app.core.ProximityLevel
 import com.radarway.app.core.RiskSnapshot
 import com.radarway.app.core.SabreAlert
 import com.radarway.app.core.SnapMath
@@ -324,6 +331,16 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
         )
     } else {
         null
+    }
+
+    // Signage daylight sits on a paper background, so the system bars need dark icons by day and
+    // light icons in the night variant (the theme used to be dark-only: white icons everywhere).
+    val composeView = LocalView.current
+    SideEffect {
+        val window = (composeView.context as? Activity)?.window ?: return@SideEffect
+        val bars = WindowInsetsControllerCompat(window, composeView)
+        bars.isAppearanceLightStatusBars = !nightStyle
+        bars.isAppearanceLightNavigationBars = !nightStyle
     }
 
     var overlay by remember { mutableStateOf(Overlay.NONE) }
@@ -761,47 +778,11 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                     onDismiss = { updateDismissed = true }
                 )
             }
-            if (navHud == null) {
-                GlassPanel(
-                    modifier = Modifier.fillMaxWidth(),
-                    corner = RW.pillCorner,
-                    onClick = { overlay = Overlay.NAVIGATE },
-                    padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "Where to?",
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
             navHud?.let { hud ->
                 NavBanner(hud = hud, message = navMessage, onStop = stopNavigation)
             }
             if (navHud == null && navMessage != null) {
                 InfoBanner(text = navMessage.orEmpty())
-            }
-            if (hazard != null && hazardBannerShown && !pip) {
-                HazardBanner(
-                    state = hazard,
-                    response = alertResponses[hazard.alert.dedupeKey()],
-                    canRespond = canRespondTo(hazard.alert),
-                    muted = !settings.isBeepEnabledFor(hazard.alert.type) ||
-                        mutedKeys.contains(hazard.alert.dedupeKey()),
-                    onHere = { onHere(hazard.alert) },
-                    onNotHere = { onNotHere(hazard.alert) },
-                    onMute = { onMuteAlert(hazard.alert) },
-                    confirmedAgo = alertAgeText(hazard.alert)
-                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -889,15 +870,55 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
             )
         }
 
-        // ---- bottom HUD ----------------------------------------------------------------------
+        // ---- bottom HUD: music, hazard card, nearby alerts, speed dock -------------------------
+        // Everything the driver taps lives in this bottom stack. The overlays (Settings, Report,
+        // Navigate), the onboarding, the spoken-directions sheet, the alert sheet and their scrims
+        // are composed AFTER this block, so the Now Playing banner/handle belongs to the map HUD
+        // only and can never paint over a panel or a sheet.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val playingNow = nowPlaying
+            if ((nowPlayingVisible || nowPlayingPinned) && playingNow != null && settings.nowPlayingBanner) {
+                NowPlayingBanner(
+                    item = playingNow,
+                    onPrevious = { MediaSessionHub.previous() },
+                    onPlayPause = { MediaSessionHub.playPause() },
+                    onNext = { MediaSessionHub.next() },
+                    onCollapse = {
+                        nowPlayingPinned = false
+                        nowPlayingVisible = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else if (playingNow != null && settings.nowPlayingBanner) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    NowPlayingHandle(
+                        onClick = {
+                            nowPlayingPinned = true
+                            nowPlayingVisible = true
+                        }
+                    )
+                }
+            }
+            if (overlay == Overlay.NONE && hazard != null && hazardBannerShown) {
+                HazardBanner(
+                    state = hazard,
+                    response = alertResponses[hazard.alert.dedupeKey()],
+                    canRespond = canRespondTo(hazard.alert),
+                    muted = !settings.isBeepEnabledFor(hazard.alert.type) ||
+                        mutedKeys.contains(hazard.alert.dedupeKey()),
+                    onHere = { onHere(hazard.alert) },
+                    onNotHere = { onNotHere(hazard.alert) },
+                    onMute = { onMuteAlert(hazard.alert) },
+                    confirmedAgo = alertAgeText(hazard.alert)
+                )
+            }
             if (proximityStates.isNotEmpty() && overlay == Overlay.NONE) {
                 ProximityPanel(
                     states = proximityStates,
@@ -913,7 +934,13 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                 limitKmh = if (settings.speedLimitLookupEnabled) speedLimit?.limitKmh else null,
                 limitRoad = speedLimit?.roadName,
                 overspeeding = overspeeding,
-                navigating = activeNav != null
+                navigating = activeNav != null,
+                etaText = navHud?.let { formatEta(it.remainingSeconds) },
+                onSearch = if (navHud == null && overlay == Overlay.NONE) {
+                    { overlay = Overlay.NAVIGATE }
+                } else {
+                    null
+                }
             )
         }
 
@@ -1069,37 +1096,6 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                 )
             }
         }
-
-        // ---- Now Playing banner: flashed for a few seconds when the music track changes, or
-        // opened on demand from the small handle above the bottom HUD -----------------------------
-        val playingNow = nowPlaying
-        if ((nowPlayingVisible || nowPlayingPinned) && playingNow != null && settings.nowPlayingBanner && !pip) {
-            NowPlayingBanner(
-                item = playingNow,
-                onPrevious = { MediaSessionHub.previous() },
-                onPlayPause = { MediaSessionHub.playPause() },
-                onNext = { MediaSessionHub.next() },
-                onCollapse = {
-                    nowPlayingPinned = false
-                    nowPlayingVisible = false
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = 10.dp, end = 10.dp, bottom = 104.dp)
-            )
-        } else if (playingNow != null && settings.nowPlayingBanner && !pip) {
-            NowPlayingHandle(
-                onClick = {
-                    nowPlayingPinned = true
-                    nowPlayingVisible = true
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 96.dp)
-            )
-        }
         } // !pip
     }
     } // RadarWayTheme
@@ -1132,7 +1128,7 @@ private fun StatusChips(
         is SabreStatus.Ready -> LevelColors.GREEN
         is SabreStatus.Handshaking -> LevelColors.YELLOW
         is SabreStatus.Error -> LevelColors.RED
-        SabreStatus.Idle -> Color(0xFF8A94A6)
+        SabreStatus.Idle -> Color(0xFF8C8577)
     }
     val sabreText = when (sabreStatus) {
         is SabreStatus.Ready -> "${sabreStatus.plugin.name} · $alertCount alert${if (alertCount == 1) "" else "s"}"
@@ -1208,41 +1204,55 @@ private fun StatusChips(
     }
 }
 
-/** Glass chip with a coloured status dot; the whole chip is tappable. */
+/**
+ * Sign tag with a coloured status dot; the whole tag is tappable. Signage style: white plate with
+ * a 6 dp corner, 1.5 dp ink outline and a 2 dp hard ink shadow.
+ */
 @Composable
 private fun StatusChip(
     text: String,
     dotColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    container: Color = RW.glassColor,
+    container: Color = RW.plate,
     content: Color = MaterialTheme.colorScheme.onSurface
 ) {
-    Surface(
-        modifier = modifier.clip(RW.chipCorner).clickable(onClick = onClick),
-        shape = RW.chipCorner,
-        color = container,
-        contentColor = content,
-        border = RW.glassBorder,
-        shadowElevation = 4.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+    val shape = RW.chipCorner
+    val ink = MaterialTheme.colorScheme.outline
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier.clip(shape).clickable(onClick = onClick),
+            shape = shape,
+            color = container,
+            contentColor = content,
+            border = RW.tagBorder
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .background(dotColor, CircleShape)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = text,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(dotColor, CircleShape)
+                        .border(1.5.dp, ink, CircleShape)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = text,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.4.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1285,130 +1295,156 @@ private fun HazardBanner(
     confirmedAgo: String? = null
 ) {
     val color = LevelColors.color(state.level)
-    val ink = Color(0xFF0B1220)
     val isCamera = state.alert.category == AlertCategory.CAMERA
     val title = when {
         isCamera && state.alert.origin == SabreAlert.Origin.OFFICIAL_CSV -> "SPEED CAMERA"
         isCamera -> "CAMERA REPORT"
         else -> "POLICE"
     }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RW.cardCorner,
-        color = color.copy(alpha = 0.95f),
-        contentColor = ink,
-        shadowElevation = 8.dp
+    val tileShape = RoundedCornerShape(8.dp)
+    val ink = MaterialTheme.colorScheme.outline
+    val tileInk = if (state.level == com.radarway.app.core.ProximityLevel.RED ||
+        state.level == com.radarway.app.core.ProximityLevel.ORANGE
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Color.White
+    } else {
+        Color(0xFF101418)
+    }
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        corner = RW.cardCorner,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Sign-yellow / level-coloured square tile with an ink outline.
+            Box(modifier = Modifier.size(46.dp)) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .background(ink.copy(alpha = 0.16f), CircleShape),
-                    contentAlignment = Alignment.Center
+                        .matchParentSize()
+                        .offset(x = 2.dp, y = 2.dp)
+                        .background(ink, tileShape)
+                )
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = tileShape,
+                    color = color,
+                    contentColor = tileInk,
+                    border = RW.plateBorder,
+                    shadowElevation = 0.dp
                 ) {
-                    IncidentIcon(
-                        type = state.alert.type,
-                        modifier = Modifier.size(26.dp),
-                        tint = ink
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        IncidentIcon(
+                            type = state.alert.type,
+                            modifier = Modifier.size(26.dp),
+                            tint = tileInk
+                        )
+                    }
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = listOfNotNull(
+                        state.alert.type.label.takeIf { it.isNotBlank() && it != title } +
+                            if (state.groupCount > 1) " ×${state.groupCount}" else "",
+                        state.alert.streetName.takeIf { it.isNotBlank() }
+                    ).joinToString(" · ").ifEmpty { "Ahead" },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!confirmedAgo.isNullOrBlank()) {
                     Text(
-                        text = title,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp
-                    )
-                    Text(
-                        text = listOfNotNull(
-                            state.alert.type.label.takeIf { it.isNotBlank() && it != title } +
-                                if (state.groupCount > 1) " ×${state.groupCount}" else "",
-                            state.alert.streetName.takeIf { it.isNotBlank() }
-                        ).joinToString(" · ").ifEmpty { "Ahead" },
-                        fontSize = 12.sp,
+                        text = confirmedAgo,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!confirmedAgo.isNullOrBlank()) {
-                        Text(
-                            text = confirmedAgo,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ink.copy(alpha = 0.75f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Text(
-                    text = formatDistance(state.distanceMeters),
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Black
-                )
-                Spacer(Modifier.width(8.dp))
-                if (muted) {
-                    Surface(
-                        shape = RW.chipCorner,
-                        color = ink.copy(alpha = 0.16f),
-                        contentColor = ink
-                    ) {
-                        Text(
-                            text = "MUTED",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
-                    }
-                } else {
-                    MuteAction(
-                        container = ink.copy(alpha = 0.15f),
-                        content = ink,
-                        description = "Mute this ${state.alert.type.label} until passed",
-                        onClick = onMute
-                    )
                 }
             }
-            if (response != null) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = if (response) "You said it's here" else "You said it's not there",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = ink.copy(alpha = 0.85f)
-                )
-            } else if (canRespond) {
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = formatDistance(state.distanceMeters),
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Black
+            )
+            Spacer(Modifier.width(8.dp))
+            if (muted) {
+                Surface(
+                    shape = RW.chipCorner,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    border = RW.tagBorder
                 ) {
-                    AnswerButton(
-                        text = "Here",
-                        glyph = "CHECK",
-                        container = ink,
-                        content = Color.White,
-                        onClick = onHere,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AnswerButton(
-                        text = "Not here",
-                        glyph = "CLOSE",
-                        container = Color.Transparent,
-                        content = ink,
-                        border = androidx.compose.foundation.BorderStroke(1.5.dp, ink.copy(alpha = 0.6f)),
-                        onClick = onNotHere,
-                        modifier = Modifier.weight(1f)
+                    Text(
+                        text = "MUTED",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                     )
                 }
+            } else {
+                MuteAction(
+                    container = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    content = MaterialTheme.colorScheme.onSurfaceVariant,
+                    description = "Mute this ${state.alert.type.label} until passed",
+                    onClick = onMute
+                )
+            }
+        }
+        if (response != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = if (response) "You said it's here" else "You said it's not there",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+            )
+        } else if (canRespond) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AnswerButton(
+                    text = "Here",
+                    glyph = "CHECK",
+                    container = MaterialTheme.colorScheme.primary,
+                    content = MaterialTheme.colorScheme.onPrimary,
+                    onClick = onHere,
+                    modifier = Modifier.weight(1f),
+                    heightDp = 52
+                )
+                AnswerButton(
+                    text = "Not here",
+                    glyph = "CLOSE",
+                    container = MaterialTheme.colorScheme.surface,
+                    content = MaterialTheme.colorScheme.onSurface,
+                    border = RW.plateBorder,
+                    onClick = onNotHere,
+                    modifier = Modifier.weight(1f),
+                    heightDp = 52
+                )
             }
         }
     }
 }
 
-/** Tonal answer button with a small glyph ("Here" ✓ / "Not here" ✕). */
+/** Sign-plate answer button with a small glyph ("Here" ✓ / "Not here" ✕): ink outline + hard shadow. */
 @Composable
 private fun AnswerButton(
     text: String,
@@ -1417,57 +1453,84 @@ private fun AnswerButton(
     content: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    border: androidx.compose.foundation.BorderStroke? = null,
+    border: BorderStroke? = null,
     heightDp: Int = 36
 ) {
-    Surface(
-        modifier = modifier
-            .height(heightDp.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = container,
-        contentColor = content,
-        border = border
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+    val shape = RoundedCornerShape(8.dp)
+    val ink = MaterialTheme.colorScheme.outline
+    val fill = if (container == Color.Transparent) MaterialTheme.colorScheme.surface else container
+    Box(modifier = modifier.height(heightDp.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .clickable(onClick = onClick),
+            shape = shape,
+            color = fill,
+            contentColor = content,
+            border = border ?: RW.plateBorder,
+            shadowElevation = 0.dp
         ) {
-            AppGlyph(
-                name = glyph,
-                modifier = Modifier.size(if (heightDp <= 32) 14.dp else 16.dp),
-                tint = content
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = text,
-                fontSize = if (heightDp <= 32) 12.sp else 13.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                AppGlyph(
+                    name = glyph,
+                    modifier = Modifier.size(if (heightDp <= 32) 14.dp else 17.dp),
+                    tint = content
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = text.uppercase(),
+                    fontSize = if (heightDp <= 32) 12.sp else 14.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.4.sp,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
 
-/** Small circular mute button (Lucide "volume-x"). */
+/** Small square mute plate (Lucide "volume-x"). */
 @Composable
 private fun MuteAction(container: Color, content: Color, description: String, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .size(34.dp)
-            .clickable(onClick = onClick),
-        shape = CircleShape,
-        color = container,
-        contentColor = content
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            AppGlyph(
-                name = "MUTE",
-                modifier = Modifier.size(17.dp),
-                tint = content,
-                contentDescription = description
-            )
+    val shape = RoundedCornerShape(8.dp)
+    val ink = MaterialTheme.colorScheme.outline
+    Box(modifier = Modifier.size(38.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .clickable(onClick = onClick),
+            shape = shape,
+            color = container,
+            contentColor = content,
+            border = RW.tagBorder,
+            shadowElevation = 0.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                AppGlyph(
+                    name = "MUTE",
+                    modifier = Modifier.size(17.dp),
+                    tint = content,
+                    contentDescription = description
+                )
+            }
         }
     }
 }
@@ -1483,93 +1546,94 @@ private fun laneGlyphType(direction: LaneDirection): Int = when (direction) {
     else -> ManeuverType.CONTINUE
 }
 
-/** Navigation guidance card: manoeuvre glyph, distance, instruction, next step, ETA and Stop. */
+/**
+ * Navigation guidance board (sign blue): white manoeuvre tile with ink glyph, distance, instruction,
+ * optional THEN row + lanes, remaining time / ETA and the Stop plate.
+ */
 @Composable
 private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
+    val board = MaterialTheme.colorScheme.primary
+    val onBoard = MaterialTheme.colorScheme.onPrimary
+    val ink = MaterialTheme.colorScheme.outline
+    val tileShape = RoundedCornerShape(8.dp)
+    val dim = onBoard.copy(alpha = 0.82f)
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         corner = RW.cardCorner,
+        color = board,
+        contentColor = onBoard,
         padding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                ManeuverGlyph(
-                    type = hud.maneuverType,
-                    modifier = Modifier.size(34.dp),
-                    tint = MaterialTheme.colorScheme.onPrimary
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            // Sign tile: white in daylight (glyph in ink), inverted in the night variant.
+            Box(modifier = Modifier.size(62.dp)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 2.dp, y = 2.dp)
+                        .background(ink, tileShape)
                 )
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = tileShape,
+                    color = onBoard,
+                    contentColor = ink,
+                    border = RW.plateBorder,
+                    shadowElevation = 0.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        ManeuverGlyph(
+                            type = hud.maneuverType,
+                            modifier = Modifier.size(36.dp),
+                            tint = ink
+                        )
+                    }
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = formatDistance(hud.distanceToManeuverMeters),
-                    fontSize = 26.sp,
+                    fontSize = 34.sp,
                     fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.primary
+                    color = onBoard
                 )
                 Text(
                     text = hud.instruction,
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
+                    color = onBoard,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.width(8.dp))
-            GlassPanel(
-                corner = RW.pillCorner,
-                onClick = onStop,
-                padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "Stop",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+            NavStopButton(onClick = onStop)
         }
         hud.nextInstruction?.let { next ->
             Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Box(Modifier.fillMaxWidth().height(1.5.dp).background(onBoard.copy(alpha = 0.35f)))
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "THEN",
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Black,
                     letterSpacing = 1.2.sp,
-                    color = MaterialTheme.colorScheme.primary
+                    color = dim
                 )
                 Spacer(Modifier.width(8.dp))
                 ManeuverGlyph(
                     type = hud.nextManeuverType,
                     modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = onBoard
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = next,
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold,
+                    color = dim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1584,11 +1648,7 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 for (lane in displayLanes.take(6)) {
-                    val tint = if (lane.active) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                    }
+                    val tint = if (lane.active) onBoard else onBoard.copy(alpha = 0.45f)
                     ManeuverGlyph(
                         type = laneGlyphType(lane.directions.firstOrNull() ?: LaneDirection.STRAIGHT),
                         modifier = Modifier.size(22.dp),
@@ -1600,8 +1660,8 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
                     Text(
                         text = hud.laneSign.orEmpty(),
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        color = onBoard,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1609,6 +1669,8 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
             }
         }
         Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(1.5.dp).background(onBoard.copy(alpha = 0.35f)))
+        Spacer(Modifier.height(8.dp))
         val eta = formatEta(hud.remainingSeconds)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1617,14 +1679,15 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
             Text(
                 text = formatDuration(hud.remainingSeconds),
                 fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                fontWeight = FontWeight.Black,
+                color = onBoard
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = "· ${formatDistance(hud.remainingMeters)} · ETA $eta",
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Bold,
+                color = dim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -1634,12 +1697,14 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
                 Surface(
                     shape = RW.chipCorner,
                     color = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
+                    contentColor = MaterialTheme.colorScheme.onError,
+                    border = BorderStroke(1.5.dp, ink)
                 ) {
                     Text(
                         text = "OFF ROUTE",
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.6.sp,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -1650,7 +1715,8 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
             Text(
                 text = message,
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+                color = dim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1658,17 +1724,61 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
     }
 }
 
+/** "STOP" plate on the navigation board: onPrimary plate, ink outline, hard shadow, uppercase label. */
+@Composable
+private fun NavStopButton(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    val ink = MaterialTheme.colorScheme.outline
+    val fill = MaterialTheme.colorScheme.onPrimary
+    Box(modifier = Modifier.clickable(onClick = onClick)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 2.dp, y = 2.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            shape = shape,
+            color = fill,
+            contentColor = ink,
+            border = RW.tagBorder,
+            shadowElevation = 0.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = null,
+                    tint = ink,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "STOP",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp,
+                    color = ink
+                )
+            }
+        }
+    }
+}
+
+/** Sign plate carrying the neutral navigation message ("Calculating route…", errors, hints). */
 @Composable
 private fun InfoBanner(text: String) {
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
-        corner = RW.pillCorner,
-        padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+        corner = RW.panelCorner,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Text(
             text = text,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1676,26 +1786,31 @@ private fun InfoBanner(text: String) {
     }
 }
 
-/** Bottom speed HUD: current speed, road name, speed limit sign, over-limit state. */
+/**
+ * Bottom dock plate: big speed + road name, the speed-limit roundel, then either the sign-blue
+ * "WHERE TO?" plate (free driving: the search lives in the thumb zone) or the ETA block (navigation).
+ */
 @Composable
 private fun SpeedHud(
     speedKmh: Double?,
     limitKmh: Int?,
     limitRoad: String?,
     overspeeding: Boolean,
-    navigating: Boolean
+    navigating: Boolean,
+    etaText: String?,
+    onSearch: (() -> Unit)?
 ) {
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         corner = RW.cardCorner,
-        padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = speedKmh?.roundToInt()?.toString() ?: "—",
-                        fontSize = 28.sp,
+                        fontSize = 38.sp,
                         fontWeight = FontWeight.Black,
                         color = if (overspeeding) LevelColors.RED else MaterialTheme.colorScheme.onSurface
                     )
@@ -1703,8 +1818,9 @@ private fun SpeedHud(
                     Text(
                         text = "km/h",
                         fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 4.dp)
+                        modifier = Modifier.padding(bottom = 6.dp)
                     )
                 }
                 Text(
@@ -1714,7 +1830,7 @@ private fun SpeedHud(
                         else -> ""
                     },
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1731,6 +1847,71 @@ private fun SpeedHud(
                 )
             }
             SpeedLimitSign(limitKmh = limitKmh, highlighted = overspeeding)
+            if (onSearch != null) {
+                Spacer(Modifier.width(12.dp))
+                DockSearchButton(onClick = onSearch)
+            } else if (etaText != null) {
+                Spacer(Modifier.width(14.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = etaText,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Black,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "ETA",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.4.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Sign-blue "WHERE TO?" plate on the bottom dock: opens the route planner. */
+@Composable
+private fun DockSearchButton(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    val ink = MaterialTheme.colorScheme.outline
+    Box(modifier = Modifier) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 3.dp, y = 3.dp)
+                .background(ink, shape)
+        )
+        Surface(
+            modifier = Modifier
+                .clip(shape)
+                .clickable(onClick = onClick),
+            shape = shape,
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            border = RW.plateBorder,
+            shadowElevation = 0.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "WHERE TO?",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp
+                )
+            }
         }
     }
 }
@@ -1766,10 +1947,10 @@ private fun SpeedLimitSign(limitKmh: Int?, highlighted: Boolean) {
             )
         }
     } else {
-        val ringColor = if (highlighted) LevelColors.RED else Color(0xFFD32F2F)
+        val ringColor = LevelColors.RED
         Box(
             modifier = Modifier
-                .size(46.dp)
+                .size(48.dp)
                 .alpha(pulseAlpha)
                 .background(Color.White, CircleShape)
                 .border(width = 5.dp, color = ringColor, shape = CircleShape),
@@ -1779,16 +1960,15 @@ private fun SpeedLimitSign(limitKmh: Int?, highlighted: Boolean) {
                 text = limitKmh.toString(),
                 fontSize = if (limitKmh >= 100) 16.sp else 20.sp,
                 fontWeight = FontWeight.Black,
-                color = Color(0xFF111111)
+                color = Color(0xFF101418)
             )
         }
     }
 }
 
 /**
- * Compact "Nearby alerts" card above the speed HUD: only the nearest alert (icon, label,
- * distance, one-tap mute) plus the total count — other alerts no longer pile up here. Tapping the
- * card opens the full alert info card (with Still there / Not there / Mute actions).
+ * Compact "Nearby alerts" sign plate above the speed dock: nearest alert (square icon tile, label,
+ * distance, one-tap mute) and the total count. Tapping the plate opens the full alert info card.
  */
 @Composable
 private fun ProximityPanel(
@@ -1802,6 +1982,13 @@ private fun ProximityPanel(
     val levelColor = LevelColors.color(nearest.level)
     val muted = isMuted(alert)
     val total = states.sumOf { it.groupCount }
+    val tileShape = RoundedCornerShape(8.dp)
+    val ink = MaterialTheme.colorScheme.outline
+    val glyphInk = when {
+        muted -> MaterialTheme.colorScheme.onSurfaceVariant
+        nearest.level == ProximityLevel.RED || nearest.level == ProximityLevel.ORANGE -> Color.White
+        else -> Color(0xFF101418)
+    }
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         corner = RW.cardCorner,
@@ -1811,21 +1998,18 @@ private fun ProximityPanel(
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(36.dp)
                     .background(
-                        if (muted) {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        } else {
-                            levelColor.copy(alpha = 0.18f)
-                        },
-                        CircleShape
-                    ),
+                        if (muted) MaterialTheme.colorScheme.surfaceContainerHighest else levelColor,
+                        tileShape
+                    )
+                    .border(2.dp, ink, tileShape),
                 contentAlignment = Alignment.Center
             ) {
                 IncidentIcon(
                     type = alert.type,
-                    modifier = Modifier.size(18.dp),
-                    tint = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else levelColor
+                    modifier = Modifier.size(20.dp),
+                    tint = glyphInk
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -1835,7 +2019,7 @@ private fun ProximityPanel(
                         (if (nearest.groupCount > 1) " ×${nearest.groupCount}" else "") +
                         (if (muted) " (muted)" else ""),
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = if (muted) {
@@ -1847,6 +2031,7 @@ private fun ProximityPanel(
                 Text(
                     text = "Nearby alerts ($total)",
                     fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1855,9 +2040,9 @@ private fun ProximityPanel(
             Spacer(Modifier.width(8.dp))
             Text(
                 text = formatDistance(nearest.distanceMeters),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = levelColor
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.onSurface
             )
             if (!muted) {
                 Spacer(Modifier.width(8.dp))
@@ -1873,9 +2058,9 @@ private fun ProximityPanel(
 }
 
 /**
- * Compact hazard chip shown on the left edge once the hazard banner has collapsed: the alert's
- * icon in its proximity-level colour with the distance (and grouped "×N") beneath it. Tapping it
- * re-opens the hazard banner for a few seconds.
+ * Diamond hazard chip on the left edge once the hazard card has collapsed: a rotated
+ * level-coloured (sign yellow / blue…) diamond with 2 dp ink outline and the distance plate
+ * beneath it. Tapping it re-opens the hazard card for a few seconds.
  */
 @Composable
 private fun HazardSideChip(
@@ -1884,37 +2069,59 @@ private fun HazardSideChip(
     modifier: Modifier = Modifier
 ) {
     val color = LevelColors.color(state.level)
-    val ink = Color(0xFF0B1220)
+    val ink = MaterialTheme.colorScheme.outline
+    val diamond = RoundedCornerShape(4.dp)
+    val glyphInk = if (state.level == ProximityLevel.RED || state.level == ProximityLevel.ORANGE) {
+        Color.White
+    } else {
+        Color(0xFF101418)
+    }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(2.dp),
+            .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .background(color, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            IncidentIcon(
-                type = state.alert.type,
-                modifier = Modifier.size(26.dp),
-                tint = ink
+        Box(modifier = Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .offset(x = 2.dp, y = 2.dp)
+                    .rotate(45f)
+                    .background(ink, diamond)
             )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .rotate(45f)
+                    .background(color, diamond)
+                    .border(2.dp, ink, diamond),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(modifier = Modifier.rotate(-45f), contentAlignment = Alignment.Center) {
+                    IncidentIcon(
+                        type = state.alert.type,
+                        modifier = Modifier.size(20.dp),
+                        tint = glyphInk
+                    )
+                }
+            }
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Surface(
             shape = RW.chipCorner,
-            color = Color(0xCC0B1220),
-            contentColor = Color.White
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = RW.tagBorder,
+            shadowElevation = 0.dp
         ) {
             Text(
                 text = formatDistance(state.distanceMeters) +
                     (if (state.groupCount > 1) " ×${state.groupCount}" else ""),
                 fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.4.sp,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
@@ -1991,8 +2198,9 @@ private fun UpdateBanner(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    .size(34.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
+                    .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 AppGlyph(
