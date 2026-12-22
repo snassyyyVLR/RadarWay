@@ -1,0 +1,142 @@
+package com.radarway.app.car
+
+import com.radarway.app.core.AlertCategory
+import com.radarway.app.core.AlertType
+import com.radarway.app.core.DriverLocation
+import com.radarway.app.core.LatLon
+import com.radarway.app.core.Radar
+import com.radarway.app.core.RadarKind
+import com.radarway.app.core.SabreAlert
+import com.radarway.app.drive.NavHud
+import com.radarway.app.nav.RouteCandidate
+import com.radarway.app.nav.RouteKind
+import com.radarway.app.nav.RouteOption
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CarFramesTest {
+
+    private fun radar(lat: Double, lon: Double) = Radar(
+        number = "1", kind = RadarKind.ETF, rawKind = "ETF", commissionedRaw = "",
+        vmaKmh = null, lat = lat, lon = lon
+    )
+
+    private fun alert(lat: Double, lon: Double, type: AlertType) = SabreAlert(
+        source = "waze", id = "a1", type = type, rawType = type.code, lat = lat, lon = lon,
+        headingDeg = null, streetName = "", reportTs = 0L, confirmTs = null
+    )
+
+    @Test
+    fun markerKind_mapsCategoriesToMarkerFamilies() {
+        assertEquals(CarMarkerKind.CAMERA, CarFrames.markerKind(AlertCategory.CAMERA))
+        assertEquals(CarMarkerKind.POLICE, CarFrames.markerKind(AlertCategory.POLICE))
+        assertEquals(CarMarkerKind.HAZARD, CarFrames.markerKind(AlertCategory.ROAD_HAZARD))
+        assertEquals(CarMarkerKind.HAZARD, CarFrames.markerKind(AlertCategory.WEATHER))
+        assertEquals(CarMarkerKind.HAZARD, CarFrames.markerKind(AlertCategory.ACCIDENT))
+        assertEquals(CarMarkerKind.HAZARD, CarFrames.markerKind(AlertCategory.TRAFFIC))
+        assertEquals(CarMarkerKind.HAZARD, CarFrames.markerKind(AlertCategory.OTHER))
+    }
+
+    @Test
+    fun markers_keepOnlyWhatIsWithinTheHorizonNearestFirst() {
+        val origin = LatLon(48.0, 3.0)
+        val dLat = 100.0 / CarProjection.METERS_PER_DEG_LAT // 100 m per step
+        val markers = CarFrames.markers(
+            radars = listOf(radar(48.0 + 3 * dLat, 3.0), radar(48.0 + 40 * dLat, 3.0)),
+            alerts = listOf(alert(48.0 + dLat, 3.0, AlertType.POLICE_VISIBLE)),
+            position = origin
+        )
+
+        assertEquals(2, markers.size)
+        assertEquals(CarMarkerKind.POLICE, markers[0].kind)
+        assertEquals(100.0, markers[0].distanceMeters, 2.0)
+        assertEquals(CarMarkerKind.CAMERA, markers[1].kind)
+        assertEquals(300.0, markers[1].distanceMeters, 3.0)
+    }
+
+    @Test
+    fun markers_withoutPositionAreAllReturned() {
+        val markers = CarFrames.markers(
+            radars = listOf(radar(48.0, 3.0)),
+            alerts = listOf(alert(49.0, 3.0, AlertType.HAZARD_ON_ROAD)),
+            position = null
+        )
+        assertEquals(2, markers.size)
+    }
+
+    @Test
+    fun nearestIndex_scansForwardAndPicksTheClosestRoutePoint() {
+        val route = (0..20).map { LatLon(48.0 + it * 0.0001, 3.0) } // ~11 m per step, ~220 m
+        val near = LatLon(48.0 + 10.2 * 0.0001, 3.0)
+
+        val idx = CarFrames.nearestIndex(route, near, fromIndex = 0)
+
+        assertEquals(10, idx)
+    }
+
+    @Test
+    fun nearestIndex_doesNotJumpBackToAnEarlyLoopOfTheRoute() {
+        // Route point 0 is the same place as point 50 (out-and-back loop).
+        val route = (0..60).map { LatLon(48.0 + (if (it <= 30) it else 60 - it) * 0.0001, 3.0) }
+        val idx = CarFrames.nearestIndex(route, LatLon(48.0, 3.0), fromIndex = 40)
+        assertTrue("should stay near the end of the route, was $idx", idx >= 40)
+    }
+
+    @Test
+    fun nearestIndex_withoutPositionOrRouteIsHarmless() {
+        assertEquals(0, CarFrames.nearestIndex(emptyList(), LatLon(48.0, 3.0)))
+        val route = (0..5).map { LatLon(48.0 + it * 0.001, 3.0) }
+        assertEquals(2, CarFrames.nearestIndex(route, null, fromIndex = 2))
+    }
+
+    @Test
+    fun build_collectsNavigationStateIntoOneFrame() {
+        val location = DriverLocation(48.0008, 3.0, headingDeg = 45.0, speedMps = 20f, altitudeM = null, accuracyM = 5f, timestampMs = 0L)
+        val hud = NavHud(
+            instruction = "Turn right", distanceToManeuverMeters = 250.0, remainingMeters = 1200.0,
+            remainingSeconds = 95.0, offRoute = false, maneuverType = 15,
+            maneuverPoint = LatLon(48.001, 3.0005)
+        )
+        val option = RouteOption(
+            kind = RouteKind.FASTEST,
+            candidate = RouteCandidate(
+                distanceMeters = 2000.0, durationSeconds = 180.0,
+                geometry = listOf(LatLon(48.0, 3.0), LatLon(48.001, 3.0), LatLon(48.002, 3.0)),
+                steps = emptyList()
+            )
+        )
+
+        val frame = CarFrames.build(
+            location = location, hud = hud, option = option,
+            radars = listOf(radar(48.003, 3.0)), alerts = emptyList(),
+            speedLimitKmh = 80, overSpeed = true
+        )
+
+        assertTrue(frame.navigating)
+        assertEquals(45.0, frame.headingDeg, 1e-9)
+        assertEquals(20.0, frame.speedMps!!, 1e-6)
+        assertEquals(3, frame.route.size)
+        assertEquals(1, frame.routeStartIndex)
+        assertEquals(LatLon(48.001, 3.0005), frame.maneuverPoint)
+        assertEquals(1, frame.markers.size)
+        assertEquals(80, frame.speedLimitKmh)
+        assertTrue(frame.overSpeed)
+    }
+
+    @Test
+    fun build_withoutNavigationHasNoRouteAndIsIdle() {
+        val frame = CarFrames.build(
+            location = DriverLocation(48.0, 3.0, headingDeg = null, speedMps = null, altitudeM = null, accuracyM = null, timestampMs = 0L),
+            hud = null, option = null, radars = emptyList(), alerts = emptyList(),
+            speedLimitKmh = null, overSpeed = false
+        )
+
+        assertFalse(frame.navigating)
+        assertTrue(frame.route.isEmpty())
+        assertNull(frame.maneuverPoint)
+        assertEquals(0.0, frame.headingDeg, 1e-9)
+    }
+}

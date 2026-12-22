@@ -7,6 +7,22 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.18 — 2026-12-22 (Android Auto port: navigation template, live car map, in-car search)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.18-arm64-v8a.apk` (15 883 959 B, SHA-256 `22E4B4E1…858BFD66`) · `-armeabi-v7a.apk` (12 458 341 B, `1FAEBB62…07149FE0`) · `-x86_64.apk` (16 470 157 B, `CA7215D6…68880FC0`) · `-universal.apk` (52 745 838 B, `9A0B3FCA…E6A69B3C`) |
+| Debug APK | `dist/RadarWay-dev-0.18.apk` (73 565 140 B, SHA-256 `93EB2DBB…9B7959F0`) |
+| Package | `com.radarway.app` · versionName `0.18` · versionCode 30 · minSdk 23 · target/compileSdk 36 |
+| Tests | 685 unit tests (53 suites), 0 failed |
+
+- Android Auto navigation screen (`NavigationTemplate` + `RoutingInfo`/`Trip`/`TravelEstimate`,
+  action strip Stop / Search / Mute, `NavigationManager` started/ended/updateTrip/onStopNavigation).
+- Car map surface drawn by `Canvas`: MapLibre snapshot of the Signage night style as the base map,
+  route polyline, next manoeuvre, alert markers, heading-up cursor and speed-limit sign.
+- In-car `SearchTemplate` with the phone's PlaceSearch (offline POI index + Photon), quick
+  Home/Work/recents rows, routing via Valhalla + `RouteMath.buildOptions` → `startNavigation`.
+
 ## 0.17-hotfix-3 — 2026-12-22 (updater reads the RadarWay releases list, skips `poi-fr-*` data releases)
 
 | | |

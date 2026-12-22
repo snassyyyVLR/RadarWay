@@ -1,10 +1,39 @@
-# RadarWay — summary (v0.17-hotfix-3)
+# RadarWay — summary (v0.18)
 
-**Artifact (0.17-hotfix-3):** `dist/RadarWay-0.17-hotfix-3-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.17-hotfix-3.apk`;
-versionName `0.17-hotfix-3` · versionCode 29 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
-(Previous releases: 0.17-hotfix-1 versionCode 27, 0.17 versionCode 26, 0.16-hotfix-1 versionCode 25;
-0.17-hotfix-2 versionCode 28 was superseded by this build.)
+**Artifact (0.18):** `dist/RadarWay-0.18-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.18.apk`;
+versionName `0.18` · versionCode 30 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.18 — Android Auto port (full navigation experience)
+
+- **Car navigation screen** (`car/RadarWayCarScreen.kt`): one `NavigationTemplate` driven by the
+  app-scoped `DriveEngine`. While navigating the host gets a `RoutingInfo` with the current
+  manoeuvre (Valhalla type → Car App `Maneuver.TYPE_*`, lanes → `Lane`/`LaneDirection` shapes,
+  distance to the turn), the next step, and a `TravelEstimate` (remaining distance + arrival time +
+  remaining seconds); idle it shows a `MessageInfo` prompt ("Say or search a destination").
+  Action strip: **Stop**, **Search**, **Mute** (toggles the beep / vibration / alert-voice settings).
+  `NavigationManager` is told `navigationStarted` / `navigationEnded`, gets `updateTrip(Trip)` on
+  every HUD change (destination, current step, current road), and its `onStopNavigation` callback
+  stops the engine's navigation.
+- **Car map surface** (`car/CarSurfaceRenderer.kt`): the Car App SDK has no `MapSurface`, so the
+  surface is drawn with plain `Canvas`: a MapLibre `MapSnapshotter` renders the same Signage night
+  style as the phone map (bundled Liberty JSON via `SignageStyle`), refreshed only when the car
+  moved ~45 m, turned 15° or the scale changed (one request in flight at a time); on top go the
+  route polyline, the next manoeuvre dot, alert markers (camera = red, police = blue, hazard =
+  orange, within 1.5 km), the heading-up car cursor and the speed-limit sign (red when
+  overspeeding). No map surface / no GPS degrades to the remaining overlays.
+- **In-car destination search** (`car/CarSearchScreen.kt`): `SearchTemplate` with the phone's
+  `PlaceSearch` (offline POI index for category terms, Photon/Nominatim for names, biased to the
+  current position, 350 ms debounce); with fewer than 2 characters it lists Home, Work and recent
+  destinations. Picking a row plans the route with the phone pipeline (Valhalla → calibrated
+  `RouteMath.buildOptions` → fastest) and calls `engine.startNavigation`, then pops back to the map.
+- **Pure, unit-tested logic**: `car/CarNav.kt` (Valhalla → Car App manoeuvre & lane mapping —
+  roundabouts CCW for France, distance/duration/arrival-clock formatting, step cue text),
+  `car/CarProjection.kt` (heading-up equirectangular projection, zoom ↔ metres-per-pixel,
+  speed-scaled map scale), `car/CarMapFrame.kt` (marker list with horizon, monotonic route
+  progress index, frame builder). 23 new tests (685 total, 53 suites).
+- `DriveEngine.onActivityStarted()` is called from the car screen too, so location updates and the
+  foreground service run while only the car UI is showing.
 
 ## v0.17-hotfix-3 — hotfix (updater reads the RadarWay releases list, skips `poi-fr-*` data releases)
 
