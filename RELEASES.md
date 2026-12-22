@@ -4,6 +4,38 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.16 — 2026-12-22 (self-hosted Valhalla routing with time-dependent requests, opposite-direction alert filter, learned ETA calibration)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.16-arm64-v8a.apk` (15 850 970 B, SHA-256 `A4DA17E9…9773482CB`) · `-armeabi-v7a.apk` (12 425 365 B, `6696BEBD…0C8612C265`) · `-x86_64.apk` (16 437 183 B, `51F6E2E3…2D4D2FFC50`) · `-universal.apk` (52 712 867 B, `FF739249…5CB1E7CAA`) |
+| Debug APK | `dist/RadarWay-dev-0.16.apk` (73 466 853 B, SHA-256 `232EDF23…47B455B443`) |
+| Package | `com.radarway.app` · versionName `0.16` · versionCode 24 · minSdk 23 · target/compileSdk 36 |
+| Tests | 613 unit tests (46 suites), 0 failed |
+
+- **Self-hosted Valhalla (`nav/ValhallaRouter.kt`)**: the default endpoint is now RadarWay's own Valhalla
+  (`https://valhalla.snassyyy.eu/route`, France tiles, Valhalla 3.9.3, hosted on server1 behind nginx +
+  Let's Encrypt), with the public `https://valhalla1.openstreetmap.de/route` kept as an automatic
+  fallback when the self-hosted endpoint is unreachable. Driving requests carry
+  `date_time: {type: 1, value: <now local YYYY-MM-DDTHH:MM>}` so Valhalla runs in time-dependent mode
+  (the way traffic speeds / time-dependent restrictions are applied once the tiles carry traffic data —
+  today the tile set has no traffic overlay, so it behaves as free-flow). `localDepartNow()` helper +
+  unit tests for the request shape, the fallback and the date format.
+- **Opposite-direction alert filter (`core/DirectionMath.kt`)**: proximity alerts that clearly belong
+  to the other carriageway or lie behind the driver are dropped before the beeps / HUD: an alert's
+  declared SABRE heading must be within 90° of our heading when present, otherwise (moving ≥ 5 m/s) the
+  bearing from the driver must be within 100° of the heading. No heading (or non-finite coordinates) →
+  never filter. Wired into the DriveEngine relevance step (`DirectionMath.filterRelevant`).
+- **Learned ETA calibration (`nav/EtaCalibration.kt`)**: on arrival the drive engine records
+  `actual elapsed / predicted` (EWMA, α 0.3, ratio accepted only in 0.5..2.0 and trips ≥ 4 min, factor
+  clamped 0.8..1.35) and stores it as `AppSettings.etaFactor` / `etaSamples` (JSON keys `etaFactor`,
+  `etaSamples`). Every route option is calibrated as `Valhalla time × 0.72 × etaFactor`
+  (`RouteMath.calibrate` / `buildOptions(timeFactor = …)` — planner and reroute), so the ETA shown at
+  departure, the route cards and the HUD all follow the learned factor.
+- Verified: `GET https://valhalla.snassyyy.eu/status` → 200 (`3.9.3-907fb2291`), `POST /route` with
+  `date_time` → 200 (Sens area 15.4 km, 1314.7 s); full unit suite green.
+- Supersedes 0.15-hotfix-1.
+
 ## 0.15-hotfix-1 — 2026-12-22 (alert info card closes itself after a "still there" / "not there" answer)
 
 | | |

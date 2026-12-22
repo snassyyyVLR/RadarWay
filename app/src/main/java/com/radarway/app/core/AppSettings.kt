@@ -223,7 +223,15 @@ data class AppSettings(
      * "Contents" access to the repo. Stored only in the app's private settings store (never in the
      * APK, never logged); leave blank for public repos.
      */
-    val updateCheckToken: String? = null
+    val updateCheckToken: String? = null,
+    /**
+     * Learned ETA calibration: residual multiplier applied on top of [RouteMath.DRIVING_TIME_FACTOR]
+     * (1.0 = no correction). Updated by the drive engine from completed trips — see
+     * [com.radarway.app.nav.EtaCalibration].
+     */
+    val etaFactor: Double = 1.0,
+    /** Number of completed trips the [etaFactor] was learned from (0 = the fixed factory factor). */
+    val etaSamples: Int = 0
 ) {
     /**
      * Spoken-directions mode shown in the map's "Spoken directions" sheet, derived from the

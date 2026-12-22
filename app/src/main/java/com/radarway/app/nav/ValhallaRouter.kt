@@ -18,6 +18,12 @@ class RouteException(message: String) : Exception(message)
  * [route] issues the primary request and, for driving trips that yielded fewer than four distinct
  * candidates, one extra request tuned for shorter / less-motorway routes. The [post] lambda is
  * injectable so unit tests never touch the network.
+ *
+ * Default endpoint: RadarWay's self-hosted Valhalla (`https://valhalla.snassyyy.eu/route`, France
+ * tiles, time-dependent routing). When it cannot be reached at all the request falls back once to
+ * the public Valhalla instance so a self-hosting outage never leaves the app without routes.
+ * Driving requests carry `date_time` (depart now, local time) so Valhalla uses its time-dependent
+ * speeds (predicted / live traffic when the graph has them) instead of plain free-flow.
  */
 class ValhallaRouter(
     private val post: suspend (url: String, body: String) -> String = { url, body ->
@@ -27,13 +33,16 @@ class ValhallaRouter(
                 body,
                 mapOf(
                     "Content-Type" to "application/json",
-                    "User-Agent" to "RadarWay/0.7 (Android prototype)"
+                    "User-Agent" to "RadarWay/0.15 (Android prototype)"
                 )
             )
         }
     },
-    private val endpoint: String = "https://valhalla1.openstreetmap.de/route"
+    private val endpoint: String = DEFAULT_ENDPOINT
 ) {
+
+    /** Endpoints tried in order: the self-hosted Valhalla first, the public instance as a fallback. */
+    private val endpoints: List<String> = listOf(endpoint, FALLBACK_ENDPOINT).filter { it.isNotBlank() }.distinct()
 
     /**
      * Language of the turn-by-turn instructions (`directions_options.language`); the directions
@@ -62,19 +71,13 @@ class ValhallaRouter(
         if (query.stops.isEmpty() || !query.origin.isUsable() || query.stops.any { !it.isUsable() }) {
             throw RouteException("Invalid route request")
         }
-        val primaryBody = buildRequestJson(query, shortest = false, useHighways = null)
-        var primaryResponse: String? = null
-        var lastError: IOException? = null
-        for (attempt in 0 until 2) {
-            try {
-                primaryResponse = post(endpoint, primaryBody)
-                lastError = null
-                break
-            } catch (e: IOException) {
-                lastError = e
-                if (attempt == 0) delay(600)
-            }
-        }
+        // Depart-now timestamp for Valhalla's time-dependent routing (local time, no seconds).
+        val departAt = if (query.mode == TravelMode.DRIVING) localDepartNow() else null
+        val primaryBody = buildRequestJson(query, shortest = false, useHighways = null, departAt = departAt)
+        val primaryOutcome = postAny(primaryBody)
+        var primaryResponse = primaryOutcome.body
+        var lastError = primaryOutcome.error
+        var workingEndpoint = primaryOutcome.url
         if (primaryResponse == null && query.avoidTolls) {
             // Drop the hard `exclude_tolls` option and keep only `use_tolls = 0`.
             val softBody = buildRequestJson(
@@ -82,14 +85,13 @@ class ValhallaRouter(
                 shortest = false,
                 useHighways = null,
                 language = language,
-                hardExcludeTolls = false
+                hardExcludeTolls = false,
+                departAt = departAt
             )
-            try {
-                primaryResponse = post(endpoint, softBody)
-                lastError = null
-            } catch (e: IOException) {
-                lastError = e
-            }
+            val softOutcome = postAny(softBody)
+            primaryResponse = softOutcome.body
+            lastError = softOutcome.error
+            workingEndpoint = softOutcome.url ?: workingEndpoint
         }
         if (primaryResponse == null) {
             throw RouteException("Routing service unreachable (${lastError?.message?.take(140) ?: "network error"})")
@@ -109,9 +111,10 @@ class ValhallaRouter(
         if (merged.isEmpty()) throw RouteException("No route found")
 
         if (query.mode == TravelMode.DRIVING && merged.size < 4) {
-            val extraBody = buildRequestJson(query, shortest = true, useHighways = 0.35)
+            // Extra "shortest" request on the endpoint that just answered (one attempt, failures ignored).
+            val extraBody = buildRequestJson(query, shortest = true, useHighways = 0.35, departAt = departAt)
             val extra = try {
-                parseRouteResponse(post(endpoint, extraBody))
+                parseRouteResponse(post(workingEndpoint ?: endpoint, extraBody))
             } catch (e: IOException) {
                 emptyList()
             }
@@ -120,9 +123,45 @@ class ValhallaRouter(
         return merged
     }
 
+    /** Result of [postAny]: the body, the last error, and the endpoint that answered. */
+    private class PostOutcome(val body: String?, val error: IOException?, val url: String?)
+
+    /**
+     * POSTs [body] to the endpoints in order (self-hosted first, public fallback second), retrying
+     * each [attemptsPerEndpoint] times on [IOException]. Returns the first successful body with
+     * the endpoint that produced it, or null with the last error.
+     */
+    private suspend fun postAny(
+        body: String,
+        attemptsPerEndpoint: Int = 2
+    ): PostOutcome {
+        var lastError: IOException? = null
+        for (target in endpoints) {
+            for (attempt in 0 until attemptsPerEndpoint) {
+                try {
+                    return PostOutcome(post(target, body), null, target)
+                } catch (e: IOException) {
+                    lastError = e
+                    if (attempt + 1 < attemptsPerEndpoint) delay(600)
+                }
+            }
+        }
+        return PostOutcome(null, lastError, null)
+    }
+
+    /** "yyyy-MM-dd'T'HH:mm" for right now in the device time zone (Valhalla local date_time value). */
+    internal fun localDepartNow(nowMs: Long = System.currentTimeMillis()): String {
+        val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.US)
+        return format.format(java.util.Date(nowMs))
+    }
+
     /** One request body for [query]; [shortest]/[useHighways] only apply to [TravelMode.DRIVING]. */
-    internal fun buildRequestJson(query: RouteQuery, shortest: Boolean, useHighways: Double?): String =
-        buildRequestJson(query, shortest, useHighways, language)
+    internal fun buildRequestJson(
+        query: RouteQuery,
+        shortest: Boolean,
+        useHighways: Double?,
+        departAt: String? = null
+    ): String = buildRequestJson(query, shortest, useHighways, language, departAt = departAt)
 
     /** Variant of [buildRequestJson] with an explicit Valhalla `directions_options.language`. */
     internal fun buildRequestJson(
@@ -130,7 +169,8 @@ class ValhallaRouter(
         shortest: Boolean,
         useHighways: Double?,
         language: String,
-        hardExcludeTolls: Boolean = true
+        hardExcludeTolls: Boolean = true,
+        departAt: String? = null
     ): String {
         val locations = JSONArray()
         val points = listOf(query.origin) + query.stops
@@ -169,6 +209,11 @@ class ValhallaRouter(
 
         if (driving) {
             if (query.alternatives > 0) root.put("alternates", query.alternatives)
+            if (departAt != null) {
+                // Time-dependent routing: with a departure time Valhalla applies its predicted /
+                // live traffic speeds (whenever the graph or the traffic overlay has them).
+                root.put("date_time", JSONObject().put("type", 1).put("value", departAt))
+            }
             val auto = JSONObject()
             if (query.avoidTolls) {
                 auto.put("use_tolls", 0.0)
@@ -188,7 +233,11 @@ class ValhallaRouter(
     }
 
     internal companion object {
-        const val DEFAULT_ENDPOINT = "https://valhalla1.openstreetmap.de/route"
+        /** RadarWay's self-hosted Valhalla (France tiles, time-dependent routing). */
+        const val DEFAULT_ENDPOINT = "https://valhalla.snassyyy.eu/route"
+
+        /** Public Valhalla instance used only when the self-hosted endpoint is unreachable. */
+        const val FALLBACK_ENDPOINT = "https://valhalla1.openstreetmap.de/route"
 
         /** Upper bound of `exclude_locations` points sent in one routing request. */
         const val MAX_EXCLUDE_LOCATIONS = 25

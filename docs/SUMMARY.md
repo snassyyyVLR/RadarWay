@@ -1,8 +1,21 @@
-# RadarWay — reskin fork summary (v0.15-hotfix-1)
+# RadarWay — reskin fork summary (v0.16)
 
-**Artifact (this fork, 0.15-hotfix-1):** `dist/RadarWay-0.15-hotfix-1-arm64-v8a.apk` (15.9 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.15-hotfix-1.apk`. `com.radarway.app` ·
-versionName `0.15-hotfix-1` · versionCode 23 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.16):** `dist/RadarWay-0.16-arm64-v8a.apk` (15.9 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.16.apk`. `com.radarway.app` ·
+versionName `0.16` · versionCode 24 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.16 additions — self-hosted Valhalla, direction filter, ETA calibration
+
+- **Self-hosted Valhalla** (`nav/ValhallaRouter.kt`): default endpoint `https://valhalla.snassyyy.eu/route`
+  (France tiles, Valhalla 3.9.3, server1), public `valhalla1.openstreetmap.de` kept as automatic fallback;
+  driving requests carry `date_time` (type 1, local `YYYY-MM-DDTHH:MM`) for time-dependent routing.
+- **Opposite-direction alert filter** (`core/DirectionMath.kt`): SABRE heading within 90° when present,
+  else bearing within 100° while moving (≥ 5 m/s); wired before `proximityEngine.evaluate` in DriveEngine.
+- **Learned ETA calibration** (`nav/EtaCalibration.kt`): EWMA (α 0.3, ratio 0.5..2.0, trips ≥ 240 s, factor
+  clamped 0.8..1.35), stored in `AppSettings.etaFactor` / `etaSamples`, applied via
+  `RouteMath.calibrate(…, timeFactor)` / `buildOptions(timeFactor = …)` (planner + reroute) and recorded at
+  arrival in DriveEngine.
+- 613 unit tests green (46 suites).
 
 ## v0.15-hotfix-1 — hotfix
 

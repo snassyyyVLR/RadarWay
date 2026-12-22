@@ -378,7 +378,14 @@ fun NavigationScreen(
                         candidates.filter { ClosureMath.closuresOnPath(closures, it.geometry).isEmpty() }
                     }
                     val usable = if (clean.isNotEmpty()) clean else candidates
-                    RouteMath.buildOptions(usable, modeSnapshot, includeRisk, avoidTolls, riskPer100Km)
+                    RouteMath.buildOptions(
+                        usable,
+                        modeSnapshot,
+                        includeRisk,
+                        avoidTolls,
+                        timeFactor = settings.etaFactor,
+                        riskPer100Km = riskPer100Km
+                    )
                 }
                 if (generation != routeSession.generation) return@launch
                 if (options.isEmpty()) {

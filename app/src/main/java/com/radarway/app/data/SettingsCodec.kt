@@ -4,6 +4,7 @@ import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AppSettings
 import com.radarway.app.core.DirectionsLanguage
 import com.radarway.app.core.ThemeMode
+import com.radarway.app.nav.EtaCalibration
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -74,6 +75,8 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_DIRECTIONS_LANGUAGE, directionsLanguage.tag)
     obj.put(KEY_UPDATE_CHECK_URL, updateCheckUrl)
     obj.put(KEY_UPDATE_CHECK_TOKEN, updateCheckToken ?: JSONObject.NULL)
+    obj.put(KEY_ETA_FACTOR, etaFactor)
+    obj.put(KEY_ETA_SAMPLES, etaSamples)
     return obj.toString()
 }
 
@@ -133,7 +136,11 @@ fun settingsFromJson(json: String?): AppSettings {
         voiceName = obj.nullableText(KEY_VOICE_NAME)?.takeIf { it.isNotBlank() },
         directionsLanguage = DirectionsLanguage.fromTag(obj.nullableText(KEY_DIRECTIONS_LANGUAGE)),
         updateCheckUrl = obj.nullableText(KEY_UPDATE_CHECK_URL) ?: defaults.updateCheckUrl,
-        updateCheckToken = obj.nullableText(KEY_UPDATE_CHECK_TOKEN)?.trim()?.takeIf { it.isNotBlank() }
+        updateCheckToken = obj.nullableText(KEY_UPDATE_CHECK_TOKEN)?.trim()?.takeIf { it.isNotBlank() },
+        etaFactor = obj.optDouble(KEY_ETA_FACTOR, defaults.etaFactor).let { v ->
+            if (v.isFinite()) v.coerceIn(EtaCalibration.MIN_FACTOR, EtaCalibration.MAX_FACTOR) else defaults.etaFactor
+        },
+        etaSamples = obj.int(KEY_ETA_SAMPLES, defaults.etaSamples).coerceAtLeast(0)
     )
 }
 
@@ -191,6 +198,8 @@ private const val KEY_VOICE_NAME = "voiceName"
 private const val KEY_DIRECTIONS_LANGUAGE = "directionsLanguage"
 private const val KEY_UPDATE_CHECK_URL = "updateCheckUrl"
 private const val KEY_UPDATE_CHECK_TOKEN = "updateCheckToken"
+private const val KEY_ETA_FACTOR = "etaFactor"
+private const val KEY_ETA_SAMPLES = "etaSamples"
 
 // -------------------------------------------------------------------------------------------
 // Field readers: wrong types behave like missing fields (default is returned)

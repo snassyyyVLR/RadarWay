@@ -138,12 +138,18 @@ object RouteMath {
     /** Fuel-saving and lowest-risk options are not allowed to be more than 35 % slower than the fastest route. */
     const val MAX_DETOUR_FACTOR: Double = 1.35
 
-    /** Applies the driving calibration to a candidate's durations (trip and steps). */
-    fun calibrate(candidate: RouteCandidate, mode: TravelMode): RouteCandidate {
+    /**
+     * Applies the driving calibration to a candidate's durations (trip and steps):
+     * `DRIVING_TIME_FACTOR × timeFactor`. [timeFactor] is the learned residual correction from
+     * [EtaCalibration] (1.0 = the factory factor only); invalid values fall back to 1.0.
+     */
+    fun calibrate(candidate: RouteCandidate, mode: TravelMode, timeFactor: Double = 1.0): RouteCandidate {
         if (mode != TravelMode.DRIVING) return candidate
+        val tf = if (timeFactor.isFinite() && timeFactor > 0.0) timeFactor else 1.0
+        val factor = DRIVING_TIME_FACTOR * tf
         return candidate.copy(
-            durationSeconds = candidate.durationSeconds * DRIVING_TIME_FACTOR,
-            steps = candidate.steps.map { it.copy(durationSeconds = it.durationSeconds * DRIVING_TIME_FACTOR) }
+            durationSeconds = candidate.durationSeconds * factor,
+            steps = candidate.steps.map { it.copy(durationSeconds = it.durationSeconds * factor) }
         )
     }
 
@@ -196,9 +202,10 @@ object RouteMath {
         mode: TravelMode,
         includeRisk: Boolean,
         avoidTolls: Boolean = false,
+        timeFactor: Double = 1.0,
         riskPer100Km: (RouteCandidate) -> Double
     ): List<RouteOption> {
-        val calibrated = dedupe(candidates.map { calibrate(it, mode) })
+        val calibrated = dedupe(candidates.map { calibrate(it, mode, timeFactor) })
         // "Avoid tolls": Valhalla's use_tolls=0 still leaks toll roads through its *alternates*, so
         // any toll-free candidate removes every tolled one from the options.
         val unique = if (avoidTolls && mode == TravelMode.DRIVING) {

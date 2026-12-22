@@ -11,6 +11,7 @@ import com.radarway.app.audio.ProximityState
 import com.radarway.app.audio.TtsSpeaker
 import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertRelevance
+import com.radarway.app.core.DirectionMath
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
@@ -42,6 +43,7 @@ import com.radarway.app.location.DeviceHeadingSensor
 import com.radarway.app.location.DriverLocationProvider
 import com.radarway.app.map.RadarWayMapController
 import com.radarway.app.map.RadarWayMapController.AltRoute
+import com.radarway.app.nav.EtaCalibration
 import com.radarway.app.nav.GeocodingClient
 import com.radarway.app.nav.NavMath
 import com.radarway.app.nav.PhotonClient
@@ -571,7 +573,12 @@ class DriveEngine(context: Context) {
             excludeLocations = excludeLocations
         )
         val candidates = router.route(query)
-        val options = RouteMath.buildOptions(candidates, nav.plan.mode, false) { 0.0 }
+        val options = RouteMath.buildOptions(
+            candidates,
+            nav.plan.mode,
+            false,
+            timeFactor = settingsStore.settings.value.etaFactor
+        ) { 0.0 }
         val preferred = if (clearOf.isEmpty()) {
             emptyList()
         } else {
@@ -907,7 +914,11 @@ class DriveEngine(context: Context) {
                             relevanceRoads = roads
                             relevanceHeading = heading
                         }
-                        val states = proximityEngine.evaluate(driverPoint, relevant, current, now)
+                        // Opposite direction: drop alerts that clearly belong to the other
+                        // carriageway / behind the driver — SABRE heading when the alert declares
+                        // one, otherwise the bearing from the driver while moving (see DirectionMath).
+                        val directedRelevant = DirectionMath.filterRelevant(driverPoint, heading, loc.speedMps, relevant)
+                        val states = proximityEngine.evaluate(driverPoint, directedRelevant, current, now)
                         _proximityStates.value = states
 
                         // A per-alert mute ends as soon as the alert is passed (no longer in the list).
@@ -1093,6 +1104,25 @@ class DriveEngine(context: Context) {
                                 for (cue in cues) ttsSpeaker.speak(cue.text)
                             }
                             _navMessage.value = "Arrived at destination"
+                            // ETA calibration: learn from the completed trip — the real elapsed
+                            // time versus the estimate the user departed with (already includes
+                            // DRIVING_TIME_FACTOR and the learned etaFactor).
+                            try {
+                                val cal = EtaCalibration(
+                                    initialFactor = settingsStore.settings.value.etaFactor,
+                                    initialSamples = settingsStore.settings.value.etaSamples
+                                )
+                                val actualSeconds = (System.currentTimeMillis() - nav.startedAtMs) / 1000.0
+                                if (cal.record(nav.option.durationSeconds, actualSeconds)) {
+                                    updateSettings(
+                                        settingsStore.settings.value.copy(
+                                            etaFactor = cal.factor,
+                                            etaSamples = cal.samples
+                                        )
+                                    )
+                                }
+                            } catch (_: Throwable) {
+                            }
                             _navHud.value = null
                             _activeNav.value = null
                             mapController?.clearRoute()
