@@ -3,7 +3,7 @@
 Native Android driving assistant (Kotlin + Jetpack Compose + MapLibre): a navigation and
 speed-camera / hazard alert app built around open data and the SABRE plugin ecosystem
 (WzSabre / SABRE Plus). This repository is the **base app** — the framework the product is built
-on. The reskinned UI fork lives in `snassyyyVLR/RadarWay-Reskin`.
+on. The reskinned UI fork lives in `snassyyyVLR/RadarWay-Reskin` (private).
 
 ## What it does
 
