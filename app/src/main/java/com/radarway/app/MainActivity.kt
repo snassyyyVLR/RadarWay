@@ -301,7 +301,9 @@ private fun RadarWayApp(
     val updateStatus by engine.updateStatus.collectAsStateWithLifecycle()
     val updateChecking by engine.updateChecking.collectAsStateWithLifecycle()
     val updateBannerToken by engine.updateBannerToken.collectAsStateWithLifecycle()
-val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
+    val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
+    val poiIndexStatus by engine.poiIndexStatus.collectAsStateWithLifecycle()
+    val poiIndexDownload by engine.poiIndexDownload.collectAsStateWithLifecycle()
     val nowPlaying by MediaSessionHub.nowPlaying.collectAsStateWithLifecycle()
     val nowPlayingToken by MediaSessionHub.bannerToken.collectAsStateWithLifecycle()
     val notificationAccessGranted by MediaSessionHub.accessGranted.collectAsStateWithLifecycle()
@@ -987,6 +989,10 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                 onUpdateTokenChange = { token ->
                     onSetting(settings.copy(updateCheckToken = token.trim().takeIf { it.isNotBlank() }))
                 },
+                poiIndexStatus = poiIndexStatus,
+                poiIndexDownload = poiIndexDownload,
+                onDownloadPoiIndex = { engine.downloadPoiIndex() },
+                onDeletePoiIndex = { engine.deletePoiIndex() },
                 notificationAccessGranted = notificationAccessGranted,
                 onOpenNotificationAccess = {
                     try {
@@ -1013,6 +1019,7 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                 geocoding = engine.geocoding,
                 photon = engine.photon,
                 router = engine.router,
+                poiIndex = engine.poiIndex,
                 riskPer100Km = onBuildRisk,
                 onSettingsChange = onSetting,
                 onStartNavigation = onStartNavigation,

@@ -71,6 +71,17 @@ class SearchCategoriesTest {
         assertEquals("market", categoryId("marché"))
         assertEquals("hotel", categoryId("Hôtel"))
         assertEquals("supermarket", categoryId("Supermarché"))
+        // New table entries and fuel terms.
+        assertEquals("fuel", categoryId("gazole"))
+        assertEquals("fuel", categoryId("gasoil"))
+        assertEquals("fuel", categoryId("diesel"))
+        assertEquals("car_repair", categoryId("garage"))
+        assertEquals("car_repair", categoryId("dépanneur"))
+        assertEquals("camping", categoryId("camping"))
+        assertEquals("airport", categoryId("aéroport"))
+        // Guards cancel a match: "poste" is postal but "poste de secours" is not.
+        assertEquals("postal", categoryId("poste"))
+        assertNull(SearchCategories.match("poste de secours"))
     }
 
     @Test
@@ -231,6 +242,16 @@ class SearchCategoriesTest {
         assertEquals("""["amenity"="cinema"]""", SearchCategories.categoryFilter(byId.getValue("cinema")))
         assertEquals("""["amenity"="library"]""", SearchCategories.categoryFilter(byId.getValue("library")))
         assertEquals("""["amenity"="marketplace"]""", SearchCategories.categoryFilter(byId.getValue("market")))
+        // New categories.
+        assertEquals("""["tourism"~"^(camp_site|caravan_site)$"]""", SearchCategories.categoryFilter(byId.getValue("camping")))
+        assertEquals("""["shop"~"^(car_repair|tyres|car_parts)$"]""", SearchCategories.categoryFilter(byId.getValue("car_repair")))
+        assertEquals(
+            listOf("""["service:vehicle"~"^(repair|tyres)$"]"""),
+            byId.getValue("car_repair").extraOverpassFilters
+        )
+        assertEquals("""["aeroway"="aerodrome"]""", SearchCategories.categoryFilter(byId.getValue("airport")))
+        // Fuel stays amenity=fuel only: supermarket shop nodes must not show up as "station service".
+        assertEquals(emptyList<String>(), byId.getValue("fuel").extraOverpassFilters)
     }
 
     @Test
@@ -248,15 +269,21 @@ class SearchCategoriesTest {
         assertEquals("amenity:fast_food", SearchCategories.photonTag(byId.getValue("fast_food")))
         assertEquals("amenity:cafe", SearchCategories.photonTag(byId.getValue("cafe_bar")))
         assertEquals("tourism:hotel", SearchCategories.photonTag(byId.getValue("hotel")))
+        // New categories have no Photon osm_tag yet; old categories keep their key:value.
         for (category in SearchCategories.ALL) {
-            assertTrue(category.id, category.photonTag.matches(Regex("[a-z_]+:[a-z_]+")))
+            if (category.id in setOf("camping", "car_repair", "airport")) {
+                assertEquals(category.id, "", category.photonTag)
+            } else {
+                assertTrue(category.id, category.photonTag.matches(Regex("[a-z_]+:[a-z_]+")))
+            }
         }
     }
 
     @Test
     fun allCategoriesAreWellFormed() {
-        assertEquals(38, SearchCategories.ALL.size)
-        assertEquals(38, SearchCategories.ALL.map { it.id }.toSet().size)
+        assertEquals(41, SearchCategories.ALL.size)
+        assertEquals(41, SearchCategories.ALL.map { it.id }.toSet().size)
+        assertEquals(FrenchSynonyms.ALL.map { it.id }, SearchCategories.ALL.map { it.id })
         for (category in SearchCategories.ALL) {
             assertTrue(category.id.isNotBlank())
             assertTrue(category.label.isNotBlank())

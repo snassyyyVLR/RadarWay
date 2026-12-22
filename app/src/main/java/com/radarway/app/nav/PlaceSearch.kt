@@ -10,16 +10,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Outcome of a merged [PlaceSearch.search] call.
  *
- * [PhotonClient] and [GeocodingClient] swallow their own network/parse failures and return an
- * empty list, so "the source failed" cannot be observed directly. PlaceSearch therefore treats an
- * empty result as a soft failure: the source is retried once, and if it is still empty it counts
- * as failed. This keeps callers able to tell a transient outage ("all sources failed") apart from
- * a non-empty result set.
+ * Network clients ([PhotonClient], [GeocodingClient]) swallow their own network/parse failures and
+ * return an empty list, so "the source failed" cannot be observed directly. PlaceSearch therefore
+ * treats an empty remote result as a soft failure: the source is retried once, and if it is still
+ * empty it counts as failed. This keeps callers able to tell a transient outage ("all sources
+ * failed") apart from a non-empty result set. The local [PoiIndex] is different: when it answers a
+ * category query — even with zero places — a source did succeed.
  *
  * @property places ranked, de-duplicated places (empty when everything failed or nothing matched).
- * @property anySourceSucceeded true when at least one attempted source returned a non-empty list.
- * @property allSourcesFailed true when at least one source was attempted and none returned a
- *   non-empty list after its retry (false when the query is too short and no source ran).
+ * @property anySourceSucceeded true when at least one attempted source returned a non-empty list,
+ *   or the on-device index answered a category query.
+ * @property allSourcesFailed true when at least one remote source was attempted and none returned a
+ *   non-empty list after its retry and the local index was not queried (false when the query is
+ *   too short and no source ran).
  */
 data class SearchOutcome(
     val places: List<Place>,
@@ -28,35 +31,37 @@ data class SearchOutcome(
 )
 
 /**
- * Merges the three search sources and ranks the results:
- * - [PhotonClient]: fast typeahead (towns, streets, addresses, some POIs) — always queried.
- * - [GeocodingClient]: Nominatim — queried only for queries of 3+ characters to stay within its
- *   usage policy (few calls).
- * - [OverpassPoiClient]: OSM POI coverage around [LatLon] — queried when a position is known, or
- *   along [corridor] when a route is active (within [POI_CORRIDOR_RADIUS_M] of the route).
+ * Routes each query through [IntentRouter] and merges the sources that can answer it
+ * (design: docs/search-architecture.md §2.2):
  *
- * Sources run concurrently, each with a hard timeout per attempt. A source that returns an empty
- * list or throws/times out is retried once after [retryDelayMs]; a source that returns results on
- * the first attempt is never retried. A source that is not applicable to the query (e.g. Nominatim
- * under 3 characters, Overpass without a position or corridor) is skipped and does not count as
- * failed.
+ * - **Category query with the on-device index installed** ([SearchIntent.Category] and
+ *   [PoiIndex.status] available): the [PoiIndex] answers it, no network call — except one Photon
+ *   lookup when the query carries a location hint ("pharmacie près de Sens").
+ * - **Everything else** (named places, addresses, brands, or a category without an index): the
+ *   remote path — [PhotonClient] always, [GeocodingClient] (Nominatim) for queries of 3+
+ *   characters. Photon adds an `osm_tag` filter itself for category terms, so a category search
+ *   without the index still degrades gracefully.
+ *
+ * Sources run concurrently, each with a hard timeout per attempt. A remote source that returns an
+ * empty list or throws/times out is retried once after [retryDelayMs]; a source that returns
+ * results on the first attempt is never retried. No live Overpass call is made from the search
+ * path (the offline index replaced it).
  */
 class PlaceSearch(
     private val photon: PhotonClient,
     private val geocoding: GeocodingClient,
-    private val poi: OverpassPoiClient = OverpassPoiClient(),
+    private val index: PoiIndex = NoPoiIndex,
     private val retryDelayMs: Long = RETRY_DELAY_MS,
 ) {
 
     /**
-     * Searches addresses, towns and POIs for [query]. When [corridor] is non-empty the Overpass
-     * source searches along that route geometry instead of the 15 km circle around [near];
+     * Searches addresses, towns and POIs for [query]. When [corridor] is non-empty a category
+     * query searches along that route geometry instead of the 15 km circle around [near];
      * Photon and Nominatim are unchanged. Ranking still uses [near] for the distance penalty
-     * (no distance bias when [near] is null). A category query without [near] and without a
-     * corridor is allowed: Overpass is simply skipped.
+     * (no distance bias when [near] is null).
      *
-     * Worst-case duration is bounded by `2 × SOURCE_TIMEOUT_MS + retryDelayMs` because sources
-     * run concurrently.
+     * Worst-case duration is bounded by `2 × SOURCE_TIMEOUT_MS + retryDelayMs` because remote
+     * sources run concurrently.
      */
     suspend fun search(
         query: String,
@@ -68,46 +73,111 @@ class PlaceSearch(
         if (text.length < 2 || limit <= 0) {
             return SearchOutcome(emptyList(), anySourceSucceeded = false, allSourcesFailed = false)
         }
-        val nearPoint = near
+        val nearPoint = near?.takeIf { it.lat.isFinite() && it.lon.isFinite() && it.lat in -90.0..90.0 && it.lon in -180.0..180.0 }
         val corridorPoints = corridor?.filter {
             it.lat.isFinite() && it.lon.isFinite() && it.lat in -90.0..90.0 && it.lon in -180.0..180.0
         }.orEmpty()
-        return coroutineScope {
-            val photonResults = async {
-                querySource { photon.search(text, nearPoint, PHOTON_LIMIT) }
-            }
-            val geocodingResults = async {
-                if (text.length >= NOMINATIM_MIN_QUERY) {
-                    querySource { geocoding.search(text, NOMINATIM_LIMIT) }
-                } else {
-                    SourceResult(attempted = false, places = emptyList())
-                }
-            }
-            val poiResults = async {
-                when {
-                    corridorPoints.isNotEmpty() ->
-                        querySource { poi.searchAlong(text, corridorPoints, POI_CORRIDOR_RADIUS_M, POI_LIMIT) }
-                    nearPoint != null && nearPoint.lat.isFinite() && nearPoint.lon.isFinite() ->
-                        querySource { poi.search(text, nearPoint, POI_RADIUS_M, POI_LIMIT) }
-                    else -> SourceResult(attempted = false, places = emptyList())
-                }
-            }
-            val outcomes = listOf(photonResults.await(), geocodingResults.await(), poiResults.await())
-            val attempted = outcomes.filter { it.attempted }
-            val anySucceeded = attempted.any { it.places.isNotEmpty() }
-            val all = outcomes.flatMap { it.places }
-            SearchOutcome(
-                places = PlaceRanking.rank(text, nearPoint, all, limit),
-                anySourceSucceeded = anySucceeded,
-                allSourcesFailed = attempted.isNotEmpty() && !anySucceeded
-            )
+        val intent = IntentRouter.route(text)
+        if (intent is SearchIntent.Category && index.status().available) {
+            return searchIndex(text, intent, nearPoint, corridorPoints, limit)
         }
+        return searchRemote(text, nearPoint, limit)
     }
 
     /**
-     * Runs one source with the retry policy: a non-empty first result is final; an empty, failed
-     * or timed-out first attempt is retried once after [retryDelayMs]. A source that is still
-     * empty after the retry is returned as attempted-with-no-places (counted as failed).
+     * Category query answered by the on-device index: distance filter and ordering happen inside
+     * the index; [PlaceRanking.rank] keeps the display ordering consistent with the remote path.
+     * A residual name filter that matches nothing is dropped once (the category alone still
+     * answers). When the index yields nothing, one Photon call is tried as a last resort.
+     */
+    private suspend fun searchIndex(
+        text: String,
+        intent: SearchIntent.Category,
+        near: LatLon?,
+        corridor: List<LatLon>,
+        limit: Int
+    ): SearchOutcome = coroutineScope {
+        val center = centerFor(intent.locationHint, near)
+        val ids = intent.categoryIds
+        val cap = if (corridor.isNotEmpty()) POI_INDEX_CORRIDOR_LIMIT else POI_INDEX_LIMIT
+        var queried = false
+        var places: List<Place> = when {
+            corridor.isNotEmpty() -> {
+                queried = true
+                index.queryCategoryAlong(ids, corridor, POI_CORRIDOR_RADIUS_M.toDouble(), intent.nameFilter, cap)
+            }
+            center != null -> {
+                queried = true
+                index.queryCategory(ids, center, POI_RADIUS_M.toDouble(), intent.nameFilter, cap)
+            }
+            else -> emptyList()
+        }
+        if (places.isEmpty() && queried && intent.nameFilter != null) {
+            places = when {
+                corridor.isNotEmpty() ->
+                    index.queryCategoryAlong(ids, corridor, POI_CORRIDOR_RADIUS_M.toDouble(), null, cap)
+                center != null -> index.queryCategory(ids, center, POI_RADIUS_M.toDouble(), null, cap)
+                else -> emptyList()
+            }
+        }
+        if (places.isNotEmpty()) {
+            return@coroutineScope SearchOutcome(
+                places = PlaceRanking.rank(text, near, places, limit),
+                anySourceSucceeded = true,
+                allSourcesFailed = false
+            )
+        }
+        val remote = querySource { photon.search(text, near, PHOTON_LIMIT) }
+        SearchOutcome(
+            places = PlaceRanking.rank(text, near, remote.places, limit),
+            anySourceSucceeded = queried || remote.places.isNotEmpty(),
+            allSourcesFailed = !queried && remote.attempted && remote.places.isEmpty()
+        )
+    }
+
+    /**
+     * Centre of a category query: the place named by the query's location hint (one Photon lookup,
+     * no retry), else the current position. Null when neither is available — the index cannot do a
+     * radius query without a centre.
+     */
+    private suspend fun centerFor(locationHint: String?, near: LatLon?): LatLon? {
+        if (locationHint.isNullOrBlank()) return near
+        val hit = attemptSource { photon.search(locationHint, near, 1) }.firstOrNull()
+        if (hit != null && hit.lat.isFinite() && hit.lon.isFinite()) return LatLon(hit.lat, hit.lon)
+        return near
+    }
+
+    /** Named/address path (and category queries without an index): Photon + Nominatim. */
+    private suspend fun searchRemote(
+        text: String,
+        near: LatLon?,
+        limit: Int
+    ): SearchOutcome = coroutineScope {
+        val photonResults = async {
+            querySource { photon.search(text, near, PHOTON_LIMIT) }
+        }
+        val geocodingResults = async {
+            if (text.length >= NOMINATIM_MIN_QUERY) {
+                querySource { geocoding.search(text, NOMINATIM_LIMIT) }
+            } else {
+                SourceResult(attempted = false, places = emptyList())
+            }
+        }
+        val outcomes = listOf(photonResults.await(), geocodingResults.await())
+        val attempted = outcomes.filter { it.attempted }
+        val anySucceeded = attempted.any { it.places.isNotEmpty() }
+        val all = outcomes.flatMap { it.places }
+        SearchOutcome(
+            places = PlaceRanking.rank(text, near, all, limit),
+            anySourceSucceeded = anySucceeded,
+            allSourcesFailed = attempted.isNotEmpty() && !anySucceeded
+        )
+    }
+
+    /**
+     * Runs one remote source with the retry policy: a non-empty first result is final; an empty,
+     * failed or timed-out first attempt is retried once after [retryDelayMs]. A source that is
+     * still empty after the retry is returned as attempted-with-no-places (counted as failed).
      */
     private suspend fun querySource(block: suspend () -> List<Place>): SourceResult {
         val first = attemptSource(block)
@@ -137,5 +207,9 @@ class PlaceSearch(
         const val POI_RADIUS_M = 15_000
         const val POI_CORRIDOR_RADIUS_M = 2_000
         const val POI_LIMIT = 30
+
+        /** SQL candidate caps pushed into the index query before the exact distance filter. */
+        const val POI_INDEX_LIMIT = 400
+        const val POI_INDEX_CORRIDOR_LIMIT = 800
     }
 }

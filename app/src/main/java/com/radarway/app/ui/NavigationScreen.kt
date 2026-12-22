@@ -83,9 +83,11 @@ import com.radarway.app.core.LatLon
 import com.radarway.app.data.RecentPlacesStore
 import com.radarway.app.nav.ClosureMath
 import com.radarway.app.nav.GeocodingClient
+import com.radarway.app.nav.NoPoiIndex
 import com.radarway.app.nav.Place
 import com.radarway.app.nav.PlaceSearch
 import com.radarway.app.nav.PhotonClient
+import com.radarway.app.nav.PoiIndex
 import com.radarway.app.nav.RouteCandidate
 import com.radarway.app.nav.RouteException
 import com.radarway.app.nav.RouteKind
@@ -159,7 +161,9 @@ fun NavigationScreen(
     onStartNavigation: (RoutePlan, RouteOption) -> Unit,
     onBack: () -> Unit,
     /** Reported road-closure positions (SABRE road-closed / lane-closed / roadworks), for "Avoid road closures". */
-    roadClosures: List<LatLon> = emptyList()
+    roadClosures: List<LatLon> = emptyList(),
+    /** On-device POI index: category searches are answered locally when it is installed. */
+    poiIndex: PoiIndex = NoPoiIndex
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -191,7 +195,13 @@ fun NavigationScreen(
     var tripRevision by remember { mutableStateOf(0) }
     val focusRequester = remember { FocusRequester() }
     val routeSession = remember { RouteSession() }
-    val placeSearch = remember(photon, geocoding) { PlaceSearch(photon, geocoding) }
+    val placeSearch = remember(photon, geocoding, poiIndex, settings.offlinePoiIndexEnabled) {
+        PlaceSearch(
+            photon,
+            geocoding,
+            if (settings.offlinePoiIndexEnabled) poiIndex else NoPoiIndex
+        )
+    }
 
     val context = LocalContext.current
     val recentsStore = remember(context) { RecentPlacesStore(context.applicationContext) }

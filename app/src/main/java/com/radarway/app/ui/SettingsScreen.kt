@@ -76,8 +76,10 @@ import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
 import com.radarway.app.core.ProximityLevel
+import com.radarway.app.data.PoiIndexDownloadState
 import com.radarway.app.data.UpdateDownloadState
 import com.radarway.app.data.UpdateInfo
+import com.radarway.app.nav.PoiIndexStatus
 import com.radarway.app.sabre.InstalledPlugin
 import com.radarway.app.sabre.PluginInfo
 import com.radarway.app.sabre.SabreStatus
@@ -138,7 +140,11 @@ fun SettingsScreen(
     onDownloadUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
     notificationAccessGranted: Boolean = false,
-    onOpenNotificationAccess: () -> Unit = {}
+    onOpenNotificationAccess: () -> Unit = {},
+    poiIndexStatus: PoiIndexStatus = PoiIndexStatus(),
+    poiIndexDownload: PoiIndexDownloadState = PoiIndexDownloadState.Idle,
+    onDownloadPoiIndex: () -> Unit = {},
+    onDeletePoiIndex: () -> Unit = {}
 ) {
     val alertsByCategory = remember { reportableByCategory() }
     val expanded = remember {
@@ -337,7 +343,13 @@ fun SettingsScreen(
                             appVersion, datasetLabel, datasetLastUpdate,
                             updateStatus, updateChecking, onCheckUpdate,
                             updateToken, onUpdateTokenChange,
-                            updateInfo, updateDownload, onDownloadUpdate, onInstallUpdate
+                            updateInfo, updateDownload, onDownloadUpdate, onInstallUpdate,
+                            offlinePoiIndexEnabled = settings.offlinePoiIndexEnabled,
+                            onOfflinePoiIndexEnabledChange = { onSetting(settings.copy(offlinePoiIndexEnabled = it)) },
+                            poiIndexStatus = poiIndexStatus,
+                            poiIndexDownload = poiIndexDownload,
+                            onDownloadPoiIndex = onDownloadPoiIndex,
+                            onDeletePoiIndex = onDeletePoiIndex
                         )
                     }
                 }
@@ -456,7 +468,13 @@ private fun AboutSection(
     updateInfo: UpdateInfo? = null,
     updateDownload: UpdateDownloadState = UpdateDownloadState.Idle,
     onDownloadUpdate: () -> Unit = {},
-    onInstallUpdate: () -> Unit = {}
+    onInstallUpdate: () -> Unit = {},
+    offlinePoiIndexEnabled: Boolean = true,
+    onOfflinePoiIndexEnabledChange: (Boolean) -> Unit = {},
+    poiIndexStatus: PoiIndexStatus = PoiIndexStatus(),
+    poiIndexDownload: PoiIndexDownloadState = PoiIndexDownloadState.Idle,
+    onDownloadPoiIndex: () -> Unit = {},
+    onDeletePoiIndex: () -> Unit = {}
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -560,6 +578,84 @@ private fun AboutSection(
                     "updates are found automatically. Fill this only to override that token " +
                     "(e.g. after a rotation) without installing a new build. Stored on this " +
                     "phone only, sent only to api.github.com.",
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionCaption("Offline places index")
+            SwitchRow("Use the offline index", offlinePoiIndexEnabled, onOfflinePoiIndexEnabledChange)
+            Text(
+                text = if (poiIndexStatus.available) {
+                    "Installed · data ${poiIndexStatus.dataDate ?: "date unknown"} · " +
+                        "${poiIndexStatus.poiCount} places"
+                } else {
+                    "Not installed — category searches use the online fallback"
+                },
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val poiDownloading = poiIndexDownload as? PoiIndexDownloadState.Downloading
+            val poiFailed = poiIndexDownload as? PoiIndexDownloadState.Failed
+            when {
+                poiDownloading != null -> {
+                    val fraction = poiDownloading.fraction
+                    LinearProgressIndicator(
+                        progress = { if (fraction >= 0f) fraction else 0f },
+                        modifier = Modifier.fillMaxWidth().height(6.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    Text(
+                        text = if (fraction >= 0f) {
+                            "Downloading the index… ${(fraction * 100).roundToInt()}%"
+                        } else {
+                            "Downloading the index…"
+                        },
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                poiIndexDownload is PoiIndexDownloadState.Installing -> Text(
+                    text = "Installing the index…",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                else -> Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    PlateActionButton(
+                        text = if (poiIndexStatus.available) "Update index" else "Download index",
+                        glyph = null,
+                        filled = true,
+                        onClick = onDownloadPoiIndex,
+                        height = 40.dp
+                    )
+                    if (poiIndexStatus.available) {
+                        PlateActionButton(
+                            text = "Delete index",
+                            glyph = null,
+                            filled = false,
+                            onClick = onDeletePoiIndex,
+                            height = 40.dp
+                        )
+                    }
+                }
+            }
+            if (poiFailed != null && poiDownloading == null) {
+                Text(
+                    text = "Index download failed: ${poiFailed.message}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Text(
+                text = "Category searches (\"station service\", \"pharmacie\"…) are answered from " +
+                    "this local OpenStreetMap extract without a network call; place names and " +
+                    "addresses still use the online geocoder.",
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

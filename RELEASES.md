@@ -4,6 +4,35 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.17 — 2026-12-22 (French search refactor: intent router, offline POI index, no live Overpass)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.17-arm64-v8a.apk` (15 883 751 B, SHA-256 `80A605BB…F86821E6`) · `-armeabi-v7a.apk` (12 458 137 B, `D199E59D…0EE590AD`) · `-x86_64.apk` (16 469 955 B, `13B350CE…E740C723`) · `-universal.apk` (52 745 637 B, `FC8E116B…FACAB9CD`) |
+| Debug APK | `dist/RadarWay-dev-0.17.apk` (73 532 397 B, SHA-256 `0174A0B9…F8B39603`) |
+| Package | `com.radarway.app` · versionName `0.17` · versionCode 26 · minSdk 23 · target/compileSdk 36 |
+| Tests | 678 unit tests (51 suites), 0 failed |
+| Data | POI index release `poi-fr-2026.12` (Tier A, 908 501 POIs, 80.2 MB gz) |
+
+- **French intent router** (`nav/SearchText.kt`, `nav/FrenchSynonyms.kt`, `nav/IntentRouter.kt`):
+  accent/case folding, 41-category FR/EN synonym table mapped to OSM tags, location-hint split
+  ("pharmacie près de Sens"), residual name filter ("boulangerie Marie"), guards ("poste de secours").
+  `SearchCategories` stays as a delegating view for the legacy call sites.
+- **Offline POI index** (`nav/PoiIndex.kt`, `nav/PoiIndexQueries.kt`, `data/SqlitePoiIndex.kt`,
+  `data/ManagedPoiIndex.kt`): read-only SQLite (schema v1, R*Tree, `meta` validation), radius +
+  along-route corridor category queries, folded name filter, exact distance filter and de-dup in Kotlin.
+- **Search flow** (`nav/PlaceSearch.kt`): category query with the index installed is answered
+  locally with zero network calls (a location hint costs one Photon lookup and becomes the centre);
+  named/address queries keep Photon + Nominatim. **Live Overpass is out of the search path**
+  (`OverpassPoiClient` deleted).
+- **Index download** (`data/PoiIndexManager.kt`): newest `poi-fr-*` release → `.db.gz` + `.sha256`,
+  verify, gunzip, validate, atomic swap. Settings → About & licences → "Offline places index"
+  (status, Download/Update/Delete, "Use the offline index" switch `offlinePoiIndexEnabled`).
+- **Build tooling** (`tools/search-index/`): `categories.json` (tier 1/2), `schema.sql`,
+  `build_poi_index.py` (pyosmium `FileProcessor` + `KeyFilter`), `README.md`.
+  France 2026-12-22 extract: all tiers 3 010 558 POIs / 680 MB; shipped Tier A 908 501 POIs / 198.8 MB
+  (80.2 MB gzip).
+
 ## 0.16-hotfix-1 — 2026-12-22 (Settings → Traffic-aware routing switch)
 
 | | |

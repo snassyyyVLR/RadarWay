@@ -31,6 +31,9 @@ import com.radarway.app.core.SpeedFilter
 import com.radarway.app.core.ThemeMode
 import com.radarway.app.core.dedupeKey
 import com.radarway.app.core.isRoadClosure
+import com.radarway.app.data.ManagedPoiIndex
+import com.radarway.app.data.PoiIndexDownloadState
+import com.radarway.app.data.PoiIndexManager
 import com.radarway.app.data.RadarRepository
 import com.radarway.app.data.SettingsStore
 import com.radarway.app.data.SpeedLimit
@@ -47,6 +50,8 @@ import com.radarway.app.nav.EtaCalibration
 import com.radarway.app.nav.GeocodingClient
 import com.radarway.app.nav.NavMath
 import com.radarway.app.nav.PhotonClient
+import com.radarway.app.nav.PoiIndex
+import com.radarway.app.nav.PoiIndexStatus
 import com.radarway.app.nav.RouteCandidate
 import com.radarway.app.nav.RouteOption
 import com.radarway.app.nav.RoutePlan
@@ -236,6 +241,45 @@ class DriveEngine(context: Context) {
     private val updateDownloader = UpdateDownloader()
     private var updateDownloadJob: Job? = null
 
+    // --- On-device POI index (offline category search) -------------------------------------------
+    private val poiIndexManager = PoiIndexManager(appContext.filesDir, appContext.cacheDir, updateDownloader)
+    /** Kept in sync with the index file on disk (re-opens after a download / delete). */
+    val poiIndex: PoiIndex = ManagedPoiIndex(poiIndexManager.dbFile)
+    /** Availability + provenance of the on-device POI index (Settings, status line). */
+    val poiIndexStatus: StateFlow<PoiIndexStatus> get() = poiIndexManager.status
+    /** Progress of the POI-index download/install. */
+    val poiIndexDownload: StateFlow<PoiIndexDownloadState> get() = poiIndexManager.download
+    private var poiIndexJob: Job? = null
+
+    fun refreshPoiIndexStatus() {
+        poiIndexManager.refreshStatus()
+    }
+
+    /**
+     * Looks up the newest published POI index (`poi-fr-*` release) and downloads + installs it.
+     * The current database is kept until the new one is validated; the result is published on
+     * [poiIndexDownload].
+     */
+    fun downloadPoiIndex() {
+        if (poiIndexManager.download.value is PoiIndexDownloadState.Downloading) return
+        val token = settingsStore.settings.value.updateCheckToken?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.UPDATE_TOKEN.takeIf { it.isNotBlank() }
+        poiIndexJob?.cancel()
+        poiIndexJob = scope.launch {
+            val release = poiIndexManager.latestRelease(token)
+            if (release == null) {
+                poiIndexManager.markFailed("no index release found")
+                return@launch
+            }
+            poiIndexManager.downloadAndInstall(release, token)
+        }
+    }
+
+    /** Removes the on-device POI index (search falls back to the online path immediately). */
+    fun deletePoiIndex() {
+        poiIndexManager.deleteIndex()
+    }
+
     private val weatherClient = WeatherClient()
 
     private val _weather = MutableStateFlow<WeatherSnapshot?>(null)
@@ -260,6 +304,7 @@ class DriveEngine(context: Context) {
     )
 
     init {
+        poiIndexManager.refreshStatus()
         startLoops()
         scope.launch {
             while (true) {

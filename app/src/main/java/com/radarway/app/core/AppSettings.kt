@@ -182,6 +182,12 @@ data class AppSettings(
      */
     val trafficAwareRouting: Boolean = true,
     /**
+     * Use the on-device POI index for category searches ("station service", "pharmacie"…) when it
+     * is installed (Settings → About & licences → offline places index). Off, or with no index
+     * installed, category queries go through Photon like named queries. On by default.
+     */
+    val offlinePoiIndexEnabled: Boolean = true,
+    /**
      * Location: use the Google Play Services fused location provider when it is installed (it
      * fuses GPS, Wi-Fi and sensors and keeps reporting at walking pace). Ignored — with a silent
      * fallback to the platform `LocationManager` — on devices without Play Services.

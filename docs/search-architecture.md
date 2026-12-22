@@ -1,6 +1,13 @@
 # RadarWay — Search Architecture Refactor (design & audit)
 
-Status: design document only. No app code changed by this file.
+Status: **implemented in v0.17** (steps 1–7 below; step 8 fuel prices still optional/not built).
+The audit sections keep the line numbers of the pre-refactor code (app 0.15-hotfix-1); the
+"§6 Migration steps" list is kept as the record of what each step changed.
+Measured on the 2026-12-22 Geofabrik France extract: all 41 categories = 3 010 558 POIs / 679.7 MB;
+the shipped Tier A index (23 categories, `--tier 1`) = 908 501 POIs / 198.8 MB / 80.2 MB gzip,
+published as release `poi-fr-2026.12`. Tier A vs B split is the `tier` field of
+`tools/search-index/categories.json`; the `name_norm` and `osm_id` indexes of §3.1 were dropped
+(unused by every query, ~80 MB). The `sqlite3` schema in §3.1 is otherwise the shipped `schema.sql`.
 Fork: `RadarWay-Reskin` (working tree `/srv/nas` on shared-nas is unrelated; this is the Android repo).
 Scope: replace the live Overpass + Photon category search with a French intent router and an
 on-device SQLite spatial index built offline from the Geofabrik France extract; keep Photon /

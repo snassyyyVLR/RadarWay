@@ -1,0 +1,589 @@
+[
+  {
+    "id": "fuel",
+    "label_fr": "Station service",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "fuel"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "charging",
+    "label_fr": "Borne de recharge",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "charging_station"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "parking",
+    "label_fr": "Parking",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "parking"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "toilets",
+    "label_fr": "Toilettes publiques",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "toilets"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "bakery",
+    "label_fr": "Boulangerie",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "bakery",
+          "pastry"
+        ],
+        "key": "shop"
+      }
+    ]
+  },
+  {
+    "id": "supermarket",
+    "label_fr": "Supermarché",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "supermarket"
+        ],
+        "key": "shop"
+      }
+    ]
+  },
+  {
+    "id": "convenience",
+    "label_fr": "Supérette / épicerie",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "convenience",
+          "grocery",
+          "general"
+        ],
+        "key": "shop"
+      }
+    ]
+  },
+  {
+    "id": "pharmacy",
+    "label_fr": "Pharmacie",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "pharmacy"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "hospital",
+    "label_fr": "Hôpital / clinique",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "hospital",
+          "clinic"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "doctors",
+    "label_fr": "Médecin",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "doctors",
+          "dentist"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "veterinary",
+    "label_fr": "Vétérinaire",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "veterinary"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "restaurant",
+    "label_fr": "Restaurant",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "restaurant"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "fast_food",
+    "label_fr": "Restauration rapide",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "fast_food"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "cafe_bar",
+    "label_fr": "Café / bar",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "cafe",
+          "bar",
+          "pub"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "tobacco_press",
+    "label_fr": "Tabac / presse",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "tobacco",
+          "newsagent",
+          "kiosk"
+        ],
+        "key": "shop"
+      }
+    ]
+  },
+  {
+    "id": "hotel",
+    "label_fr": "Hôtel",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "hotel",
+          "guest_house",
+          "motel",
+          "hostel"
+        ],
+        "key": "tourism"
+      }
+    ]
+  },
+  {
+    "id": "camping",
+    "label_fr": "Camping",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "camp_site",
+          "caravan_site"
+        ],
+        "key": "tourism"
+      }
+    ]
+  },
+  {
+    "id": "atm",
+    "label_fr": "Distributeur",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "atm"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "bank",
+    "label_fr": "Banque",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "bank"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "car_wash",
+    "label_fr": "Lavage auto",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "car_wash"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "car_repair",
+    "label_fr": "Garage / dépanneur",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "car_repair",
+          "tyres",
+          "car_parts"
+        ],
+        "key": "shop"
+      },
+      {
+        "values": [
+          "repair",
+          "tyres"
+        ],
+        "key": "service:vehicle"
+      }
+    ]
+  },
+  {
+    "id": "postal",
+    "label_fr": "Bureau de poste",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "post_office"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "education",
+    "label_fr": "École",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "school",
+          "college",
+          "university"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "attraction",
+    "label_fr": "Musée / attraction",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "museum",
+          "attraction",
+          "viewpoint",
+          "monument"
+        ],
+        "key": "tourism"
+      },
+      {
+        "values": [],
+        "key": "historic"
+      }
+    ]
+  },
+  {
+    "id": "sport",
+    "label_fr": "Sport",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "sports_centre",
+          "fitness_centre",
+          "pitch",
+          "stadium",
+          "swimming_pool"
+        ],
+        "key": "leisure"
+      }
+    ]
+  },
+  {
+    "id": "park_green",
+    "label_fr": "Parc / jardin",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "park",
+          "playground",
+          "garden"
+        ],
+        "key": "leisure"
+      }
+    ]
+  },
+  {
+    "id": "hardware",
+    "label_fr": "Bricolage",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "doityourself",
+          "hardware",
+          "paint"
+        ],
+        "key": "shop"
+      }
+    ]
+  },
+  {
+    "id": "laundry",
+    "label_fr": "Laverie",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "laundry",
+          "dry_cleaning"
+        ],
+        "key": "shop"
+      }
+    ]
+  },
+  {
+    "id": "hairdresser",
+    "label_fr": "Coiffeur",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "hairdresser",
+          "beauty"
+        ],
+        "key": "shop"
+      }
+    ]
+  },
+  {
+    "id": "butcher",
+    "label_fr": "Boucherie",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "butcher",
+          "seafood",
+          "deli"
+        ],
+        "key": "shop"
+      }
+    ]
+  },
+  {
+    "id": "florist",
+    "label_fr": "Fleuriste",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "florist",
+          "garden_centre"
+        ],
+        "key": "shop"
+      }
+    ]
+  },
+  {
+    "id": "clothes",
+    "label_fr": "Magasin de vêtements",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "clothes",
+          "shoes",
+          "fashion",
+          "department_store"
+        ],
+        "key": "shop"
+      }
+    ]
+  },
+  {
+    "id": "train_station",
+    "label_fr": "Gare",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "station",
+          "halt"
+        ],
+        "key": "railway"
+      }
+    ]
+  },
+  {
+    "id": "airport",
+    "label_fr": "Aéroport",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "aerodrome"
+        ],
+        "key": "aeroway"
+      }
+    ]
+  },
+  {
+    "id": "bus_stop",
+    "label_fr": "Arrêt de bus",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "bus_stop"
+        ],
+        "key": "highway"
+      },
+      {
+        "values": [
+          "bus_station"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "police",
+    "label_fr": "Police",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "police"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "fire_station",
+    "label_fr": "Pompiers",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "fire_station"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "town_hall",
+    "label_fr": "Mairie",
+    "tier": 1,
+    "osm_tags": [
+      {
+        "values": [
+          "townhall"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "cinema",
+    "label_fr": "Cinéma",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "cinema"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "library",
+    "label_fr": "Bibliothèque",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "library"
+        ],
+        "key": "amenity"
+      }
+    ]
+  },
+  {
+    "id": "market",
+    "label_fr": "Marché",
+    "tier": 2,
+    "osm_tags": [
+      {
+        "values": [
+          "marketplace"
+        ],
+        "key": "amenity"
+      }
+    ]
+  }
+]

@@ -1,8 +1,47 @@
-# RadarWay — reskin fork summary (v0.16-hotfix-1)
+# RadarWay — reskin fork summary (v0.17)
 
-**Artifact (this fork, 0.16-hotfix-1):** `dist/RadarWay-0.16-hotfix-1-arm64-v8a.apk` (15.9 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.16-hotfix-1.apk`. `com.radarway.app` ·
-versionName `0.16-hotfix-1` · versionCode 25 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.17):** debug `dist/RadarWay-dev-0.17.apk` (universal);
+versionName `0.17` · versionCode 26 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+(Previous release: 0.16-hotfix-1, versionCode 25.)
+
+## v0.17 — French search refactor: intent router, offline POI index, no live Overpass
+
+- **`nav/SearchText.kt`** — one folding everywhere: NFD strip marks, `œ→oe` / `æ→ae`,
+  lower-case, punctuation → single space, LIKE escaping; also splits a trailing location hint
+  ("pharmacie près de Sens" → body + `sens`), strips proximity fillers ("à proximité", "près de moi")
+  and leading politeness ("je cherche une").
+- **`nav/FrenchSynonyms.kt`** — 41-category FR/EN synonym table mapping category terms to OSM tags
+  (`fuel` → `amenity=fuel`, `charging` → `amenity=charging_station`, …), with guards
+  (`poste de secours` stays a named query) and longest-whole-word matching;
+  `SearchCategories` is now a thin delegating view over it (same results as before for the legacy
+  call sites in `PhotonClient` / `PlaceRanking`).
+- **`nav/IntentRouter.kt`** — `SearchIntent`: `Category(categoryIds, nameFilter, locationHint, pure)`
+  / `Named` / `TooShort`. "boulangerie Marie" → bakery + name filter `marie`,
+  "pharmacie près de Sens" → pharmacy + hint `sens`, "station service" → fuel, brands and
+  addresses stay `Named`.
+- **`nav/PoiIndex.kt` + `nav/PoiIndexQueries.kt` + `data/SqlitePoiIndex.kt`** — read-only SQLite
+  reader over the R*Tree (`bboxAround`, corridor boxes + `route_boxes` temp table, name filter,
+  exact haversine / polyline distance in Kotlin, de-dup + sort), `NoPoiIndex` when no file,
+  `data/ManagedPoiIndex.kt` re-opens when the file changes, `PRAGMA user_version` + `meta`
+  validation, R*Tree capability probe with a `pois(lat, lon)` fallback.
+- **`nav/PlaceSearch.kt`** — routes via `IntentRouter`: category + index installed → answered
+  by the index with **zero network calls** (a location hint costs one Photon lookup and becomes the
+  search centre); named/address or no index → Photon (+ Nominatim 3+ chars). A residual name filter
+  that matches nothing is dropped once; empty index result is a success ("nothing found"), not a
+  failure. **Live Overpass is gone from the search path** (`OverpassPoiClient` deleted; the speed
+  limit lookup keeps its own OSM/Overpass client).
+- **`data/PoiIndexManager.kt` + `PoiIndexReleases`** — newest `poi-fr-*` GitHub release → download
+  `radarway-poi-fr.db.gz`, verify `.sha256`, gunzip, validate with `SqlitePoiIndex.open`, atomic
+  swap, delete; Settings → About & licences → **Offline places index** (data date + POI count,
+  Download/Update/Delete, "Use the offline index" switch `AppSettings.offlinePoiIndexEnabled`).
+- **`tools/search-index/`** — `categories.json` (41 categories, `tier` 1/2), `schema.sql`
+  (POIs + R*Tree + triggers), `build_poi_index.py` (pyosmium `FileProcessor` + C++ `KeyFilter`:
+  130× faster than a `SimpleHandler`), `README.md`. Measured on the 2026-12-22 Geofabrik France
+  extract (4.9 GB, 31 min): all tiers 3 010 558 POIs / 680 MB; Tier A build ~0.9 M POIs.
+- 678 unit tests (51 suites) green, including `IntentRouterTest`, `SearchTextTest`,
+  `PoiIndexQueriesTest`, `PoiIndexReleasesTest`, `SearchCategoriesParityTest`
+  (`categories.json` ↔ `FrenchSynonyms`) and the rewritten `PlaceSearchTest` (local-index path,
+  location hint, corridor, no-index fallback).
 
 ## Traffic feed — TomTom shared sheet → Valhalla (tooling, 2026-12-22; no APK change)
 

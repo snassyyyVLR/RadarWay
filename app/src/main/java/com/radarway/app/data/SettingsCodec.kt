@@ -61,6 +61,7 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_AVOID_ROAD_CLOSURES, avoidRoadClosures)
     obj.put(KEY_SHOW_RISK_ROUTE, showRiskRoute)
     obj.put(KEY_TRAFFIC_AWARE_ROUTING, trafficAwareRouting)
+    obj.put(KEY_OFFLINE_POI_INDEX, offlinePoiIndexEnabled)
     obj.put(KEY_USE_FUSED_LOCATION, useFusedLocation)
     obj.put(KEY_THEME_MODE, themeMode.name)
     obj.put(KEY_ROTATE_MAP_WITH_HEADING, rotateMapWithHeading)
@@ -124,6 +125,7 @@ fun settingsFromJson(json: String?): AppSettings {
         avoidRoadClosures = obj.bool(KEY_AVOID_ROAD_CLOSURES, defaults.avoidRoadClosures),
         showRiskRoute = obj.bool(KEY_SHOW_RISK_ROUTE, defaults.showRiskRoute),
         trafficAwareRouting = obj.bool(KEY_TRAFFIC_AWARE_ROUTING, defaults.trafficAwareRouting),
+        offlinePoiIndexEnabled = obj.bool(KEY_OFFLINE_POI_INDEX, defaults.offlinePoiIndexEnabled),
         useFusedLocation = obj.bool(KEY_USE_FUSED_LOCATION, defaults.useFusedLocation),
         themeMode = ThemeMode.fromName(obj.nullableText(KEY_THEME_MODE)),
         rotateMapWithHeading = obj.bool(KEY_ROTATE_MAP_WITH_HEADING, defaults.rotateMapWithHeading),
@@ -203,6 +205,7 @@ private const val KEY_UPDATE_CHECK_TOKEN = "updateCheckToken"
 private const val KEY_ETA_FACTOR = "etaFactor"
 private const val KEY_ETA_SAMPLES = "etaSamples"
 private const val KEY_TRAFFIC_AWARE_ROUTING = "trafficAwareRouting"
+private const val KEY_OFFLINE_POI_INDEX = "offlinePoiIndexEnabled"
 
 // -------------------------------------------------------------------------------------------
 // Field readers: wrong types behave like missing fields (default is returned)
