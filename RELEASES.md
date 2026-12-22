@@ -1,10 +1,25 @@
 # RadarWay — releases
 
 RadarWay is the reskinned Android app. It started as the `RadarWay-Reskin` fork of the
-pre-redesign base app, which is now kept as `snassyyyVLR/RadarWay-Framework`; the fork repository
-is still where the published APK + POI-index attachments live (the app's update checker reads
-`api.github.com/repos/snassyyyVLR/RadarWay-Reskin/releases`). Every release from 0.9 on is listed
-below.
+pre-redesign base app, which is now kept as `snassyyyVLR/RadarWay-Framework`. Releases are
+published here, in `snassyyyVLR/RadarWay`: since 0.17-hotfix-2 the app's update checker and the
+POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (older builds still
+read the fork repository, which keeps a copy of 0.17-hotfix-2 as a bridge). Every release from 0.9
+on is listed below.
+
+## 0.17-hotfix-2 — 2026-12-22 (in-app updater + POI index read the RadarWay repo)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.17-hotfix-2-arm64-v8a.apk` (15 883 760 B, SHA-256 `69B35D11…98B0A324`) · `-armeabi-v7a.apk` (12 458 149 B, `15B7F278…284A0450`) · `-x86_64.apk` (16 469 955 B, `F244BA65…783C564B`) · `-universal.apk` (52 745 651 B, `E2EA3953…C1E53F76`) |
+| Debug APK | `dist/RadarWay-dev-0.17-hotfix-2.apk` (73 532 393 B, SHA-256 `472A5C84…3CE32360`) |
+| Package | `com.radarway.app` · versionName `0.17-hotfix-2` · versionCode 28 · minSdk 23 · target/compileSdk 36 |
+| Tests | 658 unit tests (51 suites), 0 failed |
+
+- **Hotfix**: `DEFAULT_UPDATE_CHECK_URL` and `PoiIndexReleases.DEFAULT_RELEASES_URL` now point at
+  `snassyyyVLR/RadarWay` (public, no built-in token needed; `UPDATE_TOKEN` is empty in this build).
+  `v0.17-hotfix-1` history, `poi-fr-2026.12` and this release are published in `RadarWay`; a copy
+  of `v0.17-hotfix-2` is also in `RadarWay-Reskin` so existing installs see the update and switch.
 
 ## 0.17-hotfix-1 — 2026-12-22 (POI index download: GitHub headers/redirect)
 

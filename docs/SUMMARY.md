@@ -1,9 +1,20 @@
-# RadarWay — summary (v0.17-hotfix-1)
+# RadarWay — summary (v0.17-hotfix-2)
 
-**Artifact (0.17-hotfix-1):** `dist/RadarWay-0.17-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.17-hotfix-1.apk`;
-versionName `0.17-hotfix-1` · versionCode 27 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
-(Previous releases: 0.17 versionCode 26, 0.16-hotfix-1 versionCode 25.)
+**Artifact (0.17-hotfix-2):** `dist/RadarWay-0.17-hotfix-2-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.17-hotfix-2.apk`;
+versionName `0.17-hotfix-2` · versionCode 28 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+(Previous releases: 0.17-hotfix-1 versionCode 27, 0.17 versionCode 26, 0.16-hotfix-1 versionCode 25.)
+
+## v0.17-hotfix-2 — hotfix (updater + POI index now read the RadarWay repository)
+
+- **In-app updater / index download point at `snassyyyVLR/RadarWay`**: `AppSettings.DEFAULT_UPDATE_CHECK_URL`
+  → `api.github.com/repos/snassyyyVLR/RadarWay/releases/latest`, `PoiIndexReleases.DEFAULT_RELEASES_URL`
+  → `api.github.com/repos/snassyyyVLR/RadarWay/releases?per_page=30`. The repository is public, so the
+  update check works without a built-in token (`UPDATE_TOKEN` is empty in this build); the Settings
+  token field stays as an optional override for rate limits.
+- Releases moved to `RadarWay`: `v0.17-hotfix-1` (history), `poi-fr-2026.12` (POI index) and this
+  `v0.17-hotfix-2`. A copy of `v0.17-hotfix-2` is also published in the old `RadarWay-Reskin`
+  repository so installs that still point there see the update, then switch to `RadarWay`.
 
 ## v0.17-hotfix-1 — hotfix (POI index download)
 

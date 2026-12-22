@@ -67,9 +67,9 @@ object PoiIndexReleases {
     const val DB_SUFFIX = ".db.gz"
     const val SHA_SUFFIX = ".sha256"
 
-    /** Default endpoint: every release of the repository (the index has its own tag prefix). */
+    /** Default endpoint: every release of the RadarWay repository (the index has its own tag prefix). */
     const val DEFAULT_RELEASES_URL =
-        "https://api.github.com/repos/snassyyyVLR/RadarWay-Reskin/releases?per_page=30"
+        "https://api.github.com/repos/snassyyyVLR/RadarWay/releases?per_page=30"
 
     /**
      * Picks the newest release whose tag starts with [tagPrefix] and that has a `*.db.gz` asset

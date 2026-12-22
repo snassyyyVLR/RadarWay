@@ -268,9 +268,9 @@ data class AppSettings(
     }
 
     companion object {
-        /** Default endpoint: the latest release of the RadarWay-Reskin repository. */
+        /** Default endpoint: the latest release of the RadarWay repository (the app). */
         const val DEFAULT_UPDATE_CHECK_URL =
-            "https://api.github.com/repos/snassyyyVLR/RadarWay-Reskin/releases/latest"
+            "https://api.github.com/repos/snassyyyVLR/RadarWay/releases/latest"
     }
 
     fun isBeepEnabledFor(type: AlertType): Boolean = perAlertBeep[type.code] ?: true
