@@ -1,8 +1,10 @@
-# RadarWay Reskin — releases
+# RadarWay — releases
 
-This repository is a fork of the RadarWay base app
-(`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
-The base app repository stays the pre-redesign baseline; every reskinned build is published here.
+RadarWay is the reskinned Android app. It started as the `RadarWay-Reskin` fork of the
+pre-redesign base app, which is now kept as `snassyyyVLR/RadarWay-Framework`; the fork repository
+is still where the published APK + POI-index attachments live (the app's update checker reads
+`api.github.com/repos/snassyyyVLR/RadarWay-Reskin/releases`). Every release from 0.9 on is listed
+below.
 
 ## 0.17-hotfix-1 — 2026-12-22 (POI index download: GitHub headers/redirect)
 
@@ -11,7 +13,7 @@ The base app repository stays the pre-redesign baseline; every reskinned build i
 | Release APKs (signed) | `dist/RadarWay-0.17-hotfix-1-arm64-v8a.apk` (15 883 777 B, SHA-256 `C92330D8…494501BA`) · `-armeabi-v7a.apk` (12 458 158 B, `5FEAC50D…EBFCEAFB`) · `-x86_64.apk` (16 469 976 B, `1C948DB0…19531774`) · `-universal.apk` (52 745 652 B, `9742007A…54662CE8`) |
 | Debug APK | `dist/RadarWay-dev-0.17-hotfix-1.apk` (73 532 401 B, SHA-256 `D949CEB2…88427957`) |
 | Package | `com.radarway.app` · versionName `0.17-hotfix-1` · versionCode 27 · minSdk 23 · target/compileSdk 36 |
-| Tests | 682 unit tests (52 suites), 0 failed |
+| Tests | 658 unit tests (51 suites), 0 failed |
 
 - **Hotfix of 0.17**: Settings → About & licences → Download index failed because the release
   lookup sent `Accept: application/octet-stream` to the GitHub releases list (415) and the
@@ -26,7 +28,7 @@ The base app repository stays the pre-redesign baseline; every reskinned build i
 | Release APKs (signed) | `dist/RadarWay-0.17-arm64-v8a.apk` (15 883 751 B, SHA-256 `80A605BB…F86821E6`) · `-armeabi-v7a.apk` (12 458 137 B, `D199E59D…0EE590AD`) · `-x86_64.apk` (16 469 955 B, `13B350CE…E740C723`) · `-universal.apk` (52 745 637 B, `FC8E116B…FACAB9CD`) |
 | Debug APK | `dist/RadarWay-dev-0.17.apk` (73 532 397 B, SHA-256 `0174A0B9…F8B39603`) |
 | Package | `com.radarway.app` · versionName `0.17` · versionCode 26 · minSdk 23 · target/compileSdk 36 |
-| Tests | 678 unit tests (51 suites), 0 failed |
+| Tests | 658 unit tests (51 suites), 0 failed |
 | Data | POI index release `poi-fr-2026.12` (Tier A, 908 501 POIs, 80.2 MB gz) |
 
 - **French intent router** (`nav/SearchText.kt`, `nav/FrenchSynonyms.kt`, `nav/IntentRouter.kt`):

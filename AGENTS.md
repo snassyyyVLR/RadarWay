@@ -42,9 +42,9 @@ Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
   vs 80 outside for primary→unclassified — only when untagged).
 - `docs/SUMMARY.md` is the running changelog / state of the prototype: update it with every build.
 
-## Building this fork from the DSH Windows sandbox
+## Building from a sibling clone (DSH Windows sandbox)
 
-The sandbox only lets the Gradle daemon write inside the main workspace
+Inside `RadarWay` the block above runs as-is. From a sibling clone the sandbox only lets the Gradle daemon write inside the main workspace
 (`..\RadarWay`), not into this sibling folder: running `gradlew` here fails with
 "Cannot create directory ...\.gradle\..." / "Access is denied". Build through a mirror instead:
 
@@ -56,7 +56,7 @@ Copy-Item "$fork\local.properties" "$mirror\local.properties" -Force
 # then run the normal build block above from $mirror with JAVA_HOME etc. pointing at ..\RadarWay\.toolchain
 ```
 
-and copy `$mirror\dist\RadarWay-dev-<versionName>.apk` back into this fork's `dist\`.
+and copy `$mirror\dist\RadarWay-dev-<versionName>.apk` back into the clone's `dist\`.
 The `.toolchain` junction here points at the base workspace toolchain (it is git-ignored).
 
 ## Release build (0.10+)

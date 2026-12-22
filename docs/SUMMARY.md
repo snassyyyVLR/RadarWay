@@ -1,6 +1,6 @@
-# RadarWay — reskin fork summary (v0.17-hotfix-1)
+# RadarWay — summary (v0.17-hotfix-1)
 
-**Artifact (this fork, 0.17-hotfix-1):** `dist/RadarWay-0.17-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+**Artifact (0.17-hotfix-1):** `dist/RadarWay-0.17-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
 (signed release) and debug `dist/RadarWay-dev-0.17-hotfix-1.apk`;
 versionName `0.17-hotfix-1` · versionCode 27 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
 (Previous releases: 0.17 versionCode 26, 0.16-hotfix-1 versionCode 25.)
@@ -50,7 +50,7 @@ versionName `0.17-hotfix-1` · versionCode 27 · minSdk 23 · target/compileSdk 
   (POIs + R*Tree + triggers), `build_poi_index.py` (pyosmium `FileProcessor` + C++ `KeyFilter`:
   130× faster than a `SimpleHandler`), `README.md`. Measured on the 2026-12-22 Geofabrik France
   extract (4.9 GB, 31 min): all tiers 3 010 558 POIs / 680 MB; Tier A build ~0.9 M POIs.
-- 678 unit tests (51 suites) green, including `IntentRouterTest`, `SearchTextTest`,
+- 658 unit tests (51 suites) green, including `IntentRouterTest`, `SearchTextTest`,
   `PoiIndexQueriesTest`, `PoiIndexReleasesTest`, `SearchCategoriesParityTest`
   (`categories.json` ↔ `FrenchSynonyms`) and the rewritten `PlaceSearchTest` (local-index path,
   location hint, corridor, no-index fallback).
