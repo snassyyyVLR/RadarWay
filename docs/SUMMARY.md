@@ -4,6 +4,31 @@
 `-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.16-hotfix-1.apk`. `com.radarway.app` ·
 versionName `0.16-hotfix-1` · versionCode 25 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
 
+## Traffic feed — TomTom shared sheet → Valhalla (tooling, 2026-12-22; no APK change)
+
+- **`tools/traffic/tomtom_sheet.py`** — the only TomTom caller: polls the **Traffic Flow vector
+  tiles** ("relative" = current / free-flow speed), decodes them to a compact segment list and
+  publishes **one shared sheet** (`sheet.json.gz` + `manifest.json`) so neither Valhalla nor the app
+  ever queries TomTom. Freemium = 50 000 tile requests/day; `DEFAULT_PLAN` = `france-z8` (56 tiles,
+  `min_age` 600 s) + `yonne-z10` (36 tiles, 120 s) ≈ 34 000 req/day (75 % of a 45 000 budget),
+  sheet ≈ 6.3 MB gz / 210 000 segments. Decoded tiles cached on disk + `If-None-Match`; sheet
+  rewritten at most every 120 s when a tile changed; France polygon filter (the bbox otherwise pulls
+  southern England, Belgium, Germany, Switzerland, Italy, Spain); `--loop --sleep 60` for a systemd
+  service.
+- **`tools/traffic/build_valhalla_traffic.py`** — sheet → Valhalla **predicted-traffic CSV**
+  (`<level>/<tile 3+3>.csv`, rows `edge_id,freeflow,constrained`, uint8 km/h): one sample per
+  congested segment (`relative < 0.85`), batched `/locate` (25 locations/request) + a
+  point → graph-edge cache, heading ±75° and ≤ 35 m snap; `freeflow = base speed`,
+  `constrained = clamp(base × relative, 5, base)`.
+- Two bugs found and fixed: `mapbox_vector_tile.decode()` flips y by default (every segment was
+  mirrored inside its tile — median snap 110 m → 3.5 m with `y_coord_down: True`); Valhalla
+  `/locate` answers a **JSON array**, not an object. On a France-only subset: 1 539 congested
+  segments → 784 graph edges in 54 locate requests; full build ≈ 2 100 loopback requests.
+- **Not live yet**: the poller and `valhalla_add_predicted_traffic` have to run on server1 (hosting
+  request sent to the infra agent) — until the CSV is built into the tiles, `date_time` stays a
+  no-op. Then: daytime (07–19 local) uses `constrained_flow_speed`, night `free_flow_speed`
+  (`GraphTile::GetSpeed`), which is what makes the Settings switch move the ETA.
+
 ## v0.16-hotfix-1 — hotfix
 
 - Settings → Navigation → **Traffic-aware routing** switch (`AppSettings.trafficAwareRouting`, default on): controls whether driving route requests carry `date_time` (time-dependent routing in Valhalla); wired via `ValhallaRouter.trafficAware` + a DriveEngine settings collector; hint text + unit tests.
