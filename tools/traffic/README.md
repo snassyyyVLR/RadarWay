@@ -75,3 +75,19 @@ Valhalla facts this relies on (checked in `valhalla/valhalla` master):
 * Bump `DECODER_VERSION` in `tomtom_sheet.py` whenever the decode changes: cached decoded tiles are
   otherwise reused through `304 Not Modified`.
 * If the routing tiles are rebuilt, delete `locate-cache.json` (graph ids / base speeds change).
+
+## Deployment (server1, since 2026-12-22)
+
+* `/srv/radarway-traffic/tools/` = this folder, venv `/srv/radarway-traffic/venv`, key
+  `/etc/radarway/tomtom-api.txt` (0600), sheet `/srv/radarway-traffic/sheet/`.
+* `radarway-traffic-poller.service` (enabled): `tomtom_sheet.py --key-file /etc/radarway/tomtom-api.txt
+  --out /srv/radarway-traffic/sheet --loop --sleep 60`.
+* `radarway-traffic-ingest.timer` every 30 min (00/30): `build_valhalla_traffic.py --valhalla-url
+  http://127.0.0.1:8002 --cache /srv/radarway-traffic/locate-cache.json` → restore `valhalla_tiles`
+  from the pristine pre-traffic copy → `valhalla_add_predicted_traffic -c /custom_files/valhalla.json
+  -t /custom_files/traffic_csv -j 4` → tile tar rebuild → `docker restart valhalla` → wait for `/status`.
+  The reset matters: the CSV only lists congested edges, so without it an edge that cleared up would
+  keep its old constrained speed forever.
+* Logs: `journalctl -u radarway-traffic-ingest`, `journalctl -u radarway-traffic-poller`.
+* After a base tile rebuild: refresh the pristine copy and delete `locate-cache.json`.
+* Verified: Paris→Sens 126.6 km — `date_time` 03:00 = 6 318 s, 08:00 / 16:30 / none = 7 423 s.

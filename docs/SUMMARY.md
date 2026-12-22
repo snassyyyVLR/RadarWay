@@ -23,11 +23,21 @@ versionName `0.16-hotfix-1` · versionCode 25 · minSdk 23 · target/compileSdk 
 - Two bugs found and fixed: `mapbox_vector_tile.decode()` flips y by default (every segment was
   mirrored inside its tile — median snap 110 m → 3.5 m with `y_coord_down: True`); Valhalla
   `/locate` answers a **JSON array**, not an object. On a France-only subset: 1 539 congested
-  segments → 784 graph edges in 54 locate requests; full build ≈ 2 100 loopback requests.
-- **Not live yet**: the poller and `valhalla_add_predicted_traffic` have to run on server1 (hosting
-  request sent to the infra agent) — until the CSV is built into the tiles, `date_time` stays a
-  no-op. Then: daytime (07–19 local) uses `constrained_flow_speed`, night `free_flow_speed`
-  (`GraphTile::GetSpeed`), which is what makes the Settings switch move the ETA.
+  segments → 784 graph edges in 54 locate requests.
+- **Live on server1** (hosted by the infra agent, 2026-12-22): `/srv/radarway-traffic/{tools,sheet,venv}`
+  + key at `/etc/radarway/tomtom-api.txt`; `radarway-traffic-poller.service` runs the sheet poller
+  (`--loop --sleep 60`, 211 404 segments / 92 requests / 6.3 MB); `radarway-traffic-ingest.timer`
+  runs the chain every 30 min: CSV build (~3 s, warm locate cache, 166 `/locate` calls) → reset
+  `valhalla_tiles` to the pristine pre-traffic copy → `valhalla_add_predicted_traffic -c
+  /custom_files/valhalla.json -t /custom_files/traffic_csv` (22 760 directed edges) → rebuild the
+  tile tar + `docker restart valhalla` (~15 s, RAM peak 6.6 GB). The pristine reset is needed
+  because the CSV only carries congested edges: without it an edge that cleared up would keep its
+  old constrained speed.
+- **Verified on the public endpoint** (Paris→Sens, 126.6 km): `date_time` 03:00 = 6 318 s,
+  08:00 / 16:30 / none = 7 423 s — `GraphTile::GetSpeed` uses `constrained_flow_speed` 07–19 local
+  and `free_flow_speed` at night, so the Settings switch now moves the ETA (+17 % here).
+- Not done: no app-side traffic overlay and no static URL for `sheet.json.gz` (offered by infra if
+  wanted); no live `traffic.tar` (Valhalla ships no builder for it).
 
 ## v0.16-hotfix-1 — hotfix
 
