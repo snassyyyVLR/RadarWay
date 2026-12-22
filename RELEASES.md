@@ -4,6 +4,22 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.15-hotfix-1 — 2026-12-22 (alert info card closes itself after a "still there" / "not there" answer)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.15-hotfix-1-arm64-v8a.apk` (15 851 005 B, SHA-256 `F4140CFD…61DC22D3B`) · `-armeabi-v7a.apk` (12 425 387 B, `E164CB06…0626E6F`) · `-x86_64.apk` (16 437 203 B, `C84C26EA…260B5394`) · `-universal.apk` (52 712 887 B, `53428444…2DDAF0B22`) |
+| Debug APK | `dist/RadarWay-dev-0.15-hotfix-1.apk` (73 466 872 B, SHA-256 `1DCFD17E…502BD8F583`) |
+| Package | `com.radarway.app` · versionName `0.15-hotfix-1` · versionCode 23 · minSdk 23 · target/compileSdk 36 |
+| Tests | 576 unit tests (44 suites), 0 failed |
+
+- **One less tap while driving**: answering **STILL THERE** / **NOT HERE** on the alert info card (tapped
+  marker or nearby-alerts plate) now closes the card as soon as the SABRE plugin accepts the answer
+  (`onHere` / `onNotHere` in `MainActivity.kt` return `Boolean`; the sheet's `onConfirm` / `onNotHere`
+  clear `selectedAlertKey` on success). The hazard card's HERE / NOT HERE plates and the mute action are
+  unchanged; a refused answer keeps the card open so it can be retried.
+- Supersedes 0.15 (the 0.15 APK is still valid, this one only adds the auto-close).
+
 ## 0.15 — 2026-12-22 (Signage theme — daylight paper + inverted night plates, paper/ink map style, music banner stays on the map HUD)
 
 | | |

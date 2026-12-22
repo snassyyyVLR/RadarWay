@@ -686,7 +686,9 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
     val speedKmh: Double? = speedKmhOf(driver?.speedMps)
 
     // "Here" / "Not Here" (SABRE confirm / discard) state: alertKey → true = confirmed here,
-    // false = marked as not there. Buttons disappear once an alert was answered.
+    // false = marked as not there. Buttons disappear once an alert was answered. Both lambdas
+    // return true when the plugin accepted the answer, so the alert info card can close itself
+    // right away instead of asking for a second tap on the scrim.
     val alertResponses = remember { mutableStateMapOf<String, Boolean>() }
     val canRespondTo: (SabreAlert) -> Boolean = { alert ->
         alert.origin == SabreAlert.Origin.SABRE &&
@@ -694,15 +696,19 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
             activePlugin?.confirmAction?.isNotBlank() == true &&
             engine.location.value != null
     }
-    val onHere: (SabreAlert) -> Unit = { alert ->
-        if (engine.confirmAlert(alert)) {
+    val onHere: (SabreAlert) -> Boolean = { alert ->
+        val accepted = engine.confirmAlert(alert)
+        if (accepted) {
             alertResponses[alert.dedupeKey()] = true
         }
+        accepted
     }
-    val onNotHere: (SabreAlert) -> Unit = { alert ->
-        if (engine.discardAlert(alert)) {
+    val onNotHere: (SabreAlert) -> Boolean = { alert ->
+        val accepted = engine.discardAlert(alert)
+        if (accepted) {
             alertResponses[alert.dedupeKey()] = false
         }
+        accepted
     }
     // One-tap mute: silences ONE alert only, until it is passed. Unlike the per-type switches in
     // Settings › Per-alert behaviour, the same radar/alert type keeps beeping for other alerts.
@@ -1090,8 +1096,13 @@ val updateDownload by engine.updateDownload.collectAsStateWithLifecycle()
                 AlertInfoSheet(
                     info = alertCardInfo(tappedAlert, driver),
                     onDismiss = { selectedAlertKey = null },
-                    onConfirm = if (fromSabre && canRespondTo(tappedAlert)) ({ onHere(tappedAlert) }) else null,
-                    onNotHere = if (fromSabre) ({ onNotHere(tappedAlert) }) else null,
+                    // One less tap while driving: an accepted "here" / "not here" closes the card.
+                    onConfirm = if (fromSabre && canRespondTo(tappedAlert)) ({
+                        if (onHere(tappedAlert)) selectedAlertKey = null
+                    }) else null,
+                    onNotHere = if (fromSabre) ({
+                        if (onNotHere(tappedAlert)) selectedAlertKey = null
+                    }) else null,
                     onMute = { onMuteAlert(tappedAlert) }
                 )
             }

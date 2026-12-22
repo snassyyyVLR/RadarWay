@@ -1,8 +1,12 @@
-# RadarWay — reskin fork summary (v0.15)
+# RadarWay — reskin fork summary (v0.15-hotfix-1)
 
-**Artifact (this fork, 0.15):** `dist/RadarWay-0.15-arm64-v8a.apk` (15.9 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.15.apk`. `com.radarway.app` ·
-versionName `0.15` · versionCode 22 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.15-hotfix-1):** `dist/RadarWay-0.15-hotfix-1-arm64-v8a.apk` (15.9 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.15-hotfix-1.apk`. `com.radarway.app` ·
+versionName `0.15-hotfix-1` · versionCode 23 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.15-hotfix-1 — hotfix
+
+- Alert info card auto-closes after an accepted **STILL THERE** / **NOT HERE** answer (one tap less while driving): `onHere` / `onNotHere` return `Boolean`; the sheet callbacks clear `selectedAlertKey` on success.
 
 ## v0.15 additions — "Signage" theme (UI candidate C)
 
