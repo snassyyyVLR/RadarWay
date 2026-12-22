@@ -52,6 +52,13 @@ class ValhallaRouter(
     var language: String = "fr-FR"
 
     /**
+     * Time-dependent (traffic-aware) routing: when true, driving requests carry `date_time`
+     * (depart now) so Valhalla applies its predicted / live speeds for the departure time. Bound
+     * to the "Traffic-aware routing" Settings switch (AppSettings.trafficAwareRouting).
+     */
+    var trafficAware: Boolean = true
+
+    /**
      * Requests routes for [query] and returns every distinct candidate: the primary trip first,
      * then its alternates, then the candidates of one extra "shortest" request when this is a
      * [TravelMode.DRIVING] trip with fewer than four distinct candidates (deduplicated by
@@ -72,7 +79,7 @@ class ValhallaRouter(
             throw RouteException("Invalid route request")
         }
         // Depart-now timestamp for Valhalla's time-dependent routing (local time, no seconds).
-        val departAt = if (query.mode == TravelMode.DRIVING) localDepartNow() else null
+        val departAt = if (query.mode == TravelMode.DRIVING && trafficAware) localDepartNow() else null
         val primaryBody = buildRequestJson(query, shortest = false, useHighways = null, departAt = departAt)
         val primaryOutcome = postAny(primaryBody)
         var primaryResponse = primaryOutcome.body

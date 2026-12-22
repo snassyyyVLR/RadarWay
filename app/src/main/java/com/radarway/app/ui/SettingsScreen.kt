@@ -909,6 +909,10 @@ private fun NavigationSection(
             onSetting(settings.copy(avoidRoadClosures = it))
         }
         HintText("Routes around reported road closures that sit on your path, and re-routes automatically while navigating when a closure is detected on the active route.")
+        SwitchRow("Traffic-aware routing", settings.trafficAwareRouting) {
+            onSetting(settings.copy(trafficAwareRouting = it))
+        }
+        HintText("Sends the departure time with every route request so ETA and route choice follow the time of day — live / predicted traffic is used whenever the routing data has it. Off = plain free-flow estimates.")
         SwitchRow("Lowest police/radar risk route", settings.showRiskRoute) {
             onSetting(settings.copy(showRiskRoute = it))
         }

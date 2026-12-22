@@ -4,6 +4,22 @@ This repository is a fork of the RadarWay base app
 (`..\RadarWay`, tag `v0.8-hotfix-1`) that carries the **Waze × Google Maps UI redesign**.
 The base app repository stays the pre-redesign baseline; every reskinned build is published here.
 
+## 0.16-hotfix-1 — 2026-12-22 (Settings → Traffic-aware routing switch)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.16-hotfix-1-arm64-v8a.apk` (15 850 999 B, SHA-256 `DD8020DA…07E3665D`) · `-armeabi-v7a.apk` (12 425 388 B, `3CEBD775…2833DEBC`) · `-x86_64.apk` (16 437 202 B, `715036D7…04EF3A0C`) · `-universal.apk` (52 712 892 B, `8D78D32F…E3AB40F`) |
+| Debug APK | `dist/RadarWay-dev-0.16-hotfix-1.apk` (73 466 876 B, SHA-256 `F91BF8B7…84E3AD6F`) |
+| Package | `com.radarway.app` · versionName `0.16-hotfix-1` · versionCode 25 · minSdk 23 · target/compileSdk 36 |
+| Tests | 615 unit tests (46 suites), 0 failed |
+
+- **Settings → Navigation → "Traffic-aware routing"** (`AppSettings.trafficAwareRouting`, default on,
+  JSON key `trafficAwareRouting`): sends the departure time (`date_time`) with every driving route
+  request so ETA and route choice follow the time of day (live / predicted traffic when the routing
+  tiles carry it); off = plain free-flow estimates. Wired to `ValhallaRouter.trafficAware` through a
+  settings collector in DriveEngine; hint text explains the switch. Unit tests for the request
+  difference (no `date_time` when off) and the settings round-trip.
+
 ## 0.16 — 2026-12-22 (self-hosted Valhalla routing with time-dependent requests, opposite-direction alert filter, learned ETA calibration)
 
 | | |

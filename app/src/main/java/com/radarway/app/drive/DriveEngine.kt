@@ -676,6 +676,25 @@ class DriveEngine(context: Context) {
             }
         }
 
+        // Traffic-aware (time-dependent) routing: the Settings switch decides whether driving
+        // requests send date_time so Valhalla can apply predicted / live speeds for that time.
+        scope.launch {
+            try {
+                settingsStore.settings
+                    .map { it.trafficAwareRouting }
+                    .distinctUntilChanged()
+                    .collect { enabled ->
+                        try {
+                            router.trafficAware = enabled
+                        } catch (_: Throwable) {
+                        }
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+
         // Voice guidance (TTS, opt-in).
         scope.launch {
             try {

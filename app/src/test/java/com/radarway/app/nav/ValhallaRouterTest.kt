@@ -678,6 +678,21 @@ class ValhallaRouterTest {
     }
 
     @Test
+    fun route_trafficAwareOff_omitsDateTime() {
+        runBlocking {
+            val bodies = ArrayList<String>()
+            val router = ValhallaRouter(post = { _, body ->
+                bodies += body
+                oneLegFixture
+            })
+            router.trafficAware = false
+            router.route(drivingQuery)
+            val first = JSONObject(bodies.first())
+            assertFalse("date_time must be omitted when traffic-aware routing is off", first.has("date_time"))
+        }
+    }
+
+    @Test
     fun defaultEndpoint_isTheSelfHostedValhalla() {
         assertEquals("https://valhalla.snassyyy.eu/route", ValhallaRouter.DEFAULT_ENDPOINT)
         assertEquals("https://valhalla1.openstreetmap.de/route", ValhallaRouter.FALLBACK_ENDPOINT)

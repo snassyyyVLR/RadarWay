@@ -1,8 +1,12 @@
-# RadarWay — reskin fork summary (v0.16)
+# RadarWay — reskin fork summary (v0.16-hotfix-1)
 
-**Artifact (this fork, 0.16):** `dist/RadarWay-0.16-arm64-v8a.apk` (15.9 MB, signed release build) ·
-`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.16.apk`. `com.radarway.app` ·
-versionName `0.16` · versionCode 24 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (this fork, 0.16-hotfix-1):** `dist/RadarWay-0.16-hotfix-1-arm64-v8a.apk` (15.9 MB, signed release build) ·
+`-armeabi-v7a` · `-x86_64` · `-universal`; debug `dist/RadarWay-dev-0.16-hotfix-1.apk`. `com.radarway.app` ·
+versionName `0.16-hotfix-1` · versionCode 25 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.16-hotfix-1 — hotfix
+
+- Settings → Navigation → **Traffic-aware routing** switch (`AppSettings.trafficAwareRouting`, default on): controls whether driving route requests carry `date_time` (time-dependent routing in Valhalla); wired via `ValhallaRouter.trafficAware` + a DriveEngine settings collector; hint text + unit tests.
 
 ## v0.16 additions — self-hosted Valhalla, direction filter, ETA calibration
 

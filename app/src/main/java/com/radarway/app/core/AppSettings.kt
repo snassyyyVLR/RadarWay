@@ -175,6 +175,13 @@ data class AppSettings(
     /** Navigation: also compute the lowest police/radar-risk route option. */
     val showRiskRoute: Boolean = true,
     /**
+     * Navigation: time-dependent (traffic-aware) routing. When on, every driving route request
+     * carries the departure time (`date_time`) so the routing server uses the predicted / live
+     * traffic speeds for that time of day — ETA, route choice and alternatives follow it.
+     * Off = plain free-flow routing. On by default.
+     */
+    val trafficAwareRouting: Boolean = true,
+    /**
      * Location: use the Google Play Services fused location provider when it is installed (it
      * fuses GPS, Wi-Fi and sensors and keeps reporting at walking pace). Ignored — with a silent
      * fallback to the platform `LocationManager` — on devices without Play Services.
