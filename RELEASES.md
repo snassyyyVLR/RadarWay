@@ -7,6 +7,28 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.20 — 2026-12-23 (Driver Score: opt-in local driver profiles, trip grades, comparison, leaderboard)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.20-arm64-v8a.apk` (15 952 864 B, SHA-256 `35F14024…561AA0A8`) · `-armeabi-v7a.apk` (12 527 253 B, `6EF2E429…95B6C46C`) · `-x86_64.apk` (16 539 069 B, `8325F6E1…227749EF`) · `-universal.apk` (52 814 749 B, `578AFF75…1D4E5C30`) |
+| Debug APK | `dist/RadarWay-dev-0.20.apk` (73 696 215 B, SHA-256 `6E608ADF…1DDD723F`) |
+| Package | `com.radarway.app` · versionName `0.20` · versionCode 33 · minSdk 23 · target/compileSdk 36 |
+| Tests | 759 unit tests (58 suites), 0 failed |
+
+- **Driver Score** (`core/DriverScoreMath.kt`, `core/HarshEventDetector.kt`, `location/DriveMotionSensor.kt`,
+  `data/DriverScoreStore.kt`, `data/DriverScoreCodec.kt`): opt-in (off by default), local only.
+  Up to 100 minus capped penalties for time-weighted overspeed (above limit + tolerance), harsh
+  events per moving hour from the world-frame accelerometer and speed smoothness → letter grade
+  A–F. Same formula for every profile.
+- **Profiles & trips**: local driver profiles (name + colour, current driver), trip summaries written
+  once at trip end to their own DataStore file (no raw GPS trace, no per-fix write); trip starts on
+  driving navigation or free driving above 20 km/h, ends on arrival / stop / 3 min stationary /
+  service stop / opt-out; trips under 30 s moving and 300 m are dropped.
+- **UI**: Settings › Driving Score (switch, profiles, A/B comparison of all-time / this week / this
+  month averages), separate leaderboard screen, trip-end dialog with grade and Keep / Wasn't me
+  (reassign) / Discard.
+
 ## 0.19 — 2026-12-23 (beeps only near the limit; duplicate reports around radars greyed out)
 
 | | |

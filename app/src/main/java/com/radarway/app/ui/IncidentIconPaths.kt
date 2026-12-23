@@ -108,6 +108,7 @@ internal object AppGlyphPaths {
         "REFRESH" to listOf(IconPath("M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"), IconPath("M21 3v5h-5"), IconPath("M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"), IconPath("M8 16H3v5")),
         "SOUND" to listOf(IconPath("M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"), IconPath("M16 9a5 5 0 0 1 0 6"), IconPath("M19.364 18.364a9 9 0 0 0 0-12.728")),
         "MUTE" to listOf(IconPath("M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"), IconPath("M22 9L16 15"), IconPath("M16 9L22 15")),
-        "CHECK" to listOf(IconPath("M20 6 9 17l-5-5"))
+        "CHECK" to listOf(IconPath("M20 6 9 17l-5-5")),
+        "TROPHY" to listOf(IconPath("M6 9H4.5a2.5 2.5 0 0 1 0-5H6"), IconPath("M18 9h1.5a2.5 2.5 0 0 0 0-5H18"), IconPath("M4 22h16"), IconPath("M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"), IconPath("M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"), IconPath("M18 2H6v7a6 6 0 0 0 12 0V2Z"))
     )
 }

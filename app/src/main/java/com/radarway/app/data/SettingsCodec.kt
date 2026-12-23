@@ -79,6 +79,7 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_UPDATE_CHECK_TOKEN, updateCheckToken ?: JSONObject.NULL)
     obj.put(KEY_ETA_FACTOR, etaFactor)
     obj.put(KEY_ETA_SAMPLES, etaSamples)
+    obj.put(KEY_DRIVER_SCORE_ENABLED, driverScoreEnabled)
     return obj.toString()
 }
 
@@ -144,7 +145,8 @@ fun settingsFromJson(json: String?): AppSettings {
         etaFactor = obj.optDouble(KEY_ETA_FACTOR, defaults.etaFactor).let { v ->
             if (v.isFinite()) v.coerceIn(EtaCalibration.MIN_FACTOR, EtaCalibration.MAX_FACTOR) else defaults.etaFactor
         },
-        etaSamples = obj.int(KEY_ETA_SAMPLES, defaults.etaSamples).coerceAtLeast(0)
+        etaSamples = obj.int(KEY_ETA_SAMPLES, defaults.etaSamples).coerceAtLeast(0),
+        driverScoreEnabled = obj.bool(KEY_DRIVER_SCORE_ENABLED, defaults.driverScoreEnabled)
     )
 }
 
@@ -219,6 +221,7 @@ private const val KEY_UPDATE_CHECK_URL = "updateCheckUrl"
 private const val KEY_UPDATE_CHECK_TOKEN = "updateCheckToken"
 private const val KEY_ETA_FACTOR = "etaFactor"
 private const val KEY_ETA_SAMPLES = "etaSamples"
+private const val KEY_DRIVER_SCORE_ENABLED = "driverScoreEnabled"
 private const val KEY_TRAFFIC_AWARE_ROUTING = "trafficAwareRouting"
 private const val KEY_OFFLINE_POI_INDEX = "offlinePoiIndexEnabled"
 

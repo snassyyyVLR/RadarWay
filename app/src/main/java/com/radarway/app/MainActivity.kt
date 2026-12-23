@@ -92,6 +92,8 @@ import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
 import com.radarway.app.core.DriverLocation
+import com.radarway.app.core.DriverProfile
+import com.radarway.app.core.DriverProfileStats
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.ProximityLevel
@@ -128,6 +130,7 @@ import com.radarway.app.ui.AlertCardInfo
 import com.radarway.app.ui.AlertInfoSheet
 import com.radarway.app.ui.GlassPanel
 import com.radarway.app.ui.IncidentIcon
+import com.radarway.app.ui.LeaderboardScreen
 import com.radarway.app.ui.LevelColors
 import com.radarway.app.ui.ManeuverGlyph
 import com.radarway.app.ui.NavigationScreen
@@ -141,6 +144,7 @@ import com.radarway.app.ui.RadarWayTheme
 import com.radarway.app.ui.ReportScreen
 import com.radarway.app.ui.SettingsScreen
 import com.radarway.app.ui.SpokenDirectionsPanel
+import com.radarway.app.ui.TripReviewDialog
 import com.radarway.app.update.ApkInstaller
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -265,7 +269,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Overlay { NONE, SETTINGS, REPORT, NAVIGATE }
+private enum class Overlay { NONE, SETTINGS, REPORT, NAVIGATE, LEADERBOARD }
 
 @Composable
 private fun RadarWayApp(
@@ -348,7 +352,9 @@ private fun RadarWayApp(
     }
 
     var overlay by remember { mutableStateOf(Overlay.NONE) }
-    BackHandler(enabled = overlay != Overlay.NONE) { overlay = Overlay.NONE }
+    BackHandler(enabled = overlay != Overlay.NONE) {
+        overlay = if (overlay == Overlay.LEADERBOARD) Overlay.SETTINGS else Overlay.NONE
+    }
     // Map overlays: the "Spoken directions" sheet, and the info card of a tapped alert marker.
     var showVoiceSheet by remember { mutableStateOf(false) }
     var selectedAlertKey by remember { mutableStateOf<String?>(null) }
@@ -981,13 +987,14 @@ private fun RadarWayApp(
 
         // ---- overlays ------------------------------------------------------------------------
         when (overlay) {
-            Overlay.SETTINGS -> SettingsScreen(
-                settings = settings,
-                appVersion = versionName,
-                sabreStatus = sabreStatus,
-                plugins = plugins,
-                activePlugin = activePlugin,
-                datasetLabel = radarDatasetLabel(datasetMeta),
+            Overlay.SETTINGS -> DriverStateHost(engine) { driverProfiles, currentDriverId, driverStats ->
+                SettingsScreen(
+                    settings = settings,
+                    appVersion = versionName,
+                    sabreStatus = sabreStatus,
+                    plugins = plugins,
+                    activePlugin = activePlugin,
+                    datasetLabel = radarDatasetLabel(datasetMeta),
                 datasetLastUpdate = isoDatePart(datasetMeta.updated)
                     .ifEmpty { isoDatePart(datasetMeta.fetchedAt) }
                     .ifEmpty { "unknown" },
@@ -1029,8 +1036,25 @@ private fun RadarWayApp(
                         )
                     } catch (_: Throwable) {
                     }
-                }
+                },
+                driverProfiles = driverProfiles,
+                currentDriverId = currentDriverId,
+                driverStats = driverStats,
+                onAddDriverProfile = { name, color -> engine.addDriverProfile(name, color) },
+                onRenameDriverProfile = { id, name -> engine.renameDriverProfile(id, name) },
+                onDeleteDriverProfile = { id -> engine.deleteDriverProfile(id) },
+                onSetCurrentDriver = { id -> engine.setCurrentDriver(id) },
+                onOpenLeaderboard = { overlay = Overlay.LEADERBOARD }
             )
+            }
+
+            Overlay.LEADERBOARD -> DriverStateHost(engine) { driverProfiles, _, driverStats ->
+                LeaderboardScreen(
+                    profiles = driverProfiles,
+                    stats = driverStats,
+                    onBack = { overlay = Overlay.SETTINGS }
+                )
+            }
 
             Overlay.REPORT -> ReportScreen(
                 location = driver,
@@ -1143,8 +1167,51 @@ private fun RadarWayApp(
             }
         }
         } // !pip
+
+        // ---- Driver Score trip-end popup --------------------------------------------------------
+        if (!pip) TripReviewHost(engine)
     }
     } // RadarWayTheme
+}
+
+// ---------------------------------------------------------------------------------------------
+// Driver Score hosts (collect the score flows here, never in the RadarWayApp root)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Collects the Driver Score store flows (profiles, current driver, averages) and hands them to
+ * [content]: only the Driving Score panel and the leaderboard subscribe, so the map HUD and the
+ * rest of the root never recompose when the store changes.
+ */
+@Composable
+private fun DriverStateHost(
+    engine: DriveEngine,
+    content: @Composable (
+        profiles: List<DriverProfile>,
+        currentId: String?,
+        stats: List<DriverProfileStats>
+    ) -> Unit
+) {
+    val profiles by engine.driverProfiles.collectAsStateWithLifecycle()
+    val currentId by engine.currentDriverId.collectAsStateWithLifecycle()
+    val stats by engine.driverStats.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { engine.refreshDriverStats() }
+    content(profiles, currentId, stats)
+}
+
+/** End-of-trip popup host: shows the review dialog whenever the engine has a finished trip. */
+@Composable
+private fun TripReviewHost(engine: DriveEngine) {
+    val review by engine.tripReview.collectAsStateWithLifecycle()
+    val profiles by engine.driverProfiles.collectAsStateWithLifecycle()
+    val trip = review ?: return
+    TripReviewDialog(
+        trip = trip,
+        profiles = profiles,
+        onKeep = { engine.dismissTripReview() },
+        onReassign = { profileId -> engine.reassignTripReview(profileId) },
+        onDiscard = { engine.discardTripReview() }
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

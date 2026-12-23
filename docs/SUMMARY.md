@@ -1,8 +1,57 @@
-# RadarWay — summary (v0.19)
+# RadarWay — summary (v0.20)
 
-**Artifact (0.19):** `dist/RadarWay-0.19-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.19.apk`;
-versionName `0.19` · versionCode 32 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.20):** `dist/RadarWay-0.20-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.20.apk`;
+versionName `0.20` · versionCode 33 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.20 — Driver Score (opt-in local driver profiles, trip grades, comparison, leaderboard)
+
+- **Opt-in, local only.** Off by default (`AppSettings.driverScoreEnabled`, Settings › Driving
+  Score); while the switch is off nothing is recorded. No account, no server: profiles, trip
+  summaries and averages live in their own local DataStore file (`radarway_driver_score`,
+  `data/DriverScoreStore.kt` + `data/DriverScoreCodec.kt`), never in the `AppSettings` JSON.
+- **Driver profiles** (`core/DriverScore.kt`): any number of local profiles (name + colour),
+  created, renamed and deleted in Settings › Driving Score, plus one persisted "current driver".
+  All profiles are scored with the same formula and the same grade thresholds.
+- **Trip score 0–100 → letter A–F** (`core/DriverScoreMath.kt` `DriverScoreTracker`, pure and
+  JVM-tested): the score starts at 100 and subtracts three capped penalties — the formula floor
+  is 10 because the penalties cap at 40 + 35 + 15:
+  - **Overspeed** (max 40): time-weighted excess above `limit + tolerance` (`Σ excess km/h × s`,
+    full penalty when the trip is driven 15 km/h over the tolerance the whole time — a short
+    burst costs proportionally little; not a binary flag). Unknown speed or limit never
+    penalises; fix gaps > 5 s are ignored.
+  - **Harsh events** (max 35): weighted events per moving hour (accelerations and brakings 1,
+    corners 0.7; full penalty at 12/h; 15 min exposure floor so a short trip with one event is
+    not crushed).
+  - **Smoothness** (max 15): mean |Δspeed| per second between fixes — free up to 1 km/h/s, full
+    at 5 km/h/s.
+  - Grades: A ≥ 90, B ≥ 80, C ≥ 70, D ≥ 60, E ≥ 50, F < 50 (`DriverScoreGrade.gradeFor`).
+- **Harsh manoeuvre detection** (`core/HarshEventDetector.kt` + `location/DriveMotionSensor.kt`):
+  the device's rotation vector turns the linear acceleration into the world frame (east/north),
+  projected onto the GPS course → longitudinal (accelerate / brake) and lateral (corner)
+  components; sustained thresholds 2.5 / 3.0 / 3.2 m/s² for 400 ms, 2 s cooldown, only above
+  20 km/h. The sensor listeners are registered only while a scored trip runs (opt-in on) and
+  unregistered on stop — no Play Services, no extra location requests, no wake locks, location
+  stays at its 1 s high-accuracy cadence (no stationary low-power downgrade).
+- **Trip lifecycle** (`drive/DriveEngine.kt`): a trip starts when a driving navigation starts or
+  when free driving moves above 20 km/h with the opt-in on and a current driver; it ends on
+  arrival, on stopping navigation, after 3 min stationary in free driving, when the service is
+  destroyed, or when the opt-in is switched off. Only the summary (times, distance, moving
+  seconds, score, overspeed totals, event counts) is written once at finalise; trips under 30 s
+  moving and under 300 m are dropped. Raw GPS traces are never stored.
+- **Trip-end popup** (`ui/DrivingScoreScreen.kt` `TripReviewDialog`, hosted by `MainActivity`):
+  the trip's letter grade, score, distance/time and harsh-event counts, with **Keep**,
+  **Wasn't me** → assign to another profile, or **Discard trip**.
+- **Settings › Driving Score** (`DrivingScoreSection`): the switch, the profile list (colour dot,
+  current chip, rename, delete-with-confirmation), "Add driver" (name + colour palette), an A/B
+  comparison table of two chosen profiles (all-time, this week, this month averages; calendar
+  week from Monday, calendar month, local time — `DriverScoreStats.compute`), and the
+  **Leaderboard** button opening the separate leaderboard screen (rank, average · grade, trip
+  count — all-time average order, `DriverScoreStats.ranked`). The score flows are collected only
+  inside the Driving Score / leaderboard / trip-review composables (`DriverStateHost`,
+  `TripReviewHost`), not in the `RadarWayApp` root.
+- 51 new tests (18 scoring + aggregates, 15 harsh detector, 18 codec/settings) → 759 total,
+  58 suites. Real-drive calibration of the event thresholds is not verified on a car yet.
 
 ## v0.19 — radar/police beeps only near the limit; duplicate reports around radars greyed out
 

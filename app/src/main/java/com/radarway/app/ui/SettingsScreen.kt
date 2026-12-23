@@ -75,6 +75,8 @@ import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
+import com.radarway.app.core.DriverProfile
+import com.radarway.app.core.DriverProfileStats
 import com.radarway.app.core.ProximityLevel
 import com.radarway.app.data.PoiIndexDownloadState
 import com.radarway.app.data.UpdateDownloadState
@@ -106,8 +108,11 @@ private const val TOLERANCE_STEP_KMH = 5
  * RadarWay settings screen.
  *
  * Business data is read only from the parameters; every change is reported through [onSetting],
- * [onSelectPlugin] or [onRefreshPlugins]. The only local state is the text being edited in the
- * proximity distance fields, keyed on the incoming setting so external changes always win.
+ * [onSelectPlugin] or [onRefreshPlugins]. Driver Score profiles, the current driver and their
+ * statistics are passed in separately; changes go through the `on*Driver*` callbacks and
+ * [onOpenLeaderboard]. The only local state is the text being edited in the proximity distance
+ * fields, keyed on the incoming setting so external changes always win, and which category cards
+ * are expanded.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -144,13 +149,22 @@ fun SettingsScreen(
     poiIndexStatus: PoiIndexStatus = PoiIndexStatus(),
     poiIndexDownload: PoiIndexDownloadState = PoiIndexDownloadState.Idle,
     onDownloadPoiIndex: () -> Unit = {},
-    onDeletePoiIndex: () -> Unit = {}
+    onDeletePoiIndex: () -> Unit = {},
+    driverProfiles: List<DriverProfile> = emptyList(),
+    currentDriverId: String? = null,
+    driverStats: List<DriverProfileStats> = emptyList(),
+    onAddDriverProfile: (String, Int) -> Unit = { _, _ -> },
+    onRenameDriverProfile: (String, String) -> Unit = { _, _ -> },
+    onDeleteDriverProfile: (String) -> Unit = {},
+    onSetCurrentDriver: (String?) -> Unit = {},
+    onOpenLeaderboard: () -> Unit = {}
 ) {
     val alertsByCategory = remember { reportableByCategory() }
     val expanded = remember {
         mutableStateMapOf(
             "alerts" to false,
             "driving" to false,
+            "drivingScore" to false,
             "nav" to false,
             "music" to false,
             "location" to false,
@@ -223,6 +237,31 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.onTertiaryContainer
                     ) {
                         DrivingSection(settings, onSetting)
+                    }
+                }
+
+                item(key = "drivingScore") {
+                    SettingsCategoryCard(
+                        title = "Driving Score",
+                        subtitle = "Profiles, trip grades, comparison",
+                        glyph = "TROPHY",
+                        expanded = expanded["drivingScore"] == true,
+                        onToggle = { toggle("drivingScore") },
+                        container = MaterialTheme.colorScheme.tertiaryContainer,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                    ) {
+                        DrivingScoreSection(
+                            enabled = settings.driverScoreEnabled,
+                            onEnabledChange = { onSetting(settings.copy(driverScoreEnabled = it)) },
+                            profiles = driverProfiles,
+                            currentProfileId = currentDriverId,
+                            stats = driverStats,
+                            onAddProfile = onAddDriverProfile,
+                            onRenameProfile = onRenameDriverProfile,
+                            onDeleteProfile = onDeleteDriverProfile,
+                            onSelectCurrent = onSetCurrentDriver,
+                            onOpenLeaderboard = onOpenLeaderboard
+                        )
                     }
                 }
 

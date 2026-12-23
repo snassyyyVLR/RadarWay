@@ -68,6 +68,12 @@ class DriveService : Service() {
     override fun onDestroy() {
         isRunning = false
         try {
+            // A scored Driver Score trip still running when the service dies is finalised here.
+            (application as RadarWayApplication).engine.onServiceDestroyed()
+        } catch (_: Exception) {
+            // A failing Driver Score hook must never prevent the service from stopping.
+        }
+        try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) {
             // Ignore: the system may already have removed the foreground state.

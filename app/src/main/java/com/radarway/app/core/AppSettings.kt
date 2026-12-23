@@ -244,7 +244,13 @@ data class AppSettings(
      */
     val etaFactor: Double = 1.0,
     /** Number of completed trips the [etaFactor] was learned from (0 = the fixed factory factor). */
-    val etaSamples: Int = 0
+    val etaSamples: Int = 0,
+    /**
+     * Driver Score: record scored trips for the current driver profile. Opt-in, off by default —
+     * while off nothing is recorded. The profiles, trips and averages live in their own local
+     * store (`data/DriverScoreStore.kt`), never in this settings blob.
+     */
+    val driverScoreEnabled: Boolean = false
 ) {
     /**
      * Spoken-directions mode shown in the map's "Spoken directions" sheet, derived from the

@@ -13,10 +13,17 @@ import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertRelevance
 import com.radarway.app.core.AlertShadowing
 import com.radarway.app.core.DirectionMath
+import com.radarway.app.core.DriverProfile
+import com.radarway.app.core.DriverProfileStats
+import com.radarway.app.core.DriverScoreMath
+import com.radarway.app.core.DriverScoreStats
+import com.radarway.app.core.DriverScoreTracker
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
 import com.radarway.app.core.DriverLocation
+import com.radarway.app.core.ScoredTrip
+import com.radarway.app.core.HarshEventDetector
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.OverspeedGuard
@@ -32,6 +39,7 @@ import com.radarway.app.core.SpeedFilter
 import com.radarway.app.core.ThemeMode
 import com.radarway.app.core.dedupeKey
 import com.radarway.app.core.isRoadClosure
+import com.radarway.app.data.DriverScoreStore
 import com.radarway.app.data.ManagedPoiIndex
 import com.radarway.app.data.PoiIndexDownloadState
 import com.radarway.app.data.PoiIndexManager
@@ -44,6 +52,7 @@ import com.radarway.app.data.UpdateDownloadState
 import com.radarway.app.data.UpdateDownloader
 import com.radarway.app.data.UpdateInfo
 import com.radarway.app.location.DeviceHeadingSensor
+import com.radarway.app.location.DriveMotionSensor
 import com.radarway.app.location.DriverLocationProvider
 import com.radarway.app.map.RadarWayMapController
 import com.radarway.app.map.RadarWayMapController.AltRoute
@@ -145,6 +154,13 @@ class DriveEngine(context: Context) {
     private val updateChecker = UpdateChecker()
     private val repository = RadarRepository(appContext)
 
+    // --- Driver Score (opt-in, local only) ------------------------------------------------------
+    private val driverScoreStore = DriverScoreStore(appContext)
+    private val driveMotionSensor = DriveMotionSensor(appContext)
+    private val harshDetector = HarshEventDetector()
+    /** The scored trip currently running, or null. Main-thread only (scope = Main.immediate). */
+    private var activeTrip: ActiveTrip? = null
+
     private val versionName: String = try {
         @Suppress("DEPRECATION")
         val info = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
@@ -204,6 +220,21 @@ class DriveEngine(context: Context) {
 
     private val _riskSnapshot = MutableStateFlow<RiskSnapshot?>(null)
     val riskSnapshot: StateFlow<RiskSnapshot?> = _riskSnapshot.asStateFlow()
+
+    // --- Driver Score state (collect these inside the Driving Score / leaderboard composables) --
+
+    private val _driverProfiles = MutableStateFlow<List<DriverProfile>>(emptyList())
+    val driverProfiles: StateFlow<List<DriverProfile>> = _driverProfiles.asStateFlow()
+
+    private val _currentDriverId = MutableStateFlow<String?>(null)
+    val currentDriverId: StateFlow<String?> = _currentDriverId.asStateFlow()
+
+    private val _driverStats = MutableStateFlow<List<DriverProfileStats>>(emptyList())
+    val driverStats: StateFlow<List<DriverProfileStats>> = _driverStats.asStateFlow()
+
+    /** The trip that just ended and waits for the user's keep / reassign / discard, or null. */
+    private val _tripReview = MutableStateFlow<ScoredTrip?>(null)
+    val tripReview: StateFlow<ScoredTrip?> = _tripReview.asStateFlow()
 
     private val _activeNav = MutableStateFlow<ActiveNavigation?>(null)
     val activeNav: StateFlow<ActiveNavigation?> = _activeNav.asStateFlow()
@@ -344,10 +375,16 @@ class DriveEngine(context: Context) {
 
     /** Stops location tracking (notification "Stop" action / app closed). */
     fun stopLocation() {
+        finalizeTrip()
         try {
             provider.stop()
         } catch (_: Throwable) {
         }
+    }
+
+    /** Called by [DriveService.onDestroy]: a trip still running when the service dies is finalised. */
+    fun onServiceDestroyed() {
+        finalizeTrip()
     }
 
     /** Called from `MainActivity.onStart`: refresh permission, start location and the service. */
@@ -405,6 +442,94 @@ class DriveEngine(context: Context) {
         }
     }
 
+    // --- Driver Score actions ---------------------------------------------------------------------
+
+    fun addDriverProfile(name: String, colorArgb: Int) {
+        scope.launch {
+            try {
+                driverScoreStore.addProfile(name, colorArgb)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun renameDriverProfile(id: String, name: String) {
+        scope.launch {
+            try {
+                driverScoreStore.renameProfile(id, name)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun deleteDriverProfile(id: String) {
+        scope.launch {
+            try {
+                driverScoreStore.deleteProfile(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun setCurrentDriver(id: String?) {
+        scope.launch {
+            try {
+                driverScoreStore.setCurrentProfile(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** Recomputes the week / month averages against the current clock (called when Settings opens). */
+    fun refreshDriverStats() {
+        try {
+            val data = driverScoreStore.data.value
+            _driverStats.value = DriverScoreStats.compute(data.trips, data.profiles, System.currentTimeMillis())
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Trip-end popup: keep the trip for the profile it was recorded under. */
+    fun dismissTripReview() {
+        _tripReview.value = null
+    }
+
+    /** Trip-end popup: move the trip to another profile ("wasn't me"). */
+    fun reassignTripReview(profileId: String) {
+        val trip = _tripReview.value ?: return
+        scope.launch {
+            try {
+                driverScoreStore.reassignTrip(trip.id, profileId)
+                _tripReview.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** Trip-end popup: delete the trip ("wasn't me", discard). */
+    fun discardTripReview() {
+        val trip = _tripReview.value ?: return
+        scope.launch {
+            try {
+                driverScoreStore.deleteTrip(trip.id)
+                _tripReview.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     fun selectSabrePlugin(packageName: String?) {
         scope.launch {
             try {
@@ -454,6 +579,8 @@ class DriveEngine(context: Context) {
         _navMessage.value = null
         voiceAnnouncer.reset()
         alertVoiceAnnouncer.reset()
+        // Driver Score: a driving navigation starts a scored trip right away (walking never does).
+        if (plan.mode == TravelMode.DRIVING) startTrip(navigating = true)
         val alternates = plan.options
             .filter { it.kind != option.kind }
             .map { AltRoute(it.kind.name, it.geometry) }
@@ -475,6 +602,8 @@ class DriveEngine(context: Context) {
     }
 
     fun stopNavigation() {
+        // Driver Score: stopping a navigated drive ends (and saves) its trip.
+        if (activeTrip?.navigating == true) finalizeTrip()
         _activeNav.value = null
         _navHud.value = null
         _navMessage.value = null
@@ -662,9 +791,163 @@ class DriveEngine(context: Context) {
         alerts = allAlertsSnapshot.filter { !it.hidden }
     ).locations
 
+    // --- Driver Score trip lifecycle -------------------------------------------------------------
+
+    /**
+     * Starts a scored trip for the current driver profile when the opt-in is on. A driving
+     * navigation starts one immediately; free driving starts one as soon as the vehicle moves
+     * ([DriverScoreMath.MOVING_KMH], checked by the proximity loop). Idempotent: a running trip is
+     * just upgraded to "navigating" when navigation starts in the middle of it.
+     */
+    private fun startTrip(navigating: Boolean) {
+        val running = activeTrip
+        if (running != null) {
+            if (navigating) running.navigating = true
+            return
+        }
+        val current = settingsStore.settings.value
+        if (!current.driverScoreEnabled) return
+        val profileId = driverScoreStore.data.value.currentProfileId ?: return
+        val trip = ActiveTrip(
+            profileId = profileId,
+            startedAtMs = System.currentTimeMillis(),
+            tracker = DriverScoreTracker(current.overspeedToleranceKmh),
+            navigating = navigating
+        )
+        activeTrip = trip
+        harshDetector.reset()
+        driveMotionSensor.onSample = sample@{ timestampMs, east, north, up ->
+            // Only count harsh events while this trip runs; speed/course come from the latest fix.
+            val live = activeTrip ?: return@sample
+            val loc = provider.location.value
+            try {
+                val event = harshDetector.onSample(
+                    timestampMs,
+                    east,
+                    north,
+                    up,
+                    loc?.headingDeg,
+                    speedKmhOf(loc?.speedMps)
+                )
+                if (event != null) live.tracker.onHarshEvent(event)
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            driveMotionSensor.start()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Feeds one location fix (each fix once) to the running trip. Free-driving trips end on their
+     * own once the car has been stationary for [TRIP_STATIONARY_END_MS]; navigated trips end on
+     * arrival or when navigation is stopped.
+     */
+    private fun feedTrip(loc: DriverLocation, speedKmh: Double?, limitKmh: Int?, now: Long) {
+        val trip = activeTrip ?: return
+        if (loc.timestampMs <= trip.lastFixMs) return
+        val point = LatLon(loc.lat, loc.lon)
+        val delta = trip.lastPoint?.let { Geo.distanceMeters(it, point) } ?: 0.0
+        try {
+            trip.tracker.onFix(loc.timestampMs, speedKmh, limitKmh, delta)
+        } catch (_: Throwable) {
+        }
+        trip.lastFixMs = loc.timestampMs
+        trip.lastPoint = point
+        if (trip.navigating) return
+        if (speedKmh != null && speedKmh >= TRIP_STATIONARY_KMH) {
+            trip.stationarySinceMs = null
+        } else {
+            val since = trip.stationarySinceMs
+            if (since == null) {
+                trip.stationarySinceMs = now
+            } else if (now - since >= TRIP_STATIONARY_END_MS) {
+                finalizeTrip()
+            }
+        }
+    }
+
+    /**
+     * Ends the running trip: unregisters the motion sensor, scores the accumulators and, when the
+     * trip is worth saving, writes ONE summary to the store and raises the trip-review popup.
+     * Idempotent.
+     */
+    private fun finalizeTrip() {
+        val trip = activeTrip ?: return
+        activeTrip = null
+        driveMotionSensor.onSample = null
+        try {
+            driveMotionSensor.stop()
+        } catch (_: Throwable) {
+        }
+        harshDetector.reset()
+        val now = System.currentTimeMillis()
+        val score = try {
+            trip.tracker.finish(now)
+        } catch (_: Throwable) {
+            return
+        }
+        if (!DriverScoreMath.isWorthSaving(score)) return
+        if (driverScoreStore.data.value.profiles.none { it.id == trip.profileId }) return
+        val scored = ScoredTrip.from(
+            profileId = trip.profileId,
+            startedAtMs = trip.startedAtMs,
+            endedAtMs = now,
+            score = score
+        )
+        _tripReview.value = scored
+        scope.launch {
+            try {
+                driverScoreStore.addTrip(scored)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     // --- Background loops (copied from the former Compose LaunchedEffects) ------------------------
 
     private fun startLoops() {
+        // Driver Score store: profiles, the current driver and the per-profile averages.
+        scope.launch {
+            try {
+                driverScoreStore.data.collect { data ->
+                    _driverProfiles.value = data.profiles
+                    _currentDriverId.value = data.currentProfileId
+                    _driverStats.value = DriverScoreStats.compute(
+                        data.trips,
+                        data.profiles,
+                        System.currentTimeMillis()
+                    )
+                    // A trip review whose trip is gone (profile deleted, trip discarded) closes.
+                    val review = _tripReview.value
+                    if (review != null && data.trips.none { it.id == review.id }) {
+                        _tripReview.value = null
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+
+        // Driver Score opt-out: turning the switch off ends a running trip (and saves it).
+        scope.launch {
+            try {
+                settingsStore.settings
+                    .map { it.driverScoreEnabled }
+                    .distinctUntilChanged()
+                    .collect { enabled ->
+                        if (!enabled) finalizeTrip()
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+
         // Merged alert list (official CSV radars + SABRE plugin alerts), kept as a snapshot.
         scope.launch {
             try {
@@ -1041,6 +1324,16 @@ class DriveEngine(context: Context) {
                             _flashToken.value = _flashToken.value + 1
                         }
 
+                        // Driver Score: free driving starts a trip once the car moves; every new
+                        // location fix feeds the running trip (no extra location requests, no
+                        // per-fix writes — the summary is stored once at trip end).
+                        if (activeTrip == null) {
+                            if (speedKmh != null && speedKmh >= DriverScoreMath.MOVING_KMH) {
+                                startTrip(navigating = _activeNav.value?.plan?.mode == TravelMode.DRIVING)
+                            }
+                        }
+                        if (activeTrip != null) feedTrip(loc, speedKmh, limitKmh, now)
+
                         // Beeps: a per-alert muted state stays silent; radars & police only beep
                         // close to their speed limit (BeeperPolicy gates them by speedKmh/limitKmh).
                         val muted = _mutedKeys.value
@@ -1189,6 +1482,8 @@ class DriveEngine(context: Context) {
                                 for (cue in cues) ttsSpeaker.speak(cue.text)
                             }
                             _navMessage.value = "Arrived at destination"
+                            // Driver Score: arrival ends (and saves) the trip.
+                            finalizeTrip()
                             // ETA calibration: learn from the completed trip — the real elapsed
                             // time versus the estimate the user departed with (already includes
                             // DRIVING_TIME_FACTOR and the learned etaFactor).
@@ -1435,6 +1730,25 @@ private class SessionCounters {
     val countedPolice = HashSet<String>()
     val countedCameras = HashSet<String>()
 }
+
+/** One scored trip in progress: the accumulators, the profile it belongs to and its last fix. */
+private class ActiveTrip(
+    val profileId: String,
+    val startedAtMs: Long,
+    val tracker: DriverScoreTracker,
+    /** True while a driving navigation owns the trip (arrival / stop navigation end it). */
+    var navigating: Boolean
+) {
+    var lastFixMs: Long = 0L
+    var lastPoint: LatLon? = null
+    var stationarySinceMs: Long? = null
+}
+
+/** Below this speed the car counts as stationary for the free-driving trip auto-end. */
+private const val TRIP_STATIONARY_KMH: Double = 5.0
+
+/** A free-driving trip ends after this long below [TRIP_STATIONARY_KMH] (3 min). */
+private const val TRIP_STATIONARY_END_MS: Long = 180_000L
 
 // ---------------------------------------------------------------------------------------------
 // Constants & pure helpers (moved from MainActivity.kt)

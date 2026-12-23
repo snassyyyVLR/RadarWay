@@ -40,6 +40,14 @@ Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
   max(0.20 €, km × 0.096 €/km) from the APRR 2026-02 grid), `data/SpeedLimitProvider.kt` +
   `data/RoadGeometry.kt` (OSM `maxspeed` tags first; French class defaults — 50 in built-up areas
   vs 80 outside for primary→unclassified — only when untagged).
+- Driver Score (0.20): pure maths in `core/DriverScoreMath.kt` (`DriverScoreTracker`,
+  `DriverScoreStats`), `core/HarshEventDetector.kt`; models in `core/DriverScore.kt`; own local
+  DataStore `radarway_driver_score` (`data/DriverScoreStore.kt`, `data/DriverScoreCodec.kt`), never
+  in the `AppSettings` JSON; sensor glue `location/DriveMotionSensor.kt` (registered only while a
+  scored trip runs, opt-in `AppSettings.driverScoreEnabled` off by default); trip lifecycle in
+  `DriveEngine.startTrip/feedTrip/finalizeTrip`; UI in `ui/DrivingScoreScreen.kt` (the score
+  flows are collected only in `MainActivity`'s `DriverStateHost` / `TripReviewHost`, never in the
+  `RadarWayApp` root). Never add extra location requests or the removed low-power location mode.
 - `docs/SUMMARY.md` is the running changelog / state of the prototype: update it with every build.
 
 ## Building from a sibling clone (DSH Windows sandbox)
