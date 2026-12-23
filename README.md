@@ -4,9 +4,10 @@ Native Android driving assistant (Kotlin + Jetpack Compose + MapLibre): navigati
 and hazard alerts, traffic-aware ETAs and French place search — built around open data and the
 SABRE plugin ecosystem (WzSabre / SABRE Plus).
 
-This repository is **the app** (the reskinned build, `v0.17-hotfix-1`). It started as the
-`RadarWay-Reskin` fork of the pre-redesign base app, which is now kept separately as
+This repository is **the app**. It started as the reskin fork of the pre-redesign base app, which
+is now kept separately as
 [`snassyyyVLR/RadarWay-Framework`](https://github.com/snassyyyVLR/RadarWay-Framework).
+Releases (APKs, POI index) and the in-app update check live in this repository only.
 
 ## What it does
 
