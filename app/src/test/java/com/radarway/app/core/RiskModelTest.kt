@@ -242,4 +242,35 @@ class RiskModelTest {
         assertTrue(RiskModel.isCamera(camera))
         assertFalse(RiskModel.isCamera(hazard))
     }
+
+    @Test
+    fun routeHits_listsTheRadarsAndPoliceTheRoutePasses() {
+        val geometry = straightRouteKm(10.0)
+        val mid = geometry[5]
+        val onRoute = Geo.destination(mid, 90.0, 40.0)
+        val far = Geo.destination(mid, 90.0, 500.0)
+        val policeOnRoute = Geo.destination(geometry[3], 90.0, 200.0)
+
+        val hits = RiskModel.routeHits(
+            geometry, 10_000.0,
+            radars = listOf(radar("r1", onRoute), radar("r2", far)),
+            alerts = listOf(alert(AlertType.POLICE_VISIBLE, "p1", policeOnRoute))
+        )
+
+        assertEquals(listOf("official:r1"), hits.radars.map { it.id })
+        assertEquals(listOf("p1"), hits.police.map { it.id })
+        assertEquals(RiskModel.RADAR_POINTS + RiskModel.POLICE_POINTS, hits.points)
+        assertEquals(2, hits.locations.size)
+        assertFalse(hits.isEmpty)
+    }
+
+    @Test
+    fun routeHits_noHits_isEmpty() {
+        val geometry = straightRouteKm(10.0)
+        val hits = RiskModel.routeHits(geometry, 10_000.0, emptyList(), emptyList())
+        assertTrue(hits.isEmpty)
+        assertEquals(0, hits.points)
+        assertTrue(hits.locations.isEmpty())
+        assertTrue(RiskModel.routeHits(emptyList(), 10_000.0, emptyList(), emptyList()).isEmpty)
+    }
 }

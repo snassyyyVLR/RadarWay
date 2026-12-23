@@ -139,7 +139,7 @@ fun settingsFromJson(json: String?): AppSettings {
         nowPlayingBanner = obj.bool(KEY_NOW_PLAYING_BANNER, defaults.nowPlayingBanner),
         voiceName = obj.nullableText(KEY_VOICE_NAME)?.takeIf { it.isNotBlank() },
         directionsLanguage = DirectionsLanguage.fromTag(obj.nullableText(KEY_DIRECTIONS_LANGUAGE)),
-        updateCheckUrl = obj.nullableText(KEY_UPDATE_CHECK_URL) ?: defaults.updateCheckUrl,
+        updateCheckUrl = migrateUpdateCheckUrl(obj.nullableText(KEY_UPDATE_CHECK_URL), defaults.updateCheckUrl),
         updateCheckToken = obj.nullableText(KEY_UPDATE_CHECK_TOKEN)?.trim()?.takeIf { it.isNotBlank() },
         etaFactor = obj.optDouble(KEY_ETA_FACTOR, defaults.etaFactor).let { v ->
             if (v.isFinite()) v.coerceIn(EtaCalibration.MIN_FACTOR, EtaCalibration.MAX_FACTOR) else defaults.etaFactor
@@ -152,6 +152,21 @@ fun settingsFromJson(json: String?): AppSettings {
 object SettingsCodec {
     fun encode(settings: AppSettings): String = settings.toJson()
     fun decode(json: String?): AppSettings = settingsFromJson(json)
+}
+
+/**
+ * Releases live in the main `snassyyyVLR/RadarWay` repository; builds up to 0.17-hotfix-2 stored
+ * the old fork repository URL in the persisted settings JSON, which made the update check fail
+ * (the fork is private) even after the app switched to the main repository. A stored URL that
+ * still points at the fork is replaced by the current default.
+ */
+private const val LEGACY_UPDATE_REPO_SEGMENT = "/RadarWay-Reskin/"
+
+internal fun migrateUpdateCheckUrl(stored: String?, default: String): String {
+    val url = stored?.trim().orEmpty()
+    if (url.isEmpty()) return default
+    if (url.contains(LEGACY_UPDATE_REPO_SEGMENT, ignoreCase = true)) return default
+    return url
 }
 
 // -------------------------------------------------------------------------------------------

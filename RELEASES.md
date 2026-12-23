@@ -7,6 +7,27 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.18-hotfix-1 — 2026-12-23 (lowest-risk route avoids radars; updater URL migration + startup prompt)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.18-hotfix-1-arm64-v8a.apk` (15 903 733 B, SHA-256 `B38AFDDF…64AD2316`) · `-armeabi-v7a.apk` (12 478 127 B, `EA70E820…ECD5E535`) · `-x86_64.apk` (16 489 931 B, `4EF14E90…C5E34860`) · `-universal.apk` (52 765 621 B, `637421F3…DF3C310E`) |
+| Debug APK | `dist/RadarWay-dev-0.18-hotfix-1.apk` (74 191 295 B, SHA-256 `86D54C27…DD27EA8B`) |
+| Package | `com.radarway.app` · versionName `0.18-hotfix-1` · versionCode 31 · minSdk 23 · target/compileSdk 36 |
+| Tests | 697 unit tests (54 suites), 0 failed |
+
+- **Lowest-risk route really avoids radars**: `nav/RiskRoute.kt` re-routes with the radars / police
+  alerts found on the best candidate as `exclude_locations` (up to 3 rounds, 25 points), so a
+  radar-free detour becomes a candidate the `LOWEST_RISK` option can pick. `RiskModel.routeHits`
+  exposes the hit positions the risk score is computed from.
+- **In-app updater fixed**: the settings JSON stores `updateCheckUrl`; builds up to 0.17-hotfix-2
+  saved the old `RadarWay-Reskin` URL there (private repo → 404), which won over the new default.
+  `SettingsCodec` migrates a stored `/RadarWay-Reskin/` URL back to the main `RadarWay` releases
+  list. Releases are published in `snassyyyVLR/RadarWay` only.
+- **Startup prompt**: an `AlertDialog` ("Update available — vX", notes, Download / Later) once per
+  version per run; the map banner stays.
+- Install 0.18-hotfix-1 once by hand — older builds are stuck on the stale stored URL.
+
 ## 0.18 — 2026-12-22 (Android Auto port: navigation template, live car map, in-car search)
 
 | | |

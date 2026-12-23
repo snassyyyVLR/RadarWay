@@ -650,6 +650,17 @@ class DriveEngine(context: Context) {
         alerts = allAlertsSnapshot
     )
 
+    /**
+     * Positions of the radars and SABRE police alerts a candidate route passes (the same hits
+     * [routeRisk] counts). The lowest-risk planner re-routes with these excluded.
+     */
+    fun riskPointsOn(candidate: RouteCandidate): List<LatLon> = RiskModel.routeHits(
+        geometry = candidate.geometry,
+        lengthMeters = candidate.distanceMeters,
+        radars = _radars.value,
+        alerts = allAlertsSnapshot
+    ).locations
+
     // --- Background loops (copied from the former Compose LaunchedEffects) ------------------------
 
     private fun startLoops() {

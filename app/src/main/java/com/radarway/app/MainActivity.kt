@@ -47,11 +47,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -423,6 +425,8 @@ private fun RadarWayApp(
 
     // --- Update check (runs in the engine; state collected above) ---------------------------------
     var updateDismissed by remember { mutableStateOf(false) }
+    // Version the startup prompt was answered for ("Download" / "Later"); null until asked.
+    var promptedUpdateVersion by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(updateBannerToken) {
         if (updateBannerToken != 0) updateDismissed = false
     }
@@ -768,6 +772,29 @@ private fun RadarWayApp(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val pendingUpdate = updateInfo
+            if (pendingUpdate != null && pendingUpdate.version != promptedUpdateVersion) {
+                AlertDialog(
+                    onDismissRequest = { promptedUpdateVersion = pendingUpdate.version },
+                    title = { Text("Update available — v${pendingUpdate.version}") },
+                    text = {
+                        Text(
+                            pendingUpdate.notes?.takeIf { it.isNotBlank() }
+                                ?: "A newer RadarWay version is available."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            promptedUpdateVersion = pendingUpdate.version
+                            engine.downloadUpdate()
+                        }) { Text("Download") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { promptedUpdateVersion = pendingUpdate.version }) {
+                            Text("Later")
+                        }
+                    }
+                )
+            }
             if (pendingUpdate != null && !updateDismissed) {
                 UpdateBanner(
                     info = pendingUpdate,
@@ -1021,6 +1048,7 @@ private fun RadarWayApp(
                 router = engine.router,
                 poiIndex = engine.poiIndex,
                 riskPer100Km = onBuildRisk,
+                riskPointsOn = { candidate -> engine.riskPointsOn(candidate) },
                 onSettingsChange = onSetting,
                 onStartNavigation = onStartNavigation,
                 onBack = { overlay = Overlay.NONE },

@@ -1,8 +1,42 @@
-# RadarWay — summary (v0.18)
+# RadarWay — summary (v0.18-hotfix-1)
 
-**Artifact (0.18):** `dist/RadarWay-0.18-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.18.apk`;
-versionName `0.18` · versionCode 30 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.18-hotfix-1):** `dist/RadarWay-0.18-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.18-hotfix-1.apk`;
+versionName `0.18-hotfix-1` · versionCode 31 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.18-hotfix-1 — hotfix (lowest-risk route really avoids the radars; in-app updater works again + startup prompt)
+
+- **Bug**: the "Lowest risk" option only picked the least-risky among Valhalla's own alternatives
+  — near-fastest variants of the same corridor. When every alternative passed the same speed
+  camera, the driver still got a camera even though a radar-free detour existed (reported from
+  real drives: a radar on two routes with a known clean path).
+- **Fix — risk-aware re-routing** (`nav/RiskRoute.kt`): when the best candidate within the 35 %
+  detour budget still passes a radar or a SABRE police alert, the planner calls Valhalla again
+  with those hit locations as `exclude_locations` (the mechanism road closures already use),
+  up to 3 rounds, excluding up to 25 points (the router's cap). Each round adds the new candidates
+  to the option pool; the loop stops at a risk-free best candidate, when the router produces no
+  new candidate, or when the budget is used. `RouteMath.buildOptions` then picks the radar-free
+  candidate for `LOWEST_RISK` as before. Only runs when "Lowest risk route" is enabled and the
+  best candidate actually has hits — a clean route costs no extra request.
+- **`RiskModel.routeHits(...)`**: the radars / police alerts a route passes (same 200 m samples,
+  150 m radar corridor, 250 m police corridor, de-duplicated by id) with their positions —
+  `routeRiskPer100Km` is now built on it, so the hits and the score can never disagree.
+  `DriveEngine.riskPointsOn(candidate)` feeds them to the planner.
+- Verified on the live Valhalla (Paris→Auxerre, radar CSV of the app): base alternatives risk
+  4.8 / 2.9 → after the rounds 2.0 with 25 exclusions, 10 candidates; a route with no radar at
+  all (Sens→Auxerre) stays untouched.
+- **Bug — in-app update check never found anything** since 0.17: the settings JSON stores
+  `updateCheckUrl`, and any build up to 0.17-hotfix-2 saved the **old `RadarWay-Reskin`
+  repository** URL (private → HTTP 404 without a token) into it; changing the default did not
+  help because the stored value won. `SettingsCodec` now migrates a stored URL that still points
+  at `/RadarWay-Reskin/` back to the current default, which is the main
+  `snassyyyVLR/RadarWay` releases list. Releases live in `RadarWay` only from now on.
+- **Startup update prompt**: when the update check finds a newer version, the app now shows an
+  `AlertDialog` ("Update available — vX" + release notes, **Download** / **Later**) once per
+  version per run; the compact banner on the map stays as before. (Until this build is installed
+  once by hand, old installs are stuck on the stale URL — install 0.18-hotfix-1 manually one
+  time and the in-app update check works again.)
+- 12 new unit tests (697 total, 54 suites).
 
 ## v0.18 — Android Auto port (full navigation experience)
 

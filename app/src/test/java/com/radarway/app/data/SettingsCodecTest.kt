@@ -237,4 +237,27 @@ class SettingsCodecTest {
         val decoded = settingsFromJson(AppSettings(perAlertSound = all).toJson())
         assertEquals(all, decoded.perAlertSound)
     }
+
+    @Test
+    fun updateCheckUrl_legacyForkUrlInStoredSettingsFallsBackToTheCurrentDefault() {
+        // Settings saved by builds up to 0.17-hotfix-2 carry the old fork repository URL, which
+        // is private: the update check failed until the stored URL is migrated.
+        val legacy = """{"updateCheckUrl":"https://api.github.com/repos/snassyyyVLR/RadarWay-Reskin/releases/latest"}"""
+        val decoded = settingsFromJson(legacy)
+        assertEquals(AppSettings.DEFAULT_UPDATE_CHECK_URL, decoded.updateCheckUrl)
+
+        val manual = """{"updateCheckUrl":"https://example.com/releases/latest"}"""
+        assertEquals("https://example.com/releases/latest", settingsFromJson(manual).updateCheckUrl)
+
+        assertEquals(
+            AppSettings.DEFAULT_UPDATE_CHECK_URL,
+            settingsFromJson("""{"updateCheckUrl":"  "}""").updateCheckUrl
+        )
+    }
+
+    @Test
+    fun updateCheckUrl_defaultPointsAtTheMainRadarWayRepository() {
+        assertTrue(AppSettings.DEFAULT_UPDATE_CHECK_URL.contains("/repos/snassyyyVLR/RadarWay/"))
+        assertFalse(AppSettings.DEFAULT_UPDATE_CHECK_URL.contains("RadarWay-Reskin"))
+    }
 }

@@ -90,6 +90,7 @@ import com.radarway.app.nav.PhotonClient
 import com.radarway.app.nav.PoiIndex
 import com.radarway.app.nav.RouteCandidate
 import com.radarway.app.nav.RouteException
+import com.radarway.app.nav.RiskRoute
 import com.radarway.app.nav.RouteKind
 import com.radarway.app.nav.RouteMath
 import com.radarway.app.nav.RouteOption
@@ -157,6 +158,8 @@ fun NavigationScreen(
     photon: PhotonClient,
     router: ValhallaRouter,
     riskPer100Km: (RouteCandidate) -> Double,
+    /** Positions of the radars / police alerts on a candidate (excluded when re-routing for the lowest-risk option). */
+    riskPointsOn: (RouteCandidate) -> List<LatLon> = { emptyList() },
     onSettingsChange: (AppSettings) -> Unit,
     onStartNavigation: (RoutePlan, RouteOption) -> Unit,
     onBack: () -> Unit,
@@ -388,8 +391,22 @@ fun NavigationScreen(
                         candidates.filter { ClosureMath.closuresOnPath(closures, it.geometry).isEmpty() }
                     }
                     val usable = if (clean.isNotEmpty()) clean else candidates
+                    // Valhalla's alternatives all follow the same corridor: if they pass a radar,
+                    // "lowest risk" would still hand the driver that radar. Re-route with the hit
+                    // points excluded so a risk-free detour becomes a candidate too.
+                    val pool = if (includeRisk) {
+                        RiskRoute.improve(
+                            baseQuery = routeQuery,
+                            baseCandidates = usable,
+                            riskOf = riskPer100Km,
+                            riskPoints = riskPointsOn,
+                            request = { next -> router.route(next) }
+                        )
+                    } else {
+                        usable
+                    }
                     RouteMath.buildOptions(
-                        usable,
+                        pool,
                         modeSnapshot,
                         includeRisk,
                         avoidTolls,

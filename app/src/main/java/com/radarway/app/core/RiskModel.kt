@@ -100,6 +100,22 @@ object RiskModel {
         )
     }
 
+    /** Risk points of the route's hits: 8 per radar, 15 per police alert (see [routeRiskPer100Km]). */
+    const val RADAR_POINTS = 8
+    const val POLICE_POINTS = 15
+
+    /** Radars and police alerts a route passes (each counted at most once). */
+    data class RouteHits(
+        val radars: List<Radar> = emptyList(),
+        val police: List<SabreAlert> = emptyList()
+    ) {
+        val points: Int get() = radars.size * RADAR_POINTS + police.size * POLICE_POINTS
+        val isEmpty: Boolean get() = radars.isEmpty() && police.isEmpty()
+
+        /** Hit positions — the points to hand to a router as `exclude_locations`. */
+        val locations: List<LatLon> get() = radars.map { it.latLon } + police.map { it.latLon }
+    }
+
     /**
      * Estimated risk per 100 km of a route geometry: radars within [corridorMeters] of any
      * sampled point (every ~200 m) and police alerts within 250 m. Each radar (by [Radar.id])
@@ -114,8 +130,25 @@ object RiskModel {
         alerts: List<SabreAlert>,
         corridorMeters: Double = 150.0
     ): Double {
-        if (geometry.isEmpty()) return 0.0
-        if (!lengthMeters.isFinite() || lengthMeters <= 0.0) return 0.0
+        val hits = routeHits(geometry, lengthMeters, radars, alerts, corridorMeters)
+        if (hits.points == 0) return 0.0
+        return hits.points * 10.0 / max(0.5, lengthMeters / 1000.0)
+    }
+
+    /**
+     * The radars and SABRE police alerts a route geometry actually passes: the same 200 m
+     * samples / 150 m radar corridor / 250 m police corridor the risk score uses. Empty when the
+     * geometry is empty or the length is not positive.
+     */
+    fun routeHits(
+        geometry: List<LatLon>,
+        lengthMeters: Double,
+        radars: List<Radar>,
+        alerts: List<SabreAlert>,
+        corridorMeters: Double = 150.0
+    ): RouteHits {
+        if (geometry.isEmpty()) return RouteHits()
+        if (!lengthMeters.isFinite() || lengthMeters <= 0.0) return RouteHits()
 
         val samples = sampleGeometry(geometry)
         val corridor = if (corridorMeters > 0.0 && corridorMeters.isFinite()) corridorMeters else 0.0
@@ -124,28 +157,32 @@ object RiskModel {
         val radarGrid = if (corridor > 0.0) SampleGrid(samples, corridor) else null
         val policeGrid = SampleGrid(samples, ROUTE_POLICE_METERS)
 
-        val radarHits = HashSet<String>()
+        val radarIds = HashSet<String>()
+        val radarHits = ArrayList<Radar>()
         if (radarGrid != null) {
             for (radar in radars) {
-                if (radar.id in radarHits) continue
+                if (radar.id in radarIds) continue
                 if (!radar.lat.isFinite() || !radar.lon.isFinite()) continue
-                if (radarGrid.within(radar.latLon, corridor)) radarHits.add(radar.id)
+                if (radarGrid.within(radar.latLon, corridor)) {
+                    radarIds.add(radar.id)
+                    radarHits.add(radar)
+                }
             }
         }
 
-        val policeHits = HashSet<String>()
+        val policeKeys = HashSet<String>()
+        val policeHits = ArrayList<SabreAlert>()
         for (alert in alerts) {
             if (!isPolice(alert)) continue
             if (!alert.lat.isFinite() || !alert.lon.isFinite()) continue
             val key = alert.dedupeKey()
-            if (key in policeHits) continue
-            if (policeGrid.within(alert.latLon, ROUTE_POLICE_METERS)) policeHits.add(key)
+            if (key in policeKeys) continue
+            if (policeGrid.within(alert.latLon, ROUTE_POLICE_METERS)) {
+                policeKeys.add(key)
+                policeHits.add(alert)
+            }
         }
-
-        val points = radarHits.size * 8 + policeHits.size * 15
-        if (points == 0) return 0.0
-        val lengthKm = lengthMeters / 1000.0
-        return points * 10.0 / max(0.5, lengthKm)
+        return RouteHits(radarHits, policeHits)
     }
 
     /** True for alert categories that count as "police presence" for risk (POLICE only). */
