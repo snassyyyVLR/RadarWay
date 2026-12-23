@@ -30,7 +30,13 @@ data class SabreAlert(
     val nConfirmations: Int? = null,
     val responseAccepted: Boolean? = null,
     val speedLimitKmh: Int? = null,
-    val origin: Origin = Origin.SABRE
+    val origin: Origin = Origin.SABRE,
+    /**
+     * Duplicate of an official radar (crowd-sourced police / camera report next to it, see
+     * [AlertShadowing]): drawn greyed on the map, ignored by the proximity banner, the beeper,
+     * spoken alerts and the risk score.
+     */
+    val hidden: Boolean = false
 ) {
     enum class Origin { SABRE, OFFICIAL_CSV, LOCAL_REPORT }
 

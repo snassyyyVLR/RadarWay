@@ -150,8 +150,11 @@ class ProximityEngine {
  *  - the master switch [AppSettings.beepEnabled] is off → nothing ever beeps;
  *  - the alert type is muted ([AppSettings.isBeepEnabledFor]) → never beeps;
  *  - the effective sound ([AppSettings.soundFor]) is [AlertSound.SILENT] → never beeps;
- *  - the alert is a speed camera ([AlertCategory.CAMERA]) and [cameraBeepAllowed] is false → muted
- *    (RadarWay only beeps for cameras while the driver is over the speed limit);
+ *  - the alert is a radar or police report ([AlertCategory.CAMERA] / [AlertCategory.POLICE]),
+ *    [AppSettings.cameraBeepOnlyWhenSpeeding] is on, and the driver's speed is below the alert's
+ *    limit (its own VMA / SABRE limit, else the road limit) minus
+ *    [AppSettings.overspeedToleranceKmh] → muted, so radars and police only beep near the speed
+ *    they allow;
  *  - the alert is farther than [AppSettings.beepDistanceMeters] → forgotten, so coming back inside
  *    the beep distance later counts as a first entry;
  *  - otherwise the alert beeps when (a) it is seen for the first time, (b) its level rank
@@ -191,6 +194,27 @@ class BeeperPolicy(private val nowMs: () -> Long = { System.currentTimeMillis() 
             val ramp = URGENT_INTERVAL_MS + (base - URGENT_INTERVAL_MS) * t * t
             return ramp.toLong().coerceIn(URGENT_INTERVAL_MS, base)
         }
+
+        /** Radar and police alerts are the ones gated by the speed gate ("beep only when speeding"). */
+        fun isSpeedGated(category: AlertCategory): Boolean =
+            category == AlertCategory.CAMERA || category == AlertCategory.POLICE
+
+        /**
+         * Speed the alert is judged against: the alert's own limit (official radar VMA, SABRE
+         * speed limit) when known, else the current road's speed limit. Null = unknown.
+         */
+        fun alertLimitKmh(alert: SabreAlert, roadLimitKmh: Int?): Int? =
+            alert.speedLimitKmh?.takeIf { it > 0 } ?: roadLimitKmh?.takeIf { it > 0 }
+
+        /**
+         * True when [speedKmh] is close to [limitKmh]: at or above the limit minus the overspeed
+         * tolerance (default 5 km/h → 75+ in an 80 zone). An unknown or non-finite speed never
+         * passes the gate.
+         */
+        fun withinLimitMargin(speedKmh: Double?, limitKmh: Int, toleranceKmh: Int): Boolean {
+            if (speedKmh == null || !speedKmh.isFinite()) return false
+            return speedKmh >= limitKmh - toleranceKmh.coerceAtLeast(0)
+        }
     }
 
     /** What should sound for one alert. */
@@ -210,14 +234,16 @@ class BeeperPolicy(private val nowMs: () -> Long = { System.currentTimeMillis() 
      * Processes one proximity tick. [states] is the output of [ProximityEngine.evaluate] for the
      * same tick (ordered or not). Returns the beeps to play, in the order of [states].
      *
-     * @param cameraBeepAllowed false mutes speed-camera alerts for this tick (the caller passes
-     *   `!settings.cameraBeepOnlyWhenSpeeding || isOverspeeding`): cameras only beep for
-     *   overspeed, never on a normal compliant drive.
+     * With `settings.cameraBeepOnlyWhenSpeeding` (default on) radar and police alerts only beep
+     * when the driver is close to the speed they allow: [speedKmh] at or above the alert's own
+     * limit (official radar VMA / SABRE speed limit, else [roadLimitKmh]) minus
+     * `settings.overspeedToleranceKmh`. A missing speed or limit never silences the alert.
      */
     fun onTick(
         states: List<ProximityState>,
         settings: AppSettings,
-        cameraBeepAllowed: Boolean = true
+        speedKmh: Double? = null,
+        roadLimitKmh: Int? = null
     ): List<BeepEvent> {
         val now = nowMs()
         val presentKeys = HashSet<String>(states.size * 2)
@@ -240,11 +266,16 @@ class BeeperPolicy(private val nowMs: () -> Long = { System.currentTimeMillis() 
                 continue
             }
             val type = state.alert.type
-            if (!cameraBeepAllowed && state.alert.category == AlertCategory.CAMERA) {
-                // Speed cameras only beep while speeding; forget the key so that going over the
-                // limit inside camera range announces it.
-                seen.remove(key)
-                continue
+            if (settings.cameraBeepOnlyWhenSpeeding && isSpeedGated(state.alert.category)) {
+                val limit = alertLimitKmh(state.alert, roadLimitKmh)
+                if (limit != null && speedKmh != null && speedKmh.isFinite() &&
+                    !withinLimitMargin(speedKmh, limit, settings.overspeedToleranceKmh)
+                ) {
+                    // Radars and police only beep close to the allowed speed; forget the key so
+                    // that speeding up inside the beep zone announces the alert right away.
+                    seen.remove(key)
+                    continue
+                }
             }
             val sound = settings.soundFor(type)
             val audible = settings.isBeepEnabledFor(type) && sound != AlertSound.SILENT

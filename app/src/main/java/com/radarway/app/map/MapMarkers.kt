@@ -50,9 +50,13 @@ fun alertIconId(category: AlertCategory, level: ProximityLevel?): String {
 }
 
 /** Per-type marker id: `rw_type_<type code>[_<level>]` — the marker shows the type's own icon. */
-fun typeIconId(type: AlertType, level: ProximityLevel?): String {
+fun typeIconId(type: AlertType, level: ProximityLevel?, hidden: Boolean = false): String {
     val base = MarkerImages.TYPE_PREFIX + type.code.lowercase()
-    return if (level == null) base else base + "_" + level.name.lowercase()
+    return when {
+        hidden -> base + MarkerImages.TYPE_HIDDEN_SUFFIX
+        level == null -> base
+        else -> base + "_" + level.name.lowercase()
+    }
 }
 
 /** Icon id for an official radar kind. [RadarKind.OTHER] (empty code) maps to `rw_radar_other`. */
@@ -91,7 +95,9 @@ fun buildAlertFeatureCollection(
 ): String {
     val features = JSONArray()
     for (alert in alerts) {
-        val level = alertLevel(alert, driver, settings)
+        // Hidden alerts (SABRE duplicates of an official radar) are grey and never carry a
+        // proximity-level ring; they are still drawn so the map shows the report exists.
+        val level = if (alert.hidden) null else alertLevel(alert, driver, settings)
         val categoryName = alert.category.name.lowercase()
         val levelName = if (level == null) MapMarkers.LEVEL_NONE else level.name.lowercase()
         val properties = JSONObject()
@@ -102,7 +108,8 @@ fun buildAlertFeatureCollection(
             .put("label", alert.type.label)
             .put("source", alert.source)
             .put("level", levelName)
-            .put("icon", typeIconId(alert.type, level))
+            .put("hidden", alert.hidden)
+            .put("icon", typeIconId(alert.type, level, hidden = alert.hidden))
         features.put(feature(pointGeometry(alert.lon, alert.lat), properties))
     }
     return featureCollection(features)
@@ -208,6 +215,7 @@ fun alertsNeedRebuild(
     if (previous.size != alerts.size) return true
     for (i in alerts.indices) {
         if (previous[i].dedupeKey() != alerts[i].dedupeKey()) return true
+        if (previous[i].hidden != alerts[i].hidden) return true
     }
     if (driver == null || previousDriver == null) return driver != previousDriver
     if (Geo.distanceMeters(previousDriver, driver) >= LEVEL_REBUILD_THRESHOLD_M) return true

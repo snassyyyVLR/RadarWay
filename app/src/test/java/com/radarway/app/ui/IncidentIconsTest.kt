@@ -88,10 +88,12 @@ class IncidentIconsTest {
 
     @Test
     fun mapMarkerIdsCoverEveryTypeAndLevel() {
-        assertEquals(AlertType.entries.size * 5, MarkerImages.TYPE_IDS.size)
+        // base + 4 proximity levels + the hidden (grey duplicate) variant
+        assertEquals(AlertType.entries.size * 6, MarkerImages.TYPE_IDS.size)
         assertTrue(MarkerImages.TYPE_IDS.all { it.startsWith(MarkerImages.TYPE_PREFIX) })
         for (type in AlertType.entries) {
             assertTrue(MarkerImages.TYPE_IDS.contains(typeIconId(type, null)))
+            assertTrue(MarkerImages.TYPE_IDS.contains(typeIconId(type, null, hidden = true)))
             for (level in ProximityLevel.entries) {
                 val id = typeIconId(type, level)
                 assertTrue("$id missing from TYPE_IDS", MarkerImages.TYPE_IDS.contains(id))

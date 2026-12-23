@@ -1,8 +1,27 @@
-# RadarWay — summary (v0.18-hotfix-1)
+# RadarWay — summary (v0.19)
 
-**Artifact (0.18-hotfix-1):** `dist/RadarWay-0.18-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.18-hotfix-1.apk`;
-versionName `0.18-hotfix-1` · versionCode 31 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.19):** `dist/RadarWay-0.19-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.19.apk`;
+versionName `0.19` · versionCode 32 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.19 — radar/police beeps only near the limit; duplicate reports around radars greyed out
+
+- **Beeps gated by speed, for radars and police** (`audio/ProximityEngine.kt` `BeeperPolicy.onTick`,
+  driven from `DriveEngine` with the filtered speed and the road limit): with "Beep radars &
+  police only near the speed limit" on (the former "Cameras beep only when speeding" switch,
+  default on), CAMERA and POLICE alerts only beep when the driver's speed is within
+  `overspeedToleranceKmh` (default 5 km/h → 75+ in an 80 zone) of the allowed speed — the alert's
+  own limit first (official radar VMA, SABRE `speed_limit`), else the current road's OSM limit.
+  Unknown speed or limit never silences the alert; other categories are untouched; opening the
+  gate inside the beep zone announces immediately, dropping back below it mutes again.
+- **Duplicate SABRE reports around official radars are hidden**
+  (`core/AlertShadowing.kt`, `SabreAlert.hidden`): a SABRE police or camera report within 150 m
+  of a shown official radar is flagged hidden — it no longer appears in the hazard banner, the
+  proximity panel, the beeper, spoken alerts, the risk score or the route risk/avoidance, but is
+  still drawn on the map as a **grey** marker (new `rw_type_<code>_hidden` icons, no proximity
+  ring, `hidden: true` in the feature properties). The flag is recomputed whenever radars or
+  alerts change and clears when the radar list goes away.
+- 11 new/rewritten tests (`CameraBeepGateTest`, `AlertShadowingTest`), 708 total, 55 suites.
 
 ## v0.18-hotfix-1 — hotfix (lowest-risk route really avoids the radars; in-app updater works again + startup prompt)
 

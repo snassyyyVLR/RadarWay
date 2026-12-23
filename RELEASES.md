@@ -7,6 +7,27 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.19 — 2026-12-23 (beeps only near the limit; duplicate reports around radars greyed out)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.19-arm64-v8a.apk` (15 903 720 B, SHA-256 `3F5FA2C7…3ABD190D`) · `-armeabi-v7a.apk` (12 478 100 B, `ED7247B9…390674CD`) · `-x86_64.apk` (16 489 910 B, `E48FE48C…D2137496`) · `-universal.apk` (52 765 601 B, `1EB5C4A2…3CA4E922`) |
+| Debug APK | `dist/RadarWay-dev-0.19.apk` (73 581 540 B, SHA-256 `3E6BFD08…4CF92E5F`) |
+| Package | `com.radarway.app` · versionName `0.19` · versionCode 32 · minSdk 23 · target/compileSdk 36 |
+| Tests | 708 unit tests (55 suites), 0 failed |
+
+- **Beeps gated by speed, for radars and police** (`audio/ProximityEngine.kt` `BeeperPolicy.onTick`):
+  with "Beep radars & police only near the speed limit" on (the former "Cameras beep only when
+  speeding" switch, default on), CAMERA and POLICE alerts only beep when the driver's speed is
+  within `overspeedToleranceKmh` (default 5 km/h) of the allowed speed — the alert's own limit
+  first (official radar VMA, SABRE `speed_limit`), else the current road's OSM limit. Unknown
+  speed or limit never silences the alert; other categories are untouched.
+- **Duplicate SABRE reports around official radars are hidden** (`core/AlertShadowing.kt`,
+  `SabreAlert.hidden`): a SABRE police or camera report within 150 m of a shown official radar is
+  greyed on the map (new `rw_type_<code>_hidden` icons) and excluded from the hazard banner, the
+  proximity panel, the beeper, spoken alerts, the risk score and route risk/avoidance. Recomputed
+  whenever radars or alerts change.
+
 ## 0.18-hotfix-1 — 2026-12-23 (lowest-risk route avoids radars; updater URL migration + startup prompt)
 
 | | |

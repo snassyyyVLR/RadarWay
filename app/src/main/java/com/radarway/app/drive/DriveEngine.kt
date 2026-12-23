@@ -11,6 +11,7 @@ import com.radarway.app.audio.ProximityState
 import com.radarway.app.audio.TtsSpeaker
 import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertRelevance
+import com.radarway.app.core.AlertShadowing
 import com.radarway.app.core.DirectionMath
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
@@ -647,7 +648,7 @@ class DriveEngine(context: Context) {
         geometry = candidate.geometry,
         lengthMeters = candidate.distanceMeters,
         radars = _radars.value,
-        alerts = allAlertsSnapshot
+        alerts = allAlertsSnapshot.filter { !it.hidden }
     )
 
     /**
@@ -658,7 +659,7 @@ class DriveEngine(context: Context) {
         geometry = candidate.geometry,
         lengthMeters = candidate.distanceMeters,
         radars = _radars.value,
-        alerts = allAlertsSnapshot
+        alerts = allAlertsSnapshot.filter { !it.hidden }
     ).locations
 
     // --- Background loops (copied from the former Compose LaunchedEffects) ------------------------
@@ -673,7 +674,15 @@ class DriveEngine(context: Context) {
                     } else {
                         emptyList()
                     }
-                    official + if (currentSettings.showSabreAlerts) sabreList else emptyList()
+                    val sabre = if (currentSettings.showSabreAlerts) {
+                        // SABRE police / camera reports next to an official radar duplicate it:
+                        // flagged hidden — grey on the map, ignored by banner, beeper and risk.
+                        val shownRadars = if (currentSettings.showOfficialRadars) radarList else emptyList()
+                        AlertShadowing.markHidden(shownRadars, sabreList)
+                    } else {
+                        emptyList()
+                    }
+                    official + sabre
                 }.collect { alerts ->
                     allAlertsSnapshot = alerts
                 }
@@ -978,11 +987,11 @@ class DriveEngine(context: Context) {
                         if (movedForRelevance || turnedForRelevance ||
                             relevanceAlerts !== alerts || relevanceRoute !== route || relevanceRoads !== roads
                         ) {
-                            relevant = if (nav != null && route != null) {
+                            relevant = (if (nav != null && route != null) {
                                 AlertRelevance.forRoute(driverPoint, alerts, route)
                             } else {
                                 AlertRelevance.forRoad(driverPoint, heading, alerts, roads)
-                            }
+                            }).filter { !it.hidden }
                             relevanceDriver = driverPoint
                             relevanceAlerts = alerts
                             relevanceRoute = route
@@ -1032,15 +1041,15 @@ class DriveEngine(context: Context) {
                             _flashToken.value = _flashToken.value + 1
                         }
 
-                        // Beeps: cameras only beep while speeding, and a per-alert muted state stays silent.
-                        val cameraBeepAllowed = !current.cameraBeepOnlyWhenSpeeding || isOver
+                        // Beeps: a per-alert muted state stays silent; radars & police only beep
+                        // close to their speed limit (BeeperPolicy gates them by speedKmh/limitKmh).
                         val muted = _mutedKeys.value
                         val audibleStates = if (muted.isEmpty()) {
                             states
                         } else {
                             states.filter { muted.contains(it.alertKey).not() }
                         }
-                        val events = policy.onTick(audibleStates, current, cameraBeepAllowed)
+                        val events = policy.onTick(audibleStates, current, speedKmh, limitKmh)
                         for (event in events) {
                             beeper.play(event.sound, event.level, current.vibrationEnabled)
                         }
@@ -1074,7 +1083,7 @@ class DriveEngine(context: Context) {
                             riskSpeeding = isOver
                             _riskSnapshot.value = RiskModel.nearbyRisk(
                                 radars = _radars.value,
-                                alerts = alerts,
+                                alerts = alerts.filter { !it.hidden },
                                 driver = driverPoint,
                                 speeding = isOver,
                                 policeEncounters = counters.police,
@@ -1083,7 +1092,8 @@ class DriveEngine(context: Context) {
                         }
 
                         val signature = states.joinToString(",") { "${it.alertKey}:${it.level.rank}" } +
-                            "|${alerts.size}|${current.redDistanceMeters}|${current.orangeDistanceMeters}|" +
+                            "|${alerts.size}|${alerts.count { it.hidden }}|" +
+                            "${current.redDistanceMeters}|${current.orangeDistanceMeters}|" +
                             "${current.yellowDistanceMeters}|${current.greenDistanceMeters}"
                         if (signature != lastAlertSignature) {
                             lastAlertSignature = signature

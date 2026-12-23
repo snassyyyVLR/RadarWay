@@ -109,6 +109,9 @@ object MapSymbols {
 
     const val WHITE: Int = 0xFFFFFFFF.toInt()
 
+    /** Grey roundel of a hidden alert (a SABRE duplicate of an official radar). */
+    const val COLOR_HIDDEN: Int = 0xFF9AA0A6.toInt()
+
     /** Fill colour for an alert category. */
     fun categoryColor(category: AlertCategory): Int = when (category) {
         AlertCategory.POLICE -> COLOR_POLICE
@@ -185,15 +188,27 @@ object MapSymbols {
     fun createIncidentMarkerIcon(type: AlertType, level: ProximityLevel?): Bitmap =
         createIncidentMarkerIcon(type, level, night = false)
 
-    fun createIncidentMarkerIcon(type: AlertType, level: ProximityLevel?, night: Boolean): Bitmap {
+    fun createIncidentMarkerIcon(type: AlertType, level: ProximityLevel?, night: Boolean): Bitmap =
+        createIncidentMarkerIcon(type, level, night, hidden = false)
+
+    /**
+     * Same roundel for a hidden alert (a SABRE duplicate of an official radar): grey fill with a
+     * white glyph, never a proximity-level colour.
+     */
+    fun createIncidentMarkerIcon(
+        type: AlertType,
+        level: ProximityLevel?,
+        night: Boolean,
+        hidden: Boolean
+    ): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val cx = SIZE / 2f
         val cy = SIZE / 2f
-        val fill = levelColor(level) ?: categoryColor(type.category)
+        val fill = if (hidden) COLOR_HIDDEN else (levelColor(level) ?: categoryColor(type.category))
         drawMarkerDisc(canvas, fill, cx, cy)
         val paths = IncidentIconPaths.BY_TYPE[type] ?: IncidentIconPaths.BY_TYPE.getValue(AlertType.UNKNOWN)
-        drawIconGlyph(canvas, paths, glyphColorForFill(fill), cx, cy, 40f)
+        drawIconGlyph(canvas, paths, if (hidden) WHITE else glyphColorForFill(fill), cx, cy, 40f)
         return bitmap
     }
 
@@ -708,9 +723,14 @@ object MapSymbols {
         return null
     }
 
-    /** `rw_type_<alert type code>[_<level>]` → incident marker with the type's icon. */
+    /** `rw_type_<alert type code>[_<level>|_hidden]` → incident marker with the type's icon. */
     private fun typeBitmapForId(id: String, night: Boolean): Bitmap? {
         val rest = id.removePrefix(MarkerImages.TYPE_PREFIX)
+        if (rest.endsWith(MarkerImages.TYPE_HIDDEN_SUFFIX)) {
+            val code = rest.removeSuffix(MarkerImages.TYPE_HIDDEN_SUFFIX)
+            val type = AlertType.entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: return null
+            return createIncidentMarkerIcon(type, null, night, hidden = true)
+        }
         var code = rest
         var level: ProximityLevel? = null
         for (candidate in ProximityLevel.entries) {
@@ -759,6 +779,8 @@ object MarkerImages {
     const val ALERT_FALLBACK: String = "rw_alert"
     /** Per-incident-type markers: `rw_type_<type code>[_<level>]` (icon = Lucide incident glyph). */
     const val TYPE_PREFIX: String = "rw_type_"
+    /** Greyed-out duplicate markers: `rw_type_<type code>_hidden`. */
+    const val TYPE_HIDDEN_SUFFIX: String = "_hidden"
     const val RADAR_PREFIX: String = "rw_radar_"
     const val RADAR_FALLBACK: String = "rw_radar_other"
 
@@ -789,11 +811,12 @@ object MarkerImages {
         MANEUVER_MERGE
     )
 
-    /** `rw_type_<code>[_<level>]` for every [AlertType] × level combination (31 types + UNKNOWN). */
+    /** `rw_type_<code>[_<level>|_hidden]` for every [AlertType] × level combination (31 types + UNKNOWN). */
     val TYPE_IDS: List<String> = buildList {
         for (type in AlertType.entries) {
             val code = type.code.lowercase()
             add(TYPE_PREFIX + code)
+            add(TYPE_PREFIX + code + TYPE_HIDDEN_SUFFIX)
             for (level in ProximityLevel.entries) {
                 add(TYPE_PREFIX + code + "_" + level.name.lowercase())
             }

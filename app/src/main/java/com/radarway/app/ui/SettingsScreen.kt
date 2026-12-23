@@ -956,7 +956,7 @@ private fun DrivingSection(settings: AppSettings, onSetting: (AppSettings) -> Un
         SwitchRow("Speed-limit lookup (OpenStreetMap)", settings.speedLimitLookupEnabled) {
             onSetting(settings.copy(speedLimitLookupEnabled = it))
         }
-        SwitchRow("Cameras beep only when speeding", settings.cameraBeepOnlyWhenSpeeding) {
+        SwitchRow("Beep radars & police only near the speed limit", settings.cameraBeepOnlyWhenSpeeding) {
             onSetting(settings.copy(cameraBeepOnlyWhenSpeeding = it))
         }
         SwitchRow("Overspeed: max brightness + screen flash", settings.overspeedFlashEnabled) {
