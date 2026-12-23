@@ -1,8 +1,19 @@
-# RadarWay — summary (v0.20)
+# RadarWay — summary (v0.20-hotfix-1)
 
-**Artifact (0.20):** `dist/RadarWay-0.20-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.20.apk`;
-versionName `0.20` · versionCode 33 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.20-hotfix-1):** `dist/RadarWay-0.20-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.20-hotfix-1.apk`;
+versionName `0.20-hotfix-1` · versionCode 34 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.20-hotfix-1 — hotfix (Driver Score grade scale: S top tier, no E)
+
+- **New grade bands** (`core/DriverScore.kt` `DriverScoreGrade.gradeFor`): the American school
+  scale plus a for-fun top tier **S**: S ≥ 97, A 90–96, B 80–89, C 70–79, D 60–69, F < 60. The
+  **E band is removed** (everything under 60 is now F). S is shown in its own gold ink in the
+  trip-end dialog (`ui/DrivingScoreScreen.kt` `gradeColor`); the leaderboard uses the same scale
+  for the average grade.
+- Nothing else changes: score formula, penalty caps, smoothness and event thresholds, averages,
+  stores and UI flows are those of 0.20.
+- Grade unit tests updated to the new boundaries (still 759 unit tests, 58 suites).
 
 ## v0.20 — Driver Score (opt-in local driver profiles, trip grades, comparison, leaderboard)
 
@@ -13,7 +24,7 @@ versionName `0.20` · versionCode 33 · minSdk 23 · target/compileSdk 36. See `
 - **Driver profiles** (`core/DriverScore.kt`): any number of local profiles (name + colour),
   created, renamed and deleted in Settings › Driving Score, plus one persisted "current driver".
   All profiles are scored with the same formula and the same grade thresholds.
-- **Trip score 0–100 → letter A–F** (`core/DriverScoreMath.kt` `DriverScoreTracker`, pure and
+- **Trip score 0–100 → letter S/A/B/C/D/F** (`core/DriverScoreMath.kt` `DriverScoreTracker`, pure and
   JVM-tested): the score starts at 100 and subtracts three capped penalties — the formula floor
   is 10 because the penalties cap at 40 + 35 + 15:
   - **Overspeed** (max 40): time-weighted excess above `limit + tolerance` (`Σ excess km/h × s`,
@@ -25,7 +36,8 @@ versionName `0.20` · versionCode 33 · minSdk 23 · target/compileSdk 36. See `
     not crushed).
   - **Smoothness** (max 15): mean |Δspeed| per second between fixes — free up to 1 km/h/s, full
     at 5 km/h/s.
-  - Grades: A ≥ 90, B ≥ 80, C ≥ 70, D ≥ 60, E ≥ 50, F < 50 (`DriverScoreGrade.gradeFor`).
+  - Grades: S ≥ 97, A 90–96, B 80–89, C 70–79, D 60–69, F < 60 (`DriverScoreGrade.gradeFor`;
+    E removed in 0.20-hotfix-1).
 - **Harsh manoeuvre detection** (`core/HarshEventDetector.kt` + `location/DriveMotionSensor.kt`):
   the device's rotation vector turns the linear acceleration into the world frame (east/north),
   projected onto the GPS course → longitudinal (accelerate / brake) and lateral (corner)

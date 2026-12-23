@@ -110,14 +110,18 @@ data class DriverProfileStats(
     val lastTripAtMs: Long?
 )
 
-/** Fixed letter-grade bands shared by every profile (same formula, same thresholds). */
+/**
+ * Fixed letter-grade bands shared by every profile (same formula, same thresholds): the American
+ * school scale with no E and a for-fun top tier S — S ≥ 97, A 90–96, B 80–89, C 70–79, D 60–69,
+ * F < 60.
+ */
 object DriverScoreGrade {
     fun gradeFor(score: Int): Char = when {
+        score >= 97 -> 'S'
         score >= 90 -> 'A'
         score >= 80 -> 'B'
         score >= 70 -> 'C'
         score >= 60 -> 'D'
-        score >= 50 -> 'E'
         else -> 'F'
     }
 }

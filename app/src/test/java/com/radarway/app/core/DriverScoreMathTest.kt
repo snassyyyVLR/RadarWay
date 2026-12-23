@@ -51,7 +51,7 @@ class DriverScoreMathTest {
         val last = drive(tracker, seconds = 1800, speedKmh = 50.0, limitKmh = 80)
         val score = tracker.finish(last)
         assertEquals(100, score.score)
-        assertEquals('A', score.grade)
+        assertEquals('S', score.grade)
         assertEquals(1800.0, score.movingSeconds, 1e-9)
         assertEquals(0.0, score.overspeedSeconds, 1e-9)
         assertEquals(0.0, score.overspeedExcessKmhSeconds, 1e-9)
@@ -231,8 +231,10 @@ class DriverScoreMathTest {
     // ---------------------------------------------------------------- grades & worth saving
 
     @Test
-    fun grade_boundaries_match_the_fixed_bands() {
-        assertEquals('A', DriverScoreGrade.gradeFor(100))
+    fun grade_boundaries_match_the_school_scale_with_s_top_tier() {
+        assertEquals('S', DriverScoreGrade.gradeFor(100))
+        assertEquals('S', DriverScoreGrade.gradeFor(97))
+        assertEquals('A', DriverScoreGrade.gradeFor(96))
         assertEquals('A', DriverScoreGrade.gradeFor(90))
         assertEquals('B', DriverScoreGrade.gradeFor(89))
         assertEquals('B', DriverScoreGrade.gradeFor(80))
@@ -240,9 +242,7 @@ class DriverScoreMathTest {
         assertEquals('C', DriverScoreGrade.gradeFor(70))
         assertEquals('D', DriverScoreGrade.gradeFor(69))
         assertEquals('D', DriverScoreGrade.gradeFor(60))
-        assertEquals('E', DriverScoreGrade.gradeFor(59))
-        assertEquals('E', DriverScoreGrade.gradeFor(50))
-        assertEquals('F', DriverScoreGrade.gradeFor(49))
+        assertEquals('F', DriverScoreGrade.gradeFor(59))
         assertEquals('F', DriverScoreGrade.gradeFor(0))
     }
 

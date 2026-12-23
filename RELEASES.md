@@ -7,6 +7,21 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.20-hotfix-1 — 2026-12-23 (hotfix: Driver Score grade scale — S top tier, no E)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.20-hotfix-1-arm64-v8a.apk` (15 952 883 B, SHA-256 `EB3AD4E2…0EE01D60`) · `-armeabi-v7a.apk` (12 527 268 B, `C0A03BE8…FCA989A2`) · `-x86_64.apk` (16 539 089 B, `47A7227A…CA6B1C7F`) · `-universal.apk` (52 814 772 B, `B46B880E…AF40E10C`) |
+| Debug APK | `dist/RadarWay-dev-0.20-hotfix-1.apk` (73 696 248 B, SHA-256 `24FF37EF…169A0DF9`) |
+| Package | `com.radarway.app` · versionName `0.20-hotfix-1` · versionCode 34 · minSdk 23 · target/compileSdk 36 |
+| Tests | 759 unit tests (58 suites), 0 failed |
+
+- **Grade scale changed** (`core/DriverScore.kt` `DriverScoreGrade.gradeFor`): S ≥ 97, A 90–96,
+  B 80–89, C 70–79, D 60–69, F < 60. **E removed** — the American school scale with a for-fun S
+  top tier. S gets its own gold colour in the trip-end dialog; the leaderboard average grade uses
+  the same bands. Formula, penalty caps, thresholds, averages and storage are unchanged from 0.20.
+- Supersedes 0.20 (its APKs were removed from `dist/`; the v0.20 GitHub release stays up).
+
 ## 0.20 — 2026-12-23 (Driver Score: opt-in local driver profiles, trip grades, comparison, leaderboard)
 
 | | |
@@ -20,7 +35,7 @@ on is listed below.
   `data/DriverScoreStore.kt`, `data/DriverScoreCodec.kt`): opt-in (off by default), local only.
   Up to 100 minus capped penalties for time-weighted overspeed (above limit + tolerance), harsh
   events per moving hour from the world-frame accelerometer and speed smoothness → letter grade
-  A–F. Same formula for every profile.
+  (A–F in 0.20; S/A/B/C/D/F from 0.20-hotfix-1). Same formula for every profile.
 - **Profiles & trips**: local driver profiles (name + colour, current driver), trip summaries written
   once at trip end to their own DataStore file (no raw GPS trace, no per-fix write); trip starts on
   driving navigation or free driving above 20 km/h, ends on arrival / stop / 3 min stationary /

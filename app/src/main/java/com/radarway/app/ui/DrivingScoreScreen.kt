@@ -875,7 +875,9 @@ private fun harshEventSummary(trip: ScoredTrip): String {
 private fun countLabel(count: Int, singular: String, plural: String): String =
     "$count ${if (count == 1) singular else plural}"
 
+/** Grade ink: S is its own gold top tier, then the green / yellow / orange / red bands. */
 private fun gradeColor(grade: Char): Color = when (grade) {
+    'S' -> Color(0xFFD4A017)
     'A', 'B' -> LevelColors.GREEN
     'C' -> LevelColors.YELLOW
     'D' -> LevelColors.ORANGE
