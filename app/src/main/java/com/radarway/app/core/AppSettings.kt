@@ -250,7 +250,25 @@ data class AppSettings(
      * while off nothing is recorded. The profiles, trips and averages live in their own local
      * store (`data/DriverScoreStore.kt`), never in this settings blob.
      */
-    val driverScoreEnabled: Boolean = false
+    val driverScoreEnabled: Boolean = false,
+    /**
+     * Fuel prices: enabled fuel types (codes of [FuelType], default all six). Only the enabled
+     * fuels appear in the pre-trip fuel popup, on the map and for fuel-station destinations.
+     */
+    val fuelTypesEnabled: Set<String> = FuelType.DEFAULT_ENABLED,
+    /** Show fuel prices of nearby stations on the map (off = no labels, no map fetch). */
+    val fuelPriceOnMap: Boolean = true,
+    /**
+     * Trips whose estimated duration is at least this many hours show the cheapest stations along
+     * the route in the pre-trip fuel popup (1..12, default 3).
+     */
+    val fuelLongTripHours: Int = 3,
+    /**
+     * My Car: the car's energy, a [CarEnergy] code ("" = not set). Its primary fuel is listed
+     * first among the enabled fuel types and drives the map label; Electric hides the fuel popup
+     * and the map prices.
+     */
+    val carEnergy: String = CarEnergy.NOT_SET.code
 ) {
     /**
      * Spoken-directions mode shown in the map's "Spoken directions" sheet, derived from the

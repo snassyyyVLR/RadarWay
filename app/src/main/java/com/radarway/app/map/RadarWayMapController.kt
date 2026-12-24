@@ -2,6 +2,8 @@ package com.radarway.app.map
 
 import android.view.Gravity
 import com.radarway.app.core.AppSettings
+import com.radarway.app.core.FuelStation
+import com.radarway.app.core.FuelType
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.Radar
@@ -24,8 +26,9 @@ import org.maplibre.android.style.sources.GeoJsonSource
  * by [SignageStyle]), the marker images, the GeoJSON sources/layers and the camera.
  *
  * Layer order, bottom to top: proximity rings (fill, line), alternative routes, route casing,
- * route, destination pin, manoeuvre arrow, driver heading whisker, alert markers, radar badges,
- * driver cursor. Every RadarWay layer is appended on top of the whole base style
+ * route, destination pin, manoeuvre arrow, driver heading whisker, fuel price labels, alert
+ * markers, radar badges, driver cursor. Every RadarWay layer is appended on top of the whole base
+ * style
  * (`style.addLayer`), so nothing
  * in the base map — in particular buildings and labels — can draw over the roads' markers, the
  * cursor or the route. Buildings themselves are moved below the roads by [SignageStyle].
@@ -44,6 +47,7 @@ class RadarWayMapController {
         const val SOURCE_CURSOR = "rw-cursor-src"
         const val SOURCE_LINE = "rw-driver-line-src"
         const val SOURCE_MANEUVER = "rw-maneuver-src"
+        const val SOURCE_FUEL = "rw_fuel_src"
 
         const val LAYER_RINGS_FILL = "rw-rings-fill"
         const val LAYER_RINGS_LINE = "rw-rings"
@@ -54,6 +58,7 @@ class RadarWayMapController {
         const val LAYER_MANEUVER = "rw-maneuver"
     const val LAYER_MANEUVER_OUTLINE = "rw-maneuver-outline"
         const val LAYER_LINE = "rw-driver-line"
+        const val LAYER_FUEL = "rw_fuel"
         const val LAYER_ALERTS = "rw-alerts"
         const val LAYER_RADARS = "rw-radars"
         const val LAYER_CURSOR = "rw-cursor"
@@ -98,6 +103,7 @@ class RadarWayMapController {
     private var lastCursorJson: String? = null
     private var lastLineJson: String? = null
     private var lastManeuverJson: String? = null
+    private var lastFuelJson: String? = null
     private var lastRingCenter: LatLon? = null
     private var lastRingSignature: String = ""
 
@@ -315,6 +321,7 @@ class RadarWayMapController {
         lastDestJson?.let { setJson(SOURCE_DEST, it) }
         lastManeuverJson?.let { setJson(SOURCE_MANEUVER, it) }
         lastLineJson?.let { setJson(SOURCE_LINE, it) }
+        lastFuelJson?.let { setJson(SOURCE_FUEL, it) }
         lastAlertsJson?.let { setJson(SOURCE_ALERTS, it) }
         lastRadarsJson?.let { setJson(SOURCE_RADARS, it) }
         lastCursorJson?.let { setJson(SOURCE_CURSOR, it) }
@@ -323,7 +330,7 @@ class RadarWayMapController {
     private fun installSources(style: Style) {
         for (id in listOf(
             SOURCE_RINGS, SOURCE_ROUTE_ALT, SOURCE_ROUTE, SOURCE_DEST,
-            SOURCE_MANEUVER, SOURCE_LINE, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
+            SOURCE_MANEUVER, SOURCE_LINE, SOURCE_FUEL, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
         )) {
             if (style.getSource(id) != null) continue
             try {
@@ -410,6 +417,20 @@ class RadarWayMapController {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         }
+        addLayer(style, LAYER_FUEL) {
+            SymbolLayer(LAYER_FUEL, SOURCE_FUEL).withProperties(
+                PropertyFactory.textField(Expression.get("label")),
+                PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+                PropertyFactory.textSize(zoomWidth(9.0, 0.0f, 11.5, 10.5f, 14.0, 12.5f, 18.0, 14.0f)),
+                PropertyFactory.textOpacity(zoomWidth(10.0, 0.0f, 11.5, 1.0f)),
+                PropertyFactory.textColor(fuelLabelColor(night)),
+                PropertyFactory.textHaloColor(fuelHaloColor(night)),
+                PropertyFactory.textHaloWidth(1.8f),
+                PropertyFactory.textAnchor("center"),
+                PropertyFactory.textAllowOverlap(true),
+                PropertyFactory.textIgnorePlacement(true)
+            )
+        }
         addLayer(style, LAYER_ALERTS) {
             SymbolLayer(LAYER_ALERTS, SOURCE_ALERTS).withProperties(
                 PropertyFactory.iconImage(Expression.get("icon")),
@@ -478,6 +499,24 @@ class RadarWayMapController {
         lastRadarsJson = json
         setJson(SOURCE_RADARS, json)
     }
+
+    /**
+     * Renders the fuel price labels (or clears them when [stations] is empty). Replayed when the
+     * style reloads (night switch). Safe to call before the style is ready.
+     */
+    fun showFuelPrices(stations: List<FuelStation>, fuels: List<FuelType>, near: LatLon?) {
+        val json = buildFuelFeatureCollection(stations, fuels, near)
+        lastFuelJson = json
+        setJson(SOURCE_FUEL, json)
+    }
+
+    /** Fuel price label text colour for the current mode. */
+    private fun fuelLabelColor(night: Boolean): Int =
+        if (night) 0xFFF4F6F8.toInt() else 0xFF1F2933.toInt()
+
+    /** Fuel price label halo colour for the current mode. */
+    private fun fuelHaloColor(night: Boolean): Int =
+        if (night) 0xFF10151C.toInt() else 0xFFFFFFFF.toInt()
 
     /** Renders the SABRE alerts with their proximity level rings. */
     fun showAlerts(alerts: List<SabreAlert>, driver: LatLon?, settings: AppSettings) {

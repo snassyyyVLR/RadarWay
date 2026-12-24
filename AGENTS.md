@@ -48,6 +48,14 @@ Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
   `DriveEngine.startTrip/feedTrip/finalizeTrip`; UI in `ui/DrivingScoreScreen.kt` (the score
   flows are collected only in `MainActivity`'s `DriverStateHost` / `TripReviewHost`, never in the
   `RadarWayApp` root). Never add extra location requests or the removed low-power location mode.
+- Fuel prices (0.21): keyless official French feed via Opendatasoft v2.1 in
+  `data/FuelPriceClient.kt` (point probes + merged along-route probes; `LINESTRING` corridors are
+  rejected by the API), pure selection/parsing in `core/FuelPrices.kt`, My Car energy in
+  `core/CarEnergy.kt` (`AppSettings.carEnergy` — primary fuel first in `orderedFuels`), pre-start
+  dialog + destination card in `ui/FuelPriceUi.kt`/`ui/NavigationScreen.kt`, map text layer
+  `rw_fuel` in `map/RadarWayMapController.kt` (`MapMarkers.buildFuelFeatureCollection`), engine
+  map fetch loop throttled to 2.5 km / 45 s behind `AppSettings.fuelPriceOnMap`. Settings:
+  §Fuel prices + §My Car in `SettingsScreen.kt`.
 - `docs/SUMMARY.md` is the running changelog / state of the prototype: update it with every build.
 
 ## Building from a sibling clone (DSH Windows sandbox)

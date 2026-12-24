@@ -1,8 +1,45 @@
-# RadarWay — summary (v0.20-hotfix-1)
+# RadarWay — summary (v0.21)
 
-**Artifact (0.20-hotfix-1):** `dist/RadarWay-0.20-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.20-hotfix-1.apk`;
-versionName `0.20-hotfix-1` · versionCode 34 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.21):** `dist/RadarWay-0.21-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.21.apk`;
+versionName `0.21` · versionCode 35 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.21 — Fuel prices from the official open-data feed: pre-trip popup, map labels, destination station, My Car
+
+- **Data** (`data/FuelPriceClient.kt`, `core/FuelPrices.kt`): keyless official French feed —
+  data.economie.gouv.fr Opendatasoft Explore v2.1, dataset
+  `prix-des-carburants-en-france-flux-instantane-v2` (six fuels: Gazole, SP95, SP98, E10, E85,
+  GPLc; ~9 800 stations). One GET per probe (`within_distance(geom, geom'POINT(lon lat)', Rkm)`,
+  `limit=100`, only the fields used); an along-route search probes sampled points every ≥ 25 km
+  of the polyline (≤ 14 probes, 4 in flight, merged by station id; the API rejects
+  `LINESTRING` corridors). Pure parsing/selection: polyline projection (along-route / off-route
+  metres), cheapest per fuel, nearest station, price formatting — `FuelPricesTest`,
+  `FuelPriceClientTest`.
+- **Pre-start fuel popup** (`ui/FuelPriceUi.kt` `FuelTripDialog`, wired in `ui/NavigationScreen.kt`):
+  "Start navigation" on a driving trip opens a dialog (Start / Cancel) that loads in the
+  background: the fuel station the trip is going to (when the destination is within 250 m of a
+  station → its prices), for trips estimated at ≥ `fuelLongTripHours` (default 3 h, 1–12
+  configurable) the cheapest station per enabled fuel along the route, and always the cheapest
+  station per enabled fuel within 10 km of the departure. Start stays available while loading or
+  when the API fails. Walking and Electric skip the dialog.
+- **Destination fuel station** (`FuelStationPricesRow`): when the destination is a fuel station,
+  the route planner shows a card with the station's prices for the enabled fuels.
+- **Prices on the map** (`AppSettings.fuelPriceOnMap`, default on): the engine fetches stations
+  within 10 km of the driver — only after 2.5 km of travel and at most every 45 s, nothing while
+  the switch is off — and `RadarWayMapController` renders a `rw_fuel` text layer (label
+  `Gazole 1.879`, glyphs from the base style `Noto Sans Regular`, hidden below zoom 11.5, max 40
+  nearest stations — `FuelMapMarkersTest`).
+- **Settings › Fuel prices**: toggle chips for the six fuel types (all enabled by default,
+  disable any), "Prices on the map" switch, "Along-route stations from" stepper (1–12 h).
+- **Settings › My Car** (`core/CarEnergy.kt`, `AppSettings.carEnergy`): energy — Diesel, Petrol
+  SP95 / SP98 / E10, E85, LPG, Hybrid (E10 primary), Electric. Its primary fuel is listed FIRST
+  in the fuel popup sections and is the price shown on the map labels (the other enabled fuels
+  stay as secondary rows / fallbacks); Electric hides the fuel popup, the destination card and
+  the map prices.
+- 39 new tests (14 `FuelPricesTest`, 17 `FuelPriceClientTest`, 5 `FuelMapMarkersTest`,
+  3 SettingsCodec fuel tests) → 798 total, 61 suites. Live-checked against the feed (Paris:
+  291 stations within 15.5 km, 100 returned, ~0.7 s). Map labels / popup rendering not verified
+  on a device yet.
 
 ## v0.20-hotfix-1 — hotfix (Driver Score grade scale: S top tier, no E)
 

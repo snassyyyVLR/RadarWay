@@ -75,9 +75,13 @@ import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
+import com.radarway.app.core.CarEnergy
 import com.radarway.app.core.DriverProfile
 import com.radarway.app.core.DriverProfileStats
+import com.radarway.app.core.FuelType
 import com.radarway.app.core.ProximityLevel
+import com.radarway.app.data.FUEL_LONG_TRIP_MAX_HOURS
+import com.radarway.app.data.FUEL_LONG_TRIP_MIN_HOURS
 import com.radarway.app.data.PoiIndexDownloadState
 import com.radarway.app.data.UpdateDownloadState
 import com.radarway.app.data.UpdateInfo
@@ -165,6 +169,8 @@ fun SettingsScreen(
             "alerts" to false,
             "driving" to false,
             "drivingScore" to false,
+            "fuel" to false,
+            "myCar" to false,
             "nav" to false,
             "music" to false,
             "location" to false,
@@ -262,6 +268,34 @@ fun SettingsScreen(
                             onSelectCurrent = onSetCurrentDriver,
                             onOpenLeaderboard = onOpenLeaderboard
                         )
+                    }
+                }
+
+                item(key = "fuel") {
+                    SettingsCategoryCard(
+                        title = "Fuel prices",
+                        subtitle = "Fuel types, map prices, long trips",
+                        glyph = "FUEL",
+                        expanded = expanded["fuel"] == true,
+                        onToggle = { toggle("fuel") },
+                        container = MaterialTheme.colorScheme.secondaryContainer,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    ) {
+                        FuelPriceSection(settings, onSetting)
+                    }
+                }
+
+                item(key = "myCar") {
+                    SettingsCategoryCard(
+                        title = "My Car",
+                        subtitle = "Primary fuel",
+                        glyph = "CAR",
+                        expanded = expanded["myCar"] == true,
+                        onToggle = { toggle("myCar") },
+                        container = MaterialTheme.colorScheme.tertiaryContainer,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                    ) {
+                        MyCarSection(settings, onSetting)
                     }
                 }
 
@@ -1025,6 +1059,78 @@ private fun DrivingSection(settings: AppSettings, onSetting: (AppSettings) -> Un
                 onSetting(settings.copy(overspeedToleranceKmh = (settings.overspeedToleranceKmh + TOLERANCE_STEP_KMH).coerceAtMost(MAX_TOLERANCE_KMH)))
             }
         )
+    }
+}
+
+/** Fuel types, map price labels and the along-route station list threshold. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FuelPriceSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+    Section(title = "Fuel types") {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FuelType.entries.forEach { fuel ->
+                val enabled = fuel.code in settings.fuelTypesEnabled
+                SignChip(
+                    text = fuel.label,
+                    selected = enabled,
+                    onClick = {
+                        val next = if (enabled) {
+                            settings.fuelTypesEnabled - fuel.code
+                        } else {
+                            settings.fuelTypesEnabled + fuel.code
+                        }
+                        onSetting(settings.copy(fuelTypesEnabled = next))
+                    }
+                )
+            }
+        }
+    }
+    Section(title = "Map") {
+        SwitchRow("Prices on the map", settings.fuelPriceOnMap) {
+            onSetting(settings.copy(fuelPriceOnMap = it))
+        }
+    }
+    Section(title = "Long trips") {
+        StepperRow(
+            label = "Along-route stations from",
+            valueText = "${settings.fuelLongTripHours} h",
+            canDecrement = settings.fuelLongTripHours > FUEL_LONG_TRIP_MIN_HOURS,
+            canIncrement = settings.fuelLongTripHours < FUEL_LONG_TRIP_MAX_HOURS,
+            onDecrement = {
+                onSetting(
+                    settings.copy(
+                        fuelLongTripHours = (settings.fuelLongTripHours - 1)
+                            .coerceAtLeast(FUEL_LONG_TRIP_MIN_HOURS)
+                    )
+                )
+            },
+            onIncrement = {
+                onSetting(
+                    settings.copy(
+                        fuelLongTripHours = (settings.fuelLongTripHours + 1)
+                            .coerceAtMost(FUEL_LONG_TRIP_MAX_HOURS)
+                    )
+                )
+            }
+        )
+    }
+}
+
+/** Car energy: its primary fuel is listed first in the pre-trip fuel popup. */
+@Composable
+private fun MyCarSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+    val selected = CarEnergy.fromCode(settings.carEnergy)
+    Section(title = "Energy") {
+        CarEnergy.entries.forEach { energy ->
+            RadioOptionRow(
+                label = energy.label,
+                selected = energy == selected,
+                onClick = { onSetting(settings.copy(carEnergy = energy.code)) }
+            )
+        }
     }
 }
 

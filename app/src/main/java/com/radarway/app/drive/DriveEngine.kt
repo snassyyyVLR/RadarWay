@@ -12,12 +12,15 @@ import com.radarway.app.audio.TtsSpeaker
 import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertRelevance
 import com.radarway.app.core.AlertShadowing
+import com.radarway.app.core.CarEnergy
 import com.radarway.app.core.DirectionMath
 import com.radarway.app.core.DriverProfile
 import com.radarway.app.core.DriverProfileStats
 import com.radarway.app.core.DriverScoreMath
 import com.radarway.app.core.DriverScoreStats
 import com.radarway.app.core.DriverScoreTracker
+import com.radarway.app.core.FuelStation
+import com.radarway.app.core.FuelType
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
@@ -40,6 +43,7 @@ import com.radarway.app.core.ThemeMode
 import com.radarway.app.core.dedupeKey
 import com.radarway.app.core.isRoadClosure
 import com.radarway.app.data.DriverScoreStore
+import com.radarway.app.data.FuelPriceClient
 import com.radarway.app.data.ManagedPoiIndex
 import com.radarway.app.data.PoiIndexDownloadState
 import com.radarway.app.data.PoiIndexManager
@@ -143,6 +147,8 @@ class DriveEngine(context: Context) {
     val router = ValhallaRouter()
     val geocoding = GeocodingClient()
     val photon = PhotonClient()
+    /** Keyless client for the official French fuel-price feed (used by the pre-trip fuel popup). */
+    val fuelPrices = FuelPriceClient()
     private val speedLimitProvider = SpeedLimitProvider()
     private val proximityEngine = ProximityEngine()
     private val policy = BeeperPolicy()
@@ -235,6 +241,16 @@ class DriveEngine(context: Context) {
     /** The trip that just ended and waits for the user's keep / reassign / discard, or null. */
     private val _tripReview = MutableStateFlow<ScoredTrip?>(null)
     val tripReview: StateFlow<ScoredTrip?> = _tripReview.asStateFlow()
+
+    // --- Fuel prices on the map (toggle `AppSettings.fuelPriceOnMap`) ------------------------------
+
+    /** Stations around the driver that feed the map price labels (empty while the toggle is off). */
+    private val _fuelMapStations = MutableStateFlow<List<FuelStation>>(emptyList())
+    val fuelMapStations: StateFlow<List<FuelStation>> = _fuelMapStations.asStateFlow()
+
+    /** Where the last map fuel fetch was made, and when — throttles the feed (move + interval). */
+    private var fuelFetchPoint: LatLon? = null
+    private var fuelFetchAtMs: Long = 0L
 
     private val _activeNav = MutableStateFlow<ActiveNavigation?>(null)
     val activeNav: StateFlow<ActiveNavigation?> = _activeNav.asStateFlow()
@@ -423,6 +439,11 @@ class DriveEngine(context: Context) {
             val loc = provider.location.value
             val current = settingsStore.settings.value
             controller.showAlerts(allAlertsSnapshot, loc?.let { LatLon(it.lat, it.lon) }, current)
+            controller.showFuelPrices(
+                _fuelMapStations.value,
+                CarEnergy.orderedFuels(current.fuelTypesEnabled, current.carEnergy),
+                loc?.let { LatLon(it.lat, it.lon) }
+            )
         } catch (_: Throwable) {
         }
     }
@@ -941,6 +962,92 @@ class DriveEngine(context: Context) {
                     .distinctUntilChanged()
                     .collect { enabled ->
                         if (!enabled) finalizeTrip()
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+
+        // Fuel prices on the map (toggle): nearby stations around the driver, fetched at most
+        // every [FUEL_MAP_MIN_INTERVAL_MS] and only after [FUEL_MAP_MOVE_METERS] of travel. Nothing
+        // is fetched while the switch is off (or the car is electric), and the labels are cleared.
+        scope.launch {
+            while (isActive) {
+                try {
+                    val current = settingsStore.settings.value
+                    val loc = provider.location.value
+                    val onMap = current.fuelPriceOnMap &&
+                        CarEnergy.fromCode(current.carEnergy).usesFuelPrices
+                    if (!onMap) {
+                        if (_fuelMapStations.value.isNotEmpty()) {
+                            _fuelMapStations.value = emptyList()
+                            fuelFetchPoint = null
+                            mapController?.showFuelPrices(emptyList(), emptyList(), null)
+                        }
+                    } else if (loc != null) {
+                        val here = LatLon(loc.lat, loc.lon)
+                        val last = fuelFetchPoint
+                        val now = System.currentTimeMillis()
+                        val moved = last == null || Geo.distanceMeters(last, here) >= FUEL_MAP_MOVE_METERS
+                        if (moved && now - fuelFetchAtMs >= FUEL_MAP_MIN_INTERVAL_MS) {
+                            fuelFetchAtMs = now
+                            fuelFetchPoint = here
+                            val stations = fuelPrices.nearby(
+                                loc.lat,
+                                loc.lon,
+                                radiusKm = FUEL_MAP_RADIUS_KM,
+                                limit = 100
+                            )
+                            _fuelMapStations.value = stations
+                            mapController?.showFuelPrices(
+                                stations,
+                                CarEnergy.orderedFuels(current.fuelTypesEnabled, current.carEnergy),
+                                here
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
+                delay(FUEL_MAP_POLL_MS)
+            }
+        }
+
+        // Fuel settings: switching the map layer off (or choosing an electric car) clears the labels
+        // at once; changing the enabled fuels / My Car repaints the labels and schedules one fresh fetch.
+        scope.launch {
+            try {
+                settingsStore.settings
+                    .map {
+                        FuelMapKey(
+                            onMap = it.fuelPriceOnMap &&
+                                CarEnergy.fromCode(it.carEnergy).usesFuelPrices,
+                            fuels = it.fuelTypesEnabled,
+                            carEnergy = it.carEnergy
+                        )
+                    }
+                    .distinctUntilChanged()
+                    .collect { key ->
+                        try {
+                            if (!key.onMap) {
+                                _fuelMapStations.value = emptyList()
+                                fuelFetchPoint = null
+                                mapController?.showFuelPrices(emptyList(), emptyList(), null)
+                            } else {
+                                fuelFetchPoint = null
+                                val loc = provider.location.value
+                                if (loc != null) {
+                                    mapController?.showFuelPrices(
+                                        _fuelMapStations.value,
+                                        CarEnergy.orderedFuels(key.fuels, key.carEnergy),
+                                        LatLon(loc.lat, loc.lon)
+                                    )
+                                }
+                            }
+                        } catch (_: Throwable) {
+                        }
                     }
             } catch (e: CancellationException) {
                 throw e
@@ -1731,8 +1838,14 @@ private class SessionCounters {
     val countedCameras = HashSet<String>()
 }
 
-/** One scored trip in progress: the accumulators, the profile it belongs to and its last fix. */
-private class ActiveTrip(
+/** Fuel-map settings snapshot that decides whether labels show and in which fuel order. */
+private data class FuelMapKey(
+    val onMap: Boolean,
+    val fuels: Set<String>,
+    val carEnergy: String
+)
+
+/** One scored trip in progress: the accumulators, the profile it belongs to and its last fix. */private class ActiveTrip(
     val profileId: String,
     val startedAtMs: Long,
     val tracker: DriverScoreTracker,
@@ -1746,7 +1859,6 @@ private class ActiveTrip(
 
 /** Below this speed the car counts as stationary for the free-driving trip auto-end. */
 private const val TRIP_STATIONARY_KMH: Double = 5.0
-
 /** A free-driving trip ends after this long below [TRIP_STATIONARY_KMH] (3 min). */
 private const val TRIP_STATIONARY_END_MS: Long = 180_000L
 
@@ -1788,6 +1900,12 @@ private const val PREFETCH_LOOKAHEAD_M: Double = 1_500.0
 /** 100 m: half the 200 m cache cell, so diagonal routes still hit every cell they cross. */
 private const val PREFETCH_STEP_M: Double = 100.0
 private const val PREFETCH_EVERY_MS: Long = 5_000L
+
+/** Fuel prices on the map: fetch when the driver moved this far, never more often than the interval, poll every tick. */
+private const val FUEL_MAP_MOVE_METERS: Double = 2_500.0
+private const val FUEL_MAP_MIN_INTERVAL_MS: Long = 45_000L
+private const val FUEL_MAP_POLL_MS: Long = 10_000L
+private const val FUEL_MAP_RADIUS_KM: Double = 10.0
 
 private const val FETCH_RADIUS_M: Double = 15_000.0
 

@@ -78,8 +78,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.radarway.app.core.AppSettings
+import com.radarway.app.core.CarEnergy
+import com.radarway.app.core.FuelPrices
+import com.radarway.app.core.FuelStation
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
+import com.radarway.app.data.FuelPriceClient
 import com.radarway.app.data.RecentPlacesStore
 import com.radarway.app.nav.ClosureMath
 import com.radarway.app.nav.GeocodingClient
@@ -166,7 +170,9 @@ fun NavigationScreen(
     /** Reported road-closure positions (SABRE road-closed / lane-closed / roadworks), for "Avoid road closures". */
     roadClosures: List<LatLon> = emptyList(),
     /** On-device POI index: category searches are answered locally when it is installed. */
-    poiIndex: PoiIndex = NoPoiIndex
+    poiIndex: PoiIndex = NoPoiIndex,
+    /** Fuel price API client: pre-start fuel popup and fuel-station destination prices. */
+    fuelPrices: FuelPriceClient
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -212,6 +218,10 @@ fun NavigationScreen(
     val homePlace by recentsStore.home.collectAsStateWithLifecycle(initialValue = null)
     val workPlace by recentsStore.work.collectAsStateWithLifecycle(initialValue = null)
     var corridorUsed by remember { mutableStateOf(false) }
+    // Plan + option waiting for the pre-start fuel popup (driving trips only).
+    var fuelPrompt by remember { mutableStateOf<Pair<RoutePlan, RouteOption>?>(null) }
+    // Station the destination points at, when the destination is a fuel station.
+    var destFuelStation by remember { mutableStateOf<FuelStation?>(null) }
 
     /** Trip start: the manually chosen address, else the GPS position. */
     val startLatLon: LatLon? = startPlace?.latLon ?: origin
@@ -526,6 +536,18 @@ fun NavigationScreen(
             return@LaunchedEffect
         }
         launchRouting()
+    }
+
+    LaunchedEffect(destination?.lat, destination?.lon, fuelPrices) {
+        destFuelStation = null
+        val dest = destination ?: return@LaunchedEffect
+        try {
+            val list = fuelPrices.nearby(dest.lat, dest.lon, radiusKm = 1.0, limit = 25)
+            destFuelStation = FuelPrices.nearestStation(list, dest.latLon, 250.0)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -1006,6 +1028,19 @@ fun NavigationScreen(
                                 )
                             }
                         }
+                        val station = destFuelStation
+                            ?.takeIf { CarEnergy.fromCode(settings.carEnergy).usesFuelPrices }
+                        if (station != null) {
+                            item(key = "fuel-dest") {
+                                FuelStationPricesRow(
+                                    station = station,
+                                    enabledFuels = CarEnergy.orderedFuels(
+                                        settings.fuelTypesEnabled,
+                                        settings.carEnergy
+                                    )
+                                )
+                            }
+                        }
                         items(plan?.options.orEmpty(), key = { it.kind.name }) { option ->
                             RouteOptionCard(
                                 option = option,
@@ -1073,10 +1108,15 @@ fun NavigationScreen(
                                     text = "Start navigation",
                                     glyph = "NAVIGATE",
                                     onClick = {
-                                        destination?.let { dest ->
-                                            scope.launch { recentsStore.addRecent(dest) }
+                                        val usesFuel = CarEnergy.fromCode(settings.carEnergy).usesFuelPrices
+                                        if (currentPlan.mode == TravelMode.DRIVING && usesFuel) {
+                                            fuelPrompt = currentPlan to option
+                                        } else {
+                                            destination?.let { dest ->
+                                                scope.launch { recentsStore.addRecent(dest) }
+                                            }
+                                            onStartNavigation(currentPlan, option)
                                         }
-                                        onStartNavigation(currentPlan, option)
                                     }
                                 )
                             }
@@ -1085,6 +1125,23 @@ fun NavigationScreen(
                 }
             }
         }
+    }
+
+    fuelPrompt?.let { (promptPlan, promptOption) ->
+        FuelTripDialog(
+            option = promptOption,
+            origin = startLatLon,
+            destination = destination?.latLon,
+            enabledFuels = CarEnergy.orderedFuels(settings.fuelTypesEnabled, settings.carEnergy),
+            longTripHours = settings.fuelLongTripHours,
+            client = fuelPrices,
+            onStart = {
+                fuelPrompt = null
+                destination?.let { dest -> scope.launch { recentsStore.addRecent(dest) } }
+                onStartNavigation(promptPlan, promptOption)
+            },
+            onCancel = { fuelPrompt = null }
+        )
     }
 }
 

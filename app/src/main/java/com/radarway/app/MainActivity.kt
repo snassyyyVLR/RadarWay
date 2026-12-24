@@ -1071,6 +1071,7 @@ private fun RadarWayApp(
                 photon = engine.photon,
                 router = engine.router,
                 poiIndex = engine.poiIndex,
+                fuelPrices = engine.fuelPrices,
                 riskPer100Km = onBuildRisk,
                 riskPointsOn = { candidate -> engine.riskPointsOn(candidate) },
                 onSettingsChange = onSetting,

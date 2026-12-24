@@ -3,6 +3,9 @@ package com.radarway.app.map
 import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
+import com.radarway.app.core.FuelPrices
+import com.radarway.app.core.FuelStation
+import com.radarway.app.core.FuelType
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.ProximityLevel
@@ -234,6 +237,47 @@ fun radarsNeedRebuild(previous: List<Radar>?, radars: List<Radar>): Boolean {
         if (previous[i].id != radars[i].id) return true
     }
     return false
+}
+
+/**
+ * GeoJSON `FeatureCollection` of fuel-price labels for the map layer: one point feature per
+ * station that has at least one enabled fuel price, property `label` = [FuelPrices.mapLabel]
+ * ("Gazole 1.879"). The [limit] stations nearest to [near] are kept (all, in input order, when
+ * [near] is null); stations without an enabled price are skipped. Empty collection when nothing
+ * fits.
+ *
+ * Properties: `label` (display text), `id` (station id), `price` (short price string of the
+ * cheapest enabled fuel, e.g. `1.879`).
+ */
+fun buildFuelFeatureCollection(
+    stations: List<FuelStation>,
+    fuels: List<FuelType>,
+    near: LatLon?,
+    limit: Int = 40
+): String {
+    if (limit <= 0) return emptyFeatureCollection()
+    // The first fuel of `fuels` the station sells leads the label (callers pass the enabled fuels
+    // with the My Car primary fuel first); the remaining fuels are fallbacks only.
+    val candidates = ArrayList<Triple<FuelStation, String, Double>>()
+    for (station in stations) {
+        val fuel = fuels.firstOrNull { station.price(it) != null } ?: continue
+        val price = station.price(fuel) ?: continue
+        candidates += Triple(station, "${fuel.label} ${FuelPrices.formatShort(price)}", price)
+    }
+    val selected = if (near == null) {
+        candidates
+    } else {
+        candidates.sortedBy { (station, _, _) -> Geo.distanceMeters(near, station.latLon) }
+    }
+    val features = JSONArray()
+    for ((station, label, price) in selected.take(limit)) {
+        val properties = JSONObject()
+            .put("id", station.id)
+            .put("label", label)
+            .put("price", FuelPrices.formatShort(price))
+        features.put(feature(pointGeometry(station.lon, station.lat), properties))
+    }
+    return featureCollection(features)
 }
 
 /**

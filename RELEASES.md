@@ -7,6 +7,30 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.21 — 2026-12-24 (Fuel prices: official open-data feed, pre-trip popup, map labels, destination station, My Car)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.21-arm64-v8a.apk` (15 969 258 B, SHA-256 `205E70FC…629818B5`) · `-armeabi-v7a.apk` (12 543 640 B, `5CB4E59A…E13AFE5D`) · `-x86_64.apk` (16 555 453 B, `D09B2756…D97A586F`) · `-universal.apk` (52 831 142 B, `4CCE4666…C91CE010`) |
+| Debug APK | `dist/RadarWay-dev-0.21.apk` (73 761 748 B, SHA-256 `E661B195…215D76AA`) |
+| Package | `com.radarway.app` · versionName `0.21` · versionCode 35 · minSdk 23 · target/compileSdk 36 |
+| Tests | 798 unit tests (61 suites), 0 failed |
+
+- **Fuel prices** (`data/FuelPriceClient.kt`, `core/FuelPrices.kt`): keyless official French feed
+  (data.economie.gouv.fr Opendatasoft Explore v2.1, dataset
+  `prix-des-carburants-en-france-flux-instantane-v2`) — Gazole, SP95, SP98, E10, E85, GPLc;
+  point probes and merged along-route probes (≤ 14, 4 in flight).
+- **Pre-start popup** (`ui/FuelPriceUi.kt`): before a driving navigation starts — destination
+  fuel station prices (within 250 m), cheapest station per enabled fuel along the route for
+  trips ≥ 3 h (configurable 1–12 h), cheapest station per enabled fuel within 10 km of the
+  departure. Start stays available offline.
+- **Destination fuel station card** on the route planner; **map price labels** (toggle, default
+  on) for up to 40 nearby stations, fetched only after 2.5 km of travel and at most every 45 s.
+- **Settings › Fuel prices** (fuel type toggles, map switch, long-trip threshold) and
+  **Settings › My Car** (Diesel / Petrol SP95, SP98, E10 / E85 / LPG / Hybrid / Electric — the
+  primary fuel is listed first in the popup and drives the map label; Electric hides the fuel
+  UI).
+
 ## 0.20-hotfix-1 — 2026-12-23 (hotfix: Driver Score grade scale — S top tier, no E)
 
 | | |

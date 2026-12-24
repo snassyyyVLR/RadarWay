@@ -2,7 +2,9 @@ package com.radarway.app.data
 
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AppSettings
+import com.radarway.app.core.CarEnergy
 import com.radarway.app.core.DirectionsLanguage
+import com.radarway.app.core.FuelType
 import com.radarway.app.core.ThemeMode
 import com.radarway.app.nav.EtaCalibration
 import org.json.JSONArray
@@ -80,6 +82,12 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_ETA_FACTOR, etaFactor)
     obj.put(KEY_ETA_SAMPLES, etaSamples)
     obj.put(KEY_DRIVER_SCORE_ENABLED, driverScoreEnabled)
+    val fuels = JSONArray()
+    for (code in fuelTypesEnabled.sorted()) fuels.put(code)
+    obj.put(KEY_FUEL_TYPES_ENABLED, fuels)
+    obj.put(KEY_FUEL_PRICE_ON_MAP, fuelPriceOnMap)
+    obj.put(KEY_FUEL_LONG_TRIP_HOURS, fuelLongTripHours)
+    obj.put(KEY_CAR_ENERGY, carEnergy)
     return obj.toString()
 }
 
@@ -146,7 +154,12 @@ fun settingsFromJson(json: String?): AppSettings {
             if (v.isFinite()) v.coerceIn(EtaCalibration.MIN_FACTOR, EtaCalibration.MAX_FACTOR) else defaults.etaFactor
         },
         etaSamples = obj.int(KEY_ETA_SAMPLES, defaults.etaSamples).coerceAtLeast(0),
-        driverScoreEnabled = obj.bool(KEY_DRIVER_SCORE_ENABLED, defaults.driverScoreEnabled)
+        driverScoreEnabled = obj.bool(KEY_DRIVER_SCORE_ENABLED, defaults.driverScoreEnabled),
+        fuelTypesEnabled = readFuelTypes(obj, defaults.fuelTypesEnabled),
+        fuelPriceOnMap = obj.bool(KEY_FUEL_PRICE_ON_MAP, defaults.fuelPriceOnMap),
+        fuelLongTripHours = obj.int(KEY_FUEL_LONG_TRIP_HOURS, defaults.fuelLongTripHours)
+            .coerceIn(FUEL_LONG_TRIP_MIN_HOURS, FUEL_LONG_TRIP_MAX_HOURS),
+        carEnergy = CarEnergy.fromCode(obj.nullableText(KEY_CAR_ENERGY)).code
     )
 }
 
@@ -222,6 +235,25 @@ private const val KEY_UPDATE_CHECK_TOKEN = "updateCheckToken"
 private const val KEY_ETA_FACTOR = "etaFactor"
 private const val KEY_ETA_SAMPLES = "etaSamples"
 private const val KEY_DRIVER_SCORE_ENABLED = "driverScoreEnabled"
+private const val KEY_FUEL_TYPES_ENABLED = "fuelTypesEnabled"
+private const val KEY_FUEL_PRICE_ON_MAP = "fuelPriceOnMap"
+private const val KEY_FUEL_LONG_TRIP_HOURS = "fuelLongTripHours"
+private const val KEY_CAR_ENERGY = "carEnergy"
+
+/** Fuel types enabled for the fuel-price display (unknown codes ignored). */
+private fun readFuelTypes(obj: JSONObject, fallback: Set<String>): Set<String> {
+    val array = obj.optJSONArray(KEY_FUEL_TYPES_ENABLED) ?: return fallback
+    val known = FuelType.entries.map { it.code }.toSet()
+    val result = LinkedHashSet<String>()
+    for (i in 0 until array.length()) {
+        val code = (array.opt(i) as? String)?.trim()?.lowercase() ?: continue
+        if (code in known) result.add(code)
+    }
+    return result
+}
+
+internal const val FUEL_LONG_TRIP_MIN_HOURS = 1
+internal const val FUEL_LONG_TRIP_MAX_HOURS = 12
 private const val KEY_TRAFFIC_AWARE_ROUTING = "trafficAwareRouting"
 private const val KEY_OFFLINE_POI_INDEX = "offlinePoiIndexEnabled"
 

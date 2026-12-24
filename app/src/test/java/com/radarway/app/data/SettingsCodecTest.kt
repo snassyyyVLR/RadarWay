@@ -260,4 +260,40 @@ class SettingsCodecTest {
         assertTrue(AppSettings.DEFAULT_UPDATE_CHECK_URL.contains("/repos/snassyyyVLR/RadarWay/"))
         assertFalse(AppSettings.DEFAULT_UPDATE_CHECK_URL.contains("RadarWay-Reskin"))
     }
+
+    @Test
+    fun fuelPrices_roundTripAndDefaults() {
+        val defaults = AppSettings()
+        assertEquals(6, defaults.fuelTypesEnabled.size)
+        assertTrue(defaults.fuelPriceOnMap)
+        assertEquals(3, defaults.fuelLongTripHours)
+
+        val custom = AppSettings(
+            fuelTypesEnabled = setOf("gazole", "e85"),
+            fuelPriceOnMap = false,
+            fuelLongTripHours = 6
+        )
+        val decoded = settingsFromJson(custom.toJson())
+        assertEquals(setOf("gazole", "e85"), decoded.fuelTypesEnabled)
+        assertFalse(decoded.fuelPriceOnMap)
+        assertEquals(6, decoded.fuelLongTripHours)
+    }
+
+    @Test
+    fun fuelTypes_missingKeyKeepsAllEnabled_unknownCodesIgnored_emptyStaysEmpty() {
+        // Settings written before 0.21 have no fuel key at all.
+        assertEquals(AppSettings().fuelTypesEnabled, settingsFromJson("""{"beepEnabled":true}""").fuelTypesEnabled)
+        // Unknown codes are dropped; an explicit empty list means "no fuel selected".
+        val unknown = settingsFromJson("""{"fuelTypesEnabled":["gazole","diesel","SP95","bogus"]}""")
+        assertEquals(setOf("gazole", "sp95"), unknown.fuelTypesEnabled)
+        assertTrue(settingsFromJson("""{"fuelTypesEnabled":[]}""").fuelTypesEnabled.isEmpty())
+    }
+
+    @Test
+    fun fuelLongTripHours_isClampedToOneToTwelve() {
+        assertEquals(1, settingsFromJson("""{"fuelLongTripHours":-4}""").fuelLongTripHours)
+        assertEquals(1, settingsFromJson("""{"fuelLongTripHours":0}""").fuelLongTripHours)
+        assertEquals(12, settingsFromJson("""{"fuelLongTripHours":99}""").fuelLongTripHours)
+        assertEquals(3, settingsFromJson("""{"fuelLongTripHours":"abc"}""").fuelLongTripHours)
+    }
 }
