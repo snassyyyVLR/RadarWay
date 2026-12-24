@@ -1,8 +1,35 @@
-# RadarWay — summary (v0.21)
+# RadarWay — summary (v0.21-hotfix-1)
 
-**Artifact (0.21):** `dist/RadarWay-0.21-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.21.apk`;
-versionName `0.21` · versionCode 35 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.21-hotfix-1):** `dist/RadarWay-0.21-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.21-hotfix-1.apk`;
+versionName `0.21-hotfix-1` · versionCode 36 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.21-hotfix-1 — hotfix (fuel popup in the Signage style, flicker fix, station-accurate prices, app-style map plates)
+
+- **Fuel popup uses the app's own Signage panels** (`ui/FuelPriceUi.kt`): the Material
+  `AlertDialog` is replaced by the app's bottom-sheet pattern (scrim + `GlassPanel` plate with
+  ink outline and hard shadow, uppercase black title, close button, `RWSectionLabel` sections,
+  `RWPrimaryButton` Start + plate Cancel), matching the Spoken directions sheet.
+- **No more flicker**: the fetch effect was keyed on the live GPS origin, so every location tick
+  cancelled the request and reset the sheet to "loading". The departure is now captured once
+  when the sheet opens (`remember(option)`) and the effect is keyed on the route option only.
+- **Station-accurate prices**: each section shows STATION CARDS — a station's place and its
+  price for EVERY enabled fuel, with "—" where the station does not sell that fuel (previously
+  a row per fuel silently listed a different station for each fuel).
+- **Near you = nearest**, not cheapest: the three nearest stations within 10 km of the departure
+  that sell an enabled fuel (nearest first). **Along the route** (trips ≥ the configured hours)
+  = cheapest stations ranked by the car's primary fuel, with all enabled fuels listed.
+- **Destination fuel station matches reliably**: a destination whose name looks like a fuel
+  station (`FuelPrices.looksLikeFuelPlace`: "station service", fuels, brands…) is matched to the
+  nearest official record within 1.5 km (OSM and the feed place the station a few hundred metres
+  apart — the old 250 m radius silently dropped the destination section and showed other
+  stations); any other landmark must be within 250 m. The sheet's destination section and the
+  route-screen card use the same resolved station.
+- **Map price labels are app-style sign plates**: no more raw glyph text. `MapSymbols`
+  draws a Signage plate bitmap per price (white by day / dark by night, ink outline + hard
+  shadow, price in bold ink, small uppercase fuel name), registered at runtime by the map
+  controller and shown as icon markers (`rw_fuel_<fuel>_<price>`), hidden below zoom 11.5.
+- 5 new/updated tests (FuelPlaceMatchTest 2, FuelMapMarkersTest 8) → 803 total, 62 suites.
 
 ## v0.21 — Fuel prices from the official open-data feed: pre-trip popup, map labels, destination station, My Car
 
@@ -26,9 +53,9 @@ versionName `0.21` · versionCode 35 · minSdk 23 · target/compileSdk 36. See `
   the route planner shows a card with the station's prices for the enabled fuels.
 - **Prices on the map** (`AppSettings.fuelPriceOnMap`, default on): the engine fetches stations
   within 10 km of the driver — only after 2.5 km of travel and at most every 45 s, nothing while
-  the switch is off — and `RadarWayMapController` renders a `rw_fuel` text layer (label
-  `Gazole 1.879`, glyphs from the base style `Noto Sans Regular`, hidden below zoom 11.5, max 40
-  nearest stations — `FuelMapMarkersTest`).
+  the switch is off — and `RadarWayMapController` renders a `rw_fuel` layer (label
+  `Gazole 1.879`, hidden below zoom 11.5, max 40 nearest stations — `FuelMapMarkersTest`);
+  since 0.21-hotfix-1 the labels are Signage plate bitmaps instead of glyph text).
 - **Settings › Fuel prices**: toggle chips for the six fuel types (all enabled by default,
   disable any), "Prices on the map" switch, "Along-route stations from" stepper (1–12 h).
 - **Settings › My Car** (`core/CarEnergy.kt`, `AppSettings.carEnergy`): energy — Diesel, Petrol

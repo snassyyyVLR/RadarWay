@@ -112,6 +112,18 @@ object MapSymbols {
     /** Grey roundel of a hidden alert (a SABRE duplicate of an official radar). */
     const val COLOR_HIDDEN: Int = 0xFF9AA0A6.toInt()
 
+    // Fuel price plate: signage plate, white by day / dark ink-grey by night.
+    const val COLOR_FUEL_NIGHT_PLATE: Int = 0xFF1B2026.toInt()
+    const val COLOR_FUEL_LABEL_DAY: Int = 0xFF4A5560.toInt()
+    const val COLOR_FUEL_LABEL_NIGHT: Int = 0xCCF2ECDD.toInt() // cream at 80 %
+
+    /** Fixed width/height (px) of the fuel price plate bitmap (not square: wider than tall). */
+    const val FUEL_ICON_WIDTH: Int = 208
+    const val FUEL_ICON_HEIGHT: Int = 104
+
+    /** Longest fuel label drawn on the plate, in characters. */
+    const val FUEL_LABEL_MAX_CHARS: Int = 12
+
     /** Fill colour for an alert category. */
     fun categoryColor(category: AlertCategory): Int = when (category) {
         AlertCategory.POLICE -> COLOR_POLICE
@@ -453,6 +465,73 @@ object MapSymbols {
         return bitmap
     }
 
+    // --- fuel price plate ------------------------------------------------------------------
+
+    /**
+     * Signage price plate for a fuel station: solid plate (white by day, ink by night, using the same
+     * palette as the other markers), 2 dp ink outline, a hard ink copy offset bottom-right, the
+     * station's price in big bold ink text ("1.852") and the fuel name in small uppercase above it
+     * ("GAZOLE"). Not square: the width follows the text up to a cap.
+     *
+     * The bitmap keeps a fixed size ([FUEL_ICON_WIDTH] × [FUEL_ICON_HEIGHT]) with the content
+     * centred so the map layer's `iconSize` zoom stops behave predictably whatever the text length.
+     */
+    fun createFuelPriceIcon(fuelLabel: String, priceText: String, night: Boolean = false): Bitmap {
+        val bitmap = Bitmap.createBitmap(FUEL_ICON_WIDTH, FUEL_ICON_HEIGHT, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val plate = RectF(8f, 8f, 194f, 92f)
+        val radius = 18f
+        val cx = plate.centerX()
+
+        // Hard shadow: solid ink copy offset bottom-right behind the plate.
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(if (night) COLOR_OUTLINE_NIGHT else COLOR_INK)
+        }
+        val shadowRect = RectF(plate.left + 5f, plate.top + 5f, plate.right + 5f, plate.bottom + 5f)
+        canvas.drawRoundRect(shadowRect, radius, radius, shadow)
+
+        // Plate: white by day, dark ink-grey by night, with a 5 px ink / cream outline.
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setColor(if (night) COLOR_FUEL_NIGHT_PLATE else WHITE)
+        }
+        canvas.drawRoundRect(plate, radius, radius, fill)
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            setColor(if (night) COLOR_CREAM else COLOR_INK)
+            strokeWidth = 5f
+            strokeJoin = Paint.Join.ROUND
+        }
+        canvas.drawRoundRect(plate, radius, radius, outline)
+
+        val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+
+        // Fuel name: small uppercase bold above the price.
+        val label = fuelLabel.trim().uppercase().take(FUEL_LABEL_MAX_CHARS)
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (night) COLOR_FUEL_LABEL_NIGHT else COLOR_FUEL_LABEL_DAY
+            textAlign = Paint.Align.CENTER
+            typeface = bold
+            textSize = 17f
+        }
+        val labelCy = 25f
+        val labelBaseline = labelCy - (labelPaint.ascent() + labelPaint.descent()) / 2f
+        canvas.drawText(label, cx, labelBaseline, labelPaint)
+
+        // Price: big bold ink (day) / cream (night), centred in the lower part of the plate.
+        val pricePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (night) COLOR_CREAM else COLOR_INK
+            textAlign = Paint.Align.CENTER
+            typeface = bold
+            textSize = 42f
+        }
+        val priceCy = 61f
+        val priceBaseline = priceCy - (pricePaint.ascent() + pricePaint.descent()) / 2f
+        canvas.drawText(priceText.trim(), cx, priceBaseline, pricePaint)
+        return bitmap
+    }
+
     // --- upcoming manoeuvre ----------------------------------------------------------------
 
     /**
@@ -786,6 +865,12 @@ object MarkerImages {
 
     /** Upcoming-manoeuvre arrow ids: `rw_maneuver_<kind>`. */
     const val MANEUVER_PREFIX: String = "rw_maneuver_"
+
+    /**
+     * Fuel price plate ids: `rw_fuel_<fuel code>_<price digits>` (e.g. `rw_fuel_gazole_1852`).
+     * Registered at runtime by the map controller from [fuelIconSpecs] — never in [ALL_IDS].
+     */
+    const val FUEL_PREFIX: String = "rw_fuel_"
     const val MANEUVER_STRAIGHT: String = MANEUVER_PREFIX + "straight"
     const val MANEUVER_LEFT: String = MANEUVER_PREFIX + "left"
     const val MANEUVER_RIGHT: String = MANEUVER_PREFIX + "right"

@@ -542,8 +542,16 @@ fun NavigationScreen(
         destFuelStation = null
         val dest = destination ?: return@LaunchedEffect
         try {
-            val list = fuelPrices.nearby(dest.lat, dest.lon, radiusKm = 1.0, limit = 25)
-            destFuelStation = FuelPrices.nearestStation(list, dest.latLon, 250.0)
+            // A fuel-station destination (name = station / fuel / brand) is matched with a wider
+            // radius: OSM places the station a few hundred metres from its feed record. Any other
+            // landmark only counts as a station when it is right on top of one.
+            val fuelPlace = FuelPrices.looksLikeFuelPlace(dest.name, dest.displayName)
+            val list = fuelPrices.nearby(dest.lat, dest.lon, radiusKm = 1.5, limit = 100)
+            destFuelStation = FuelPrices.nearestStation(
+                list,
+                dest.latLon,
+                if (fuelPlace) FUEL_PLACE_MATCH_METERS else FUEL_NEAR_MATCH_METERS
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -1131,7 +1139,8 @@ fun NavigationScreen(
         FuelTripDialog(
             option = promptOption,
             origin = startLatLon,
-            destination = destination?.latLon,
+            destinationStation = destFuelStation
+                ?.takeIf { CarEnergy.fromCode(settings.carEnergy).usesFuelPrices },
             enabledFuels = CarEnergy.orderedFuels(settings.fuelTypesEnabled, settings.carEnergy),
             longTripHours = settings.fuelLongTripHours,
             client = fuelPrices,
@@ -1144,6 +1153,12 @@ fun NavigationScreen(
         )
     }
 }
+
+/** Destination station match radius when the destination looks like a fuel station (OSM/feed offsets). */
+private const val FUEL_PLACE_MATCH_METERS = 1_500.0
+
+/** Destination station match radius for any other place (must sit right on top of a station). */
+private const val FUEL_NEAR_MATCH_METERS = 250.0
 
 private const val MAX_STOPS = 2
 private const val MAX_VISIBLE_STEPS = 60

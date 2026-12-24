@@ -240,14 +240,46 @@ fun radarsNeedRebuild(previous: List<Radar>?, radars: List<Radar>): Boolean {
 }
 
 /**
- * GeoJSON `FeatureCollection` of fuel-price labels for the map layer: one point feature per
- * station that has at least one enabled fuel price, property `label` = [FuelPrices.mapLabel]
- * ("Gazole 1.879"). The [limit] stations nearest to [near] are kept (all, in input order, when
- * [near] is null); stations without an enabled price are skipped. Empty collection when nothing
- * fits.
+ * Icon id of a fuel price plate: [MarkerImages.FUEL_PREFIX] + fuel code + "_" + price digits
+ * (e.g. "rw_fuel_gazole_1852"). The digits are [FuelPrices.formatShort] with the decimal dot
+ * removed, so 1.879 → 1879 and 2.0 → 2000.
+ */
+fun fuelIconId(fuel: FuelType, priceEur: Double): String =
+    MarkerImages.FUEL_PREFIX + fuel.code + "_" + FuelPrices.formatShort(priceEur).replace(".", "")
+
+/**
+ * Icon id → (fuel label, short price text) for every station that has an enabled price, using the
+ * same first-enabled-fuel rule as [buildFuelFeatureCollection]. Feeds the runtime bitmap
+ * registration in the map controller (`MapSymbols.createFuelPriceIcon`).
  *
- * Properties: `label` (display text), `id` (station id), `price` (short price string of the
- * cheapest enabled fuel, e.g. `1.879`).
+ * Insertion-ordered (station order, first station wins for a repeated id) so the result is
+ * deterministic. Labels are trimmed and capped at [MapSymbols.FUEL_LABEL_MAX_CHARS] characters.
+ */
+fun fuelIconSpecs(stations: List<FuelStation>, fuels: List<FuelType>): Map<String, Pair<String, String>> {
+    val specs = LinkedHashMap<String, Pair<String, String>>()
+    for (station in stations) {
+        val fuel = fuels.firstOrNull { station.price(it) != null } ?: continue
+        val price = station.price(fuel) ?: continue
+        val id = fuelIconId(fuel, price)
+        if (id !in specs) {
+            val label = fuel.label.trim().take(MapSymbols.FUEL_LABEL_MAX_CHARS)
+            specs[id] = label to FuelPrices.formatShort(price)
+        }
+    }
+    return specs
+}
+
+/**
+ * GeoJSON `FeatureCollection` of fuel-price sign plates for the map layer: one point feature per
+ * station that has at least one enabled fuel price. The first fuel of [fuels] the station sells
+ * leads the plate (callers pass the enabled fuels with the My Car primary fuel first; the
+ * remaining fuels are fallbacks only). [limit] stations nearest to [near] are kept (all, in input
+ * order, when [near] is null); stations without an enabled price are skipped. Empty collection
+ * when nothing fits.
+ *
+ * Properties: `label` (display text, e.g. "Gazole 1.879"), `id` (station id), `price` (short
+ * price string of the chosen fuel, e.g. `1.879`), `icon` (price plate image id, see
+ * [fuelIconId] and [fuelIconSpecs]).
  */
 fun buildFuelFeatureCollection(
     stations: List<FuelStation>,
@@ -258,27 +290,42 @@ fun buildFuelFeatureCollection(
     if (limit <= 0) return emptyFeatureCollection()
     // The first fuel of `fuels` the station sells leads the label (callers pass the enabled fuels
     // with the My Car primary fuel first); the remaining fuels are fallbacks only.
-    val candidates = ArrayList<Triple<FuelStation, String, Double>>()
+    val candidates = ArrayList<FuelFeatureCandidate>()
     for (station in stations) {
         val fuel = fuels.firstOrNull { station.price(it) != null } ?: continue
         val price = station.price(fuel) ?: continue
-        candidates += Triple(station, "${fuel.label} ${FuelPrices.formatShort(price)}", price)
+        candidates += FuelFeatureCandidate(
+            station,
+            fuel,
+            "${fuel.label} ${FuelPrices.formatShort(price)}",
+            price
+        )
     }
     val selected = if (near == null) {
         candidates
     } else {
-        candidates.sortedBy { (station, _, _) -> Geo.distanceMeters(near, station.latLon) }
+        candidates.sortedBy { candidate -> Geo.distanceMeters(near, candidate.station.latLon) }
     }
     val features = JSONArray()
-    for ((station, label, price) in selected.take(limit)) {
+    for (candidate in selected.take(limit)) {
+        val station = candidate.station
         val properties = JSONObject()
             .put("id", station.id)
-            .put("label", label)
-            .put("price", FuelPrices.formatShort(price))
+            .put("label", candidate.label)
+            .put("price", FuelPrices.formatShort(candidate.price))
+            .put("icon", fuelIconId(candidate.fuel, candidate.price))
         features.put(feature(pointGeometry(station.lon, station.lat), properties))
     }
     return featureCollection(features)
 }
+
+/** One fuel feature candidate: the station, the enabled fuel that leads its plate, and its price. */
+private class FuelFeatureCandidate(
+    val station: FuelStation,
+    val fuel: FuelType,
+    val label: String,
+    val price: Double
+)
 
 /**
  * GeoJSON `FeatureCollection` of the four proximity rings (RED/ORANGE/YELLOW/GREEN) as closed

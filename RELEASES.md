@@ -7,6 +7,27 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.21-hotfix-1 — 2026-12-24 (hotfix: fuel popup in Signage style, flicker, station-accurate prices, app-style map plates)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.21-hotfix-1-arm64-v8a.apk` (15 969 257 B, SHA-256 `4D6518B3…BC6AB6EC`) · `-armeabi-v7a.apk` (12 543 650 B, `B87367B4…91DF46DF`) · `-x86_64.apk` (16 555 456 B, `060F1EA3…E4C9D896`) · `-universal.apk` (52 831 143 B, `1F4EE556…6CC9F2E1`) |
+| Debug APK | `dist/RadarWay-dev-0.21-hotfix-1.apk` (73 761 774 B, SHA-256 `9DFCE441…03667334`) |
+| Package | `com.radarway.app` · versionName `0.21-hotfix-1` · versionCode 36 · minSdk 23 · target/compileSdk 36 |
+| Tests | 803 unit tests (62 suites), 0 failed |
+
+- **Popup** restyled to the app's Signage panels (bottom sheet, `GlassPanel`, uppercase title,
+  close button, `RWPrimaryButton`) instead of a stock Material dialog; the fetch no longer
+  restarts on every GPS tick (departure captured once) — no more loading flicker.
+- **Station cards**: every enabled fuel is listed per station with "—" where it is not sold;
+  "Near you" lists the nearest stations (up to 3) instead of the cheapest per fuel; "Along the
+  route" lists the cheapest stations ranked by the car's primary fuel (all fuels shown).
+- **Destination fuel station** matches within 1.5 km when the destination place looks like a
+  fuel station (name/brand keywords, `FuelPrices.looksLikeFuelPlace`), 250 m otherwise.
+- **Map price labels** redrawn as Signage plate bitmaps (`MapSymbols.createFuelPriceIcon`,
+  `MapMarkers.fuelIconId/fuelIconSpecs`) shown as icon markers; glyph text layer removed.
+- Supersedes 0.21 (its APKs were removed from `dist/`; the v0.21 GitHub release stays up).
+
 ## 0.21 — 2026-12-24 (Fuel prices: official open-data feed, pre-trip popup, map labels, destination station, My Car)
 
 | | |

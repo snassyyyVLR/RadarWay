@@ -26,7 +26,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
  * by [SignageStyle]), the marker images, the GeoJSON sources/layers and the camera.
  *
  * Layer order, bottom to top: proximity rings (fill, line), alternative routes, route casing,
- * route, destination pin, manoeuvre arrow, driver heading whisker, fuel price labels, alert
+ * route, destination pin, manoeuvre arrow, driver heading whisker, fuel price plates, alert
  * markers, radar badges, driver cursor. Every RadarWay layer is appended on top of the whole base
  * style
  * (`style.addLayer`), so nothing
@@ -106,6 +106,14 @@ class RadarWayMapController {
     private var lastFuelJson: String? = null
     private var lastRingCenter: LatLon? = null
     private var lastRingSignature: String = ""
+
+    /**
+     * Fuel price plate image ids already added to the current style, and the icon specs last
+     * requested through [showFuelPrices]. The set is cleared whenever a new style is applied so
+     * the plates are re-registered with the current day/night palette.
+     */
+    private val registeredFuelIcons = HashSet<String>()
+    private var lastFuelSpecs: Map<String, Pair<String, String>> = emptyMap()
 
     /** True when the map is attached. */
     val isAttached: Boolean get() = map != null
@@ -257,6 +265,7 @@ class RadarWayMapController {
         buildings2dApplied = buildings2d
         nightApplied = night
         styleReady = false
+        registeredFuelIcons.clear()
         val json = try {
             SignageStyle.buildSignageStyleJson(libertyJson, buildings2d, night)
         } catch (_: Throwable) {
@@ -311,6 +320,10 @@ class RadarWayMapController {
             MapSymbols.registerMarkerImages(loaded, nightApplied)
         } catch (_: Throwable) {
         }
+        // Re-register the runtime fuel price plates for this style's day/night palette, before the
+        // fuel JSON replay below references their icon ids.
+        registeredFuelIcons.clear()
+        registerFuelIcons(lastFuelSpecs, loaded)
         installSources(loaded)
         installLayers(loaded)
         styleReady = true
@@ -419,16 +432,11 @@ class RadarWayMapController {
         }
         addLayer(style, LAYER_FUEL) {
             SymbolLayer(LAYER_FUEL, SOURCE_FUEL).withProperties(
-                PropertyFactory.textField(Expression.get("label")),
-                PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
-                PropertyFactory.textSize(zoomWidth(9.0, 0.0f, 11.5, 10.5f, 14.0, 12.5f, 18.0, 14.0f)),
-                PropertyFactory.textOpacity(zoomWidth(10.0, 0.0f, 11.5, 1.0f)),
-                PropertyFactory.textColor(fuelLabelColor(night)),
-                PropertyFactory.textHaloColor(fuelHaloColor(night)),
-                PropertyFactory.textHaloWidth(1.8f),
-                PropertyFactory.textAnchor("center"),
-                PropertyFactory.textAllowOverlap(true),
-                PropertyFactory.textIgnorePlacement(true)
+                PropertyFactory.iconImage(Expression.get("icon")),
+                PropertyFactory.iconSize(zoomWidth(10.0, 0.0f, 11.5, 0.34f, 14.0, 0.44f, 17.0, 0.58f)),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true)
             )
         }
         addLayer(style, LAYER_ALERTS) {
@@ -501,22 +509,37 @@ class RadarWayMapController {
     }
 
     /**
-     * Renders the fuel price labels (or clears them when [stations] is empty). Replayed when the
-     * style reloads (night switch). Safe to call before the style is ready.
+     * Renders the fuel price sign plates (or clears them when [stations] is empty). The plate
+     * bitmaps are registered on the current style when it is ready; otherwise [onStyleLoaded]
+     * registers them from the remembered specs before replaying the JSON. Replayed when the style
+     * reloads (night switch) with the new day/night palette. Safe to call before the style is ready.
      */
     fun showFuelPrices(stations: List<FuelStation>, fuels: List<FuelType>, near: LatLon?) {
+        val specs = fuelIconSpecs(stations, fuels)
+        lastFuelSpecs = specs
+        if (styleReady) style?.let { registerFuelIcons(specs, it) }
         val json = buildFuelFeatureCollection(stations, fuels, near)
         lastFuelJson = json
         setJson(SOURCE_FUEL, json)
     }
 
-    /** Fuel price label text colour for the current mode. */
-    private fun fuelLabelColor(night: Boolean): Int =
-        if (night) 0xFFF4F6F8.toInt() else 0xFF1F2933.toInt()
-
-    /** Fuel price label halo colour for the current mode. */
-    private fun fuelHaloColor(night: Boolean): Int =
-        if (night) 0xFF10151C.toInt() else 0xFFFFFFFF.toInt()
+    /**
+     * Adds the price plate bitmap for every id in [specs] not yet registered on [target], using
+     * the current day/night palette. Images must be on the style before the fuel JSON references
+     * their icon ids. Registration failures (duplicate id, style gone away) are ignored.
+     */
+    private fun registerFuelIcons(specs: Map<String, Pair<String, String>>, target: Style?) {
+        val loadedStyle = target ?: return
+        for ((id, spec) in specs) {
+            if (id in registeredFuelIcons) continue
+            try {
+                loadedStyle.addImage(id, MapSymbols.createFuelPriceIcon(spec.first, spec.second, nightApplied))
+            } catch (_: Throwable) {
+                // Duplicate id or a style that went away mid-registration: not fatal.
+            }
+            registeredFuelIcons.add(id)
+        }
+    }
 
     /** Renders the SABRE alerts with their proximity level rings. */
     fun showAlerts(alerts: List<SabreAlert>, driver: LatLon?, settings: AppSettings) {

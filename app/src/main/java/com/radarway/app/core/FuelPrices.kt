@@ -1,5 +1,6 @@
 package com.radarway.app.core
 
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -381,6 +382,31 @@ object FuelPrices {
     // ---------------------------------------------------------------------------------------
     // Formatting
     // ---------------------------------------------------------------------------------------
+
+    /** Words that mark a place as a filling station (fuel category labels, fuels, French brands). */
+    private val FUEL_PLACE_KEYWORDS = listOf(
+        "station service", "station essence", "station d essence", "station a essence",
+        "station gaz", "station de service", "fuel station", "gas station", "petrol station",
+        "filling station", "essence", "carburant", "gazole", "gasoil", "diesel", "sp95", "sp98",
+        "e85", "gplc", "totalenergies", "total access", "esso", "shell", "avia", "intermarche",
+        "carrefour", "leclerc", "auchan", "super u", "hyper u", "netto", "repsol", "agip", "texaco"
+    )
+
+    /**
+     * True when the name of a search result looks like a filling station: a fuel phrase, a fuel
+     * name or a fuel brand. The route planner uses it to match a destination place to the official
+     * fuel feed with a wider radius than a plain landmark (OSM and the feed place the station a
+     * few hundred metres apart).
+     */
+    fun looksLikeFuelPlace(name: String, displayName: String = ""): Boolean {
+        val joined = (name + " " + displayName).lowercase(Locale.ROOT)
+        val folded = Normalizer.normalize(joined, Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+        if (folded.isEmpty()) return false
+        return FUEL_PLACE_KEYWORDS.any { keyword -> folded.contains(keyword) }
+    }
 
     /** "1.879 €/L" (Locale.ROOT, 3 decimals); "—" when not finite/positive. */
     fun formatPrice(priceEur: Double): String =
