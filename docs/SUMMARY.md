@@ -1,8 +1,25 @@
-# RadarWay — summary (v0.21-hotfix-1)
+# RadarWay — summary (v0.21-hotfix-2)
 
-**Artifact (0.21-hotfix-1):** `dist/RadarWay-0.21-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.21-hotfix-1.apk`;
-versionName `0.21-hotfix-1` · versionCode 36 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.21-hotfix-2):** `dist/RadarWay-0.21-hotfix-2-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.21-hotfix-2.apk`;
+versionName `0.21-hotfix-2` · versionCode 37 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.21-hotfix-2 — hotfix (fuel popup only when relevant; bigger, fixed-size map plates)
+
+- **No fuel info when the trip has nothing fuel-related**: the destination-station card (route
+  planner) and the destination section of the pre-start popup now appear ONLY when the
+  destination itself is a fuel station (`FuelPrices.looksLikeFuelPlace` + nearest feed record
+  within 1.5 km — a bakery 200 m from a station no longer shows that station's prices).
+- **The fuel popup only opens when it has something to say**: a fuel-station destination or a
+  trip ≥ the configured long-trip threshold (`fuelLongTripHours`). Short trips to ordinary
+  destinations start navigation directly; the "Near you" section is gone (it was noise on short
+  routes and did not match the requested feature: prices when going to a station + cheapest
+  stations on long trips).
+- **Map price plates are readable while driving**: fixed `iconSize` 0.8 (≈ 166×83 plate units,
+  ~1.8× the previous 0.44 at zoom 14) — the zoom-dependent size resizing is gone (it resized
+  awkwardly during zoom), replaced by an `iconOpacity` fade below zoom 11.5. The number of
+  plates shown is capped at 25 (nearest stations).
+- 803 unit tests (62 suites), 0 failed.
 
 ## v0.21-hotfix-1 — hotfix (fuel popup in the Signage style, flicker fix, station-accurate prices, app-style map plates)
 

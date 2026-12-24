@@ -59,6 +59,8 @@ class RadarWayMapController {
     const val LAYER_MANEUVER_OUTLINE = "rw-maneuver-outline"
         const val LAYER_LINE = "rw-driver-line"
         const val LAYER_FUEL = "rw_fuel"
+        /** Constant icon scale of the fuel price plates: big enough to read at a glance while driving. */
+        private const val FUEL_ICON_SIZE = 0.8f
         const val LAYER_ALERTS = "rw-alerts"
         const val LAYER_RADARS = "rw-radars"
         const val LAYER_CURSOR = "rw-cursor"
@@ -433,7 +435,10 @@ class RadarWayMapController {
         addLayer(style, LAYER_FUEL) {
             SymbolLayer(LAYER_FUEL, SOURCE_FUEL).withProperties(
                 PropertyFactory.iconImage(Expression.get("icon")),
-                PropertyFactory.iconSize(zoomWidth(10.0, 0.0f, 11.5, 0.34f, 14.0, 0.44f, 17.0, 0.58f)),
+                // One fixed, readable plate size: no zoom resizing (which resized awkwardly while
+                // the camera moved); the plates fade out below zoom ~11.5 instead.
+                PropertyFactory.iconSize(FUEL_ICON_SIZE),
+                PropertyFactory.iconOpacity(zoomWidth(10.5, 0.0f, 11.5, 1.0f)),
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true)

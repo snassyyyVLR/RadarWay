@@ -45,8 +45,6 @@ import androidx.compose.ui.unit.sp
 import com.radarway.app.core.FuelPrices
 import com.radarway.app.core.FuelStation
 import com.radarway.app.core.FuelType
-import com.radarway.app.core.Geo
-import com.radarway.app.core.LatLon
 import com.radarway.app.data.FuelPriceClient
 import com.radarway.app.nav.RouteOption
 import java.util.Locale
@@ -54,38 +52,34 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
-/** A station shown in a popup section with its distance text ("6.7 km", "124 km"). */
-private data class StationEntry(val station: FuelStation, val distanceText: String)
+/** A station shown in the popup with its distance text ("124 km"). */
+private data class StationEntry(val station: FuelStation, val distanceText: String?)
 
-/** How many stations a popup section lists at most. */
-private const val MAX_SECTION_STATIONS = 3
-
-/** Nearby stations searched around the departure. */
-private const val NEAR_RADIUS_KM = 10.0
+/** How many stations the along-route section lists at most. */
+private const val MAX_ROUTE_STATIONS = 3
 
 /** Stations kept within this distance of the route. */
 private const val ROUTE_CORRIDOR_M = 3_000.0
 
 /**
  * Pre-start fuel popup shown before a driving navigation starts — a Signage bottom sheet (plate
- * with ink outline and hard shadow, like the other RadarWay panels).
+ * with ink outline and hard shadow, like the other RadarWay panels). It only opens when the trip
+ * has something fuel-related to say (the route screen decides): a fuel-station destination and/or
+ * a long trip.
  *
  * Loads in the background:
- *  - **Destination station**: [destinationStation] (resolved by the route screen from the
- *    destination place) with ALL enabled fuel prices (a fuel it does not sell shows "—");
+ *  - **Destination station**: [destinationStation] with ALL enabled fuel prices (a fuel it does
+ *    not sell shows "—");
  *  - **Along the route**, for trips whose estimate is ≥ [longTripHours]: the cheapest stations
- *    ranked by the car's primary fuel ([FuelPrices], first entry of [enabledFuels]), up to
- *    three, each showing every enabled fuel ("—" when not sold);
- *  - **Near you**: the nearest stations within 10 km of the departure that sell an enabled fuel
- *    (up to three, nearest first), each with every enabled fuel price.
+ *    ranked by the car's primary fuel (first entry of [enabledFuels]), up to three, each showing
+ *    every enabled fuel ("—" when not sold).
  *
- * The departure position is captured once when the sheet opens: a moving GPS fix never restarts
- * the fetch, so the content does not flicker. Start stays enabled while loading or offline.
+ * The fetch runs once per route option, so the sheet never flickers back to loading. Start stays
+ * enabled while loading or offline.
  */
 @Composable
 fun FuelTripDialog(
     option: RouteOption,
-    origin: LatLon?,
     destinationStation: FuelStation?,
     enabledFuels: List<FuelType>,
     longTripHours: Int,
@@ -94,20 +88,20 @@ fun FuelTripDialog(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Fixed at open time: the live GPS position changes every second and must not re-key the fetch.
-    val from = remember(option) { origin }
     val longTrip = option.durationSeconds / 3600.0 >= longTripHours
     val fuels = remember(option) { enabledFuels }
-    var loading by remember(option) { mutableStateOf(true) }
+    var loading by remember(option) { mutableStateOf(longTrip && fuels.isNotEmpty()) }
     var routeStations by remember(option) { mutableStateOf<List<StationEntry>>(emptyList()) }
-    var nearStations by remember(option) { mutableStateOf<List<StationEntry>>(emptyList()) }
     var failed by remember(option) { mutableStateOf(false) }
 
     LaunchedEffect(option) {
+        if (!longTrip || fuels.isEmpty()) {
+            loading = false
+            return@LaunchedEffect
+        }
         var anySuccess = false
         coroutineScope {
             val routeJob = async {
-                if (!longTrip || fuels.isEmpty()) return@async false
                 try {
                     val stations = client.alongRoute(option.geometry, corridorMeters = ROUTE_CORRIDOR_M)
                     routeStations = FuelPrices.cheapestAlongRoute(
@@ -115,7 +109,7 @@ fun FuelTripDialog(
                         option.geometry,
                         ROUTE_CORRIDOR_M,
                         fuels.take(1),
-                        limitPerFuel = MAX_SECTION_STATIONS
+                        limitPerFuel = MAX_ROUTE_STATIONS
                     ).map { offer ->
                         StationEntry(offer.station, formatAlongRouteKm(offer.alongRouteMeters))
                     }
@@ -126,27 +120,7 @@ fun FuelTripDialog(
                     false
                 }
             }
-            val nearJob = async {
-                val start = from
-                if (start == null || fuels.isEmpty()) return@async false
-                try {
-                    val stations = client.nearby(start.lat, start.lon, radiusKm = NEAR_RADIUS_KM, limit = 100)
-                    nearStations = stations
-                        .filter { s -> fuels.any { s.price(it) != null } }
-                        .map { s -> s to Geo.distanceMeters(start, s.latLon) }
-                        .sortedBy { (_, distance) -> distance }
-                        .take(MAX_SECTION_STATIONS)
-                        .map { (s, distance) ->
-                            StationEntry(s, String.format(Locale.ROOT, "%.1f km", distance / 1000.0))
-                        }
-                    true
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    false
-                }
-            }
-            anySuccess = routeJob.await() || nearJob.await()
+            anySuccess = routeJob.await()
         }
         failed = !anySuccess
         loading = false
@@ -156,7 +130,6 @@ fun FuelTripDialog(
     val destSellsEnabled = dest != null && fuels.any { dest.price(it) != null }
     val destId = dest?.id
     val routeCards = routeStations.filter { it.station.id != destId }
-    val nearCards = nearStations.filter { it.station.id != destId }
 
     BoxWithConstraints(
         modifier = modifier
@@ -254,21 +227,7 @@ fun FuelTripDialog(
                             }
                         }
                     }
-                    if (nearCards.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            RWSectionLabel("NEAR YOU")
-                            nearCards.forEach { entry ->
-                                FuelStationCard(
-                                    station = entry.station,
-                                    enabledFuels = fuels,
-                                    distanceText = entry.distanceText
-                                )
-                            }
-                        }
-                    }
-                    if (!loading && failed && dest == null && routeCards.isEmpty() &&
-                        nearCards.isEmpty()
-                    ) {
+                    if (!loading && failed && routeCards.isEmpty() && !destSellsEnabled) {
                         Text(
                             text = "Fuel prices unavailable",
                             fontSize = 13.sp,

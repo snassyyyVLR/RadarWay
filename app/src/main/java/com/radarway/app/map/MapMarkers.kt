@@ -285,7 +285,7 @@ fun buildFuelFeatureCollection(
     stations: List<FuelStation>,
     fuels: List<FuelType>,
     near: LatLon?,
-    limit: Int = 40
+    limit: Int = 25
 ): String {
     if (limit <= 0) return emptyFeatureCollection()
     // The first fuel of `fuels` the station sells leads the label (callers pass the enabled fuels

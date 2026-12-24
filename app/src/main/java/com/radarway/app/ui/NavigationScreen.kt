@@ -541,17 +541,13 @@ fun NavigationScreen(
     LaunchedEffect(destination?.lat, destination?.lon, fuelPrices) {
         destFuelStation = null
         val dest = destination ?: return@LaunchedEffect
+        // Only a destination that IS a filling station (name = station / fuel / brand) gets the
+        // destination-station prices: a bakery that happens to sit next to a station does not.
+        if (!FuelPrices.looksLikeFuelPlace(dest.name, dest.displayName)) return@LaunchedEffect
         try {
-            // A fuel-station destination (name = station / fuel / brand) is matched with a wider
-            // radius: OSM places the station a few hundred metres from its feed record. Any other
-            // landmark only counts as a station when it is right on top of one.
-            val fuelPlace = FuelPrices.looksLikeFuelPlace(dest.name, dest.displayName)
+            // OSM places the station a few hundred metres from its feed record: 1.5 km radius.
             val list = fuelPrices.nearby(dest.lat, dest.lon, radiusKm = 1.5, limit = 100)
-            destFuelStation = FuelPrices.nearestStation(
-                list,
-                dest.latLon,
-                if (fuelPlace) FUEL_PLACE_MATCH_METERS else FUEL_NEAR_MATCH_METERS
-            )
+            destFuelStation = FuelPrices.nearestStation(list, dest.latLon, FUEL_PLACE_MATCH_METERS)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -1117,7 +1113,13 @@ fun NavigationScreen(
                                     glyph = "NAVIGATE",
                                     onClick = {
                                         val usesFuel = CarEnergy.fromCode(settings.carEnergy).usesFuelPrices
-                                        if (currentPlan.mode == TravelMode.DRIVING && usesFuel) {
+                                        val longTrip = option.durationSeconds / 3600.0 >=
+                                            settings.fuelLongTripHours
+                                        // The fuel popup only appears when it has something to say:
+                                        // a fuel-station destination or a long trip.
+                                        val wantsFuel = currentPlan.mode == TravelMode.DRIVING &&
+                                            usesFuel && (destFuelStation != null || longTrip)
+                                        if (wantsFuel) {
                                             fuelPrompt = currentPlan to option
                                         } else {
                                             destination?.let { dest ->
@@ -1138,7 +1140,6 @@ fun NavigationScreen(
     fuelPrompt?.let { (promptPlan, promptOption) ->
         FuelTripDialog(
             option = promptOption,
-            origin = startLatLon,
             destinationStation = destFuelStation
                 ?.takeIf { CarEnergy.fromCode(settings.carEnergy).usesFuelPrices },
             enabledFuels = CarEnergy.orderedFuels(settings.fuelTypesEnabled, settings.carEnergy),
@@ -1154,11 +1155,8 @@ fun NavigationScreen(
     }
 }
 
-/** Destination station match radius when the destination looks like a fuel station (OSM/feed offsets). */
+/** Destination station match radius for a destination that looks like a fuel station (OSM/feed offsets). */
 private const val FUEL_PLACE_MATCH_METERS = 1_500.0
-
-/** Destination station match radius for any other place (must sit right on top of a station). */
-private const val FUEL_NEAR_MATCH_METERS = 250.0
 
 private const val MAX_STOPS = 2
 private const val MAX_VISIBLE_STEPS = 60

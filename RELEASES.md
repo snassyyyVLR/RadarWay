@@ -7,6 +7,26 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.21-hotfix-2 — 2026-12-24 (hotfix: fuel popup only when relevant; bigger fixed-size map plates)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.21-hotfix-2-arm64-v8a.apk` (15 969 261 B, SHA-256 `569783B9…C99BB387`) · `-armeabi-v7a.apk` (12 543 649 B, `2E604573…33818CFE`) · `-x86_64.apk` (16 555 460 B, `DDA82F07…24726D70`) · `-universal.apk` (52 831 153 B, `549A668C…BC283D2B`) |
+| Debug APK | `dist/RadarWay-dev-0.21-hotfix-2.apk` (73 761 787 B, SHA-256 `DEAA4F4E…AE468767`) |
+| Package | `com.radarway.app` · versionName `0.21-hotfix-2` · versionCode 37 · minSdk 23 · target/compileSdk 36 |
+| Tests | 803 unit tests (62 suites), 0 failed |
+
+- **Destination-station info only for fuel-station destinations**: the route-planner card and
+  the popup's destination section require the destination place to look like a fuel station
+  (`FuelPrices.looksLikeFuelPlace`) + a feed record within 1.5 km; a non-station destination
+  near a station no longer shows that station's prices.
+- **Popup only opens when relevant**: fuel-station destination or trip ≥ the long-trip
+  threshold; short trips to ordinary destinations start navigation directly. The "Near you"
+  section is removed.
+- **Map plates readable while driving**: fixed icon size 0.8 (no zoom-dependent resizing —
+  opacity fade below zoom 11.5 instead), up to 25 nearest stations shown.
+- Supersedes 0.21-hotfix-1 (its APKs were removed from `dist/`; the v0.21-hotfix-1 GitHub release stays up).
+
 ## 0.21-hotfix-1 — 2026-12-24 (hotfix: fuel popup in Signage style, flicker, station-accurate prices, app-style map plates)
 
 | | |
