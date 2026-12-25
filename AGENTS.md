@@ -25,10 +25,11 @@ $env:ANDROID_HOME         = Join-Path $root '.toolchain\android-sdk'
 $env:ANDROID_SDK_ROOT     = $env:ANDROID_HOME
 $env:ANDROID_USER_HOME    = Join-Path $root '.toolchain\android-home'
 $env:TMP = Join-Path $root '.toolchain\tmp'; $env:TEMP = $env:TMP
-& .\gradlew.bat testDebugUnitTest packageDevApk --console=plain
+& .\gradlew.bat testFullDebugUnitTest testLegalDebugUnitTest packageDevApk --console=plain
 ```
 
-`packageDevApk` copies the debug APK to `dist/RadarWay-dev-<versionName>.apk`.
+`packageDevApk` copies each edition's debug APK to `dist/RadarWay-dev-<versionName>.apk` (full)
+and `dist/RadarWay-legal-dev-<versionName>.apk` (France-legal edition).
 Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
 
 ## Architecture notes
@@ -64,6 +65,18 @@ Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
   costing (no dimensions). Settings › Vehicle section in `SettingsScreen.kt` (`VehicleSection`,
   glyph `TRUCK`); route screen shows the profile chip in the ROUTES header. Live Valhalla 3.9.3
   supports truck/bus costing as-is (no hosting change).
+- France-legal edition (0.23): build flavours `full` (default) and `legal` (`applicationIdSuffix
+  ".legal"`, app name "RadarWay Legal", `BuildConfig.LEGAL_ZONES = true` only in `legal`).
+  Pure zone logic in `core/ControlZones.kt` (`ControlZone`, `toAlert` → `AlertType.ZONE_CONTROL`,
+  `SabreAlert.zoneRadiusMeters`); zone distance/calm beep in `ProximityEngine`; legal alert
+  pipeline + `riskRadars()` + MOBILE_CAMERA refusal in `DriveEngine` (behind
+  `BuildConfig.LEGAL_ZONES`); zone map areas `MapMarkers.buildZoneFeatureCollection` +
+  `RadarWayMapController.showZones` (`SOURCE_ZONES`); generic voice cue `AlertWords.zoneCue`;
+  report screen hides MOBILE_CAMERA; `UpdateInfo.pickApk(abis, legal)` keeps each edition on its
+  own assets. Packaging: `packageReleaseApk` / `packageDevApk` copy BOTH editions
+  (`RadarWay-<v>-<abi>.apk` / `RadarWay-<v>-legal-<abi>.apk`, `RadarWay-dev-<v>.apk` /
+  `RadarWay-legal-dev-<v>.apk`); unit tests run per flavour: `testFullDebugUnitTest
+  testLegalDebugUnitTest`.
 - `docs/SUMMARY.md` is the running changelog / state of the prototype: update it with every build.
 
 ## Building from a sibling clone (DSH Windows sandbox)

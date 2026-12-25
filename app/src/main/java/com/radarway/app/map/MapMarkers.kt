@@ -31,6 +31,7 @@ import org.json.JSONObject
 object MapMarkers {
     /** Top-level property marking which builder produced a feature. */
     const val KIND_ALERT = "alert"
+    const val KIND_ZONE = "zone"
     const val KIND_RADAR = "radar"
     const val KIND_CURSOR = "cursor"
     const val KIND_RING = "ring"
@@ -90,6 +91,9 @@ fun alertLevel(alert: SabreAlert, driver: LatLon?, settings: AppSettings): Proxi
  * Properties: `kind` (`alert`), `id` (dedupe key), `type` (wire code), `category` (lowercase enum
  * name, e.g. `road_hazard`), `label` (display label), `source`, `level` (`red|orange|yellow|green`
  * or `""`), `icon` (`rw_alert_<category>[_<level>]`).
+ *
+ * Zone alerts (`AlertType.ZONE_CONTROL`) are areas, not pins: they are skipped here and drawn by
+ * [buildZoneFeatureCollection] instead.
  */
 fun buildAlertFeatureCollection(
     alerts: List<SabreAlert>,
@@ -98,6 +102,9 @@ fun buildAlertFeatureCollection(
 ): String {
     val features = JSONArray()
     for (alert in alerts) {
+        // Legal edition zone alerts are rendered as areas ([buildZoneFeatureCollection]), never
+        // as alert pins.
+        if (alert.type == AlertType.ZONE_CONTROL) continue
         // Hidden alerts (SABRE duplicates of an official radar) are grey and never carry a
         // proximity-level ring; they are still drawn so the map shows the report exists.
         val level = if (alert.hidden) null else alertLevel(alert, driver, settings)
@@ -114,6 +121,41 @@ fun buildAlertFeatureCollection(
             .put("hidden", alert.hidden)
             .put("icon", typeIconId(alert.type, level, hidden = alert.hidden))
         features.put(feature(pointGeometry(alert.lon, alert.lat), properties))
+    }
+    return featureCollection(features)
+}
+
+/**
+ * GeoJSON `FeatureCollection` of the legal edition's generic "Zone de contrôle" areas: one closed
+ * polygon ring per alert whose `type == AlertType.ZONE_CONTROL` and `zoneRadiusMeters > 0`,
+ * a circle of [points] vertices around the alert centre. Properties: `kind` (`zone`), `id`
+ * (alert [dedupeKey]), `label` (the alert type label, "Zone de contrôle"), `radius` (metres).
+ * Alerts of any other type (or with a non-positive radius) are ignored.
+ */
+fun buildZoneFeatureCollection(alerts: List<SabreAlert>, points: Int = 48): String {
+    val vertexCount = points.coerceAtLeast(3)
+    val features = JSONArray()
+    for (alert in alerts) {
+        if (alert.type != AlertType.ZONE_CONTROL) continue
+        val radius = alert.zoneRadiusMeters
+        if (!radius.isFinite() || radius <= 0.0) continue
+        if (!alert.lat.isFinite() || !alert.lon.isFinite()) continue
+        val center = alert.latLon
+        val ring = JSONArray()
+        for (i in 0..vertexCount) {
+            val bearing = 360.0 * i / vertexCount
+            val point = Geo.destination(center, bearing, radius)
+            ring.put(JSONArray().put(point.lon).put(point.lat))
+        }
+        val geometry = JSONObject()
+            .put("type", "Polygon")
+            .put("coordinates", JSONArray().put(ring))
+        val properties = JSONObject()
+            .put("kind", MapMarkers.KIND_ZONE)
+            .put("id", alert.dedupeKey())
+            .put("label", alert.type.label)
+            .put("radius", radius)
+        features.put(feature(geometry, properties))
     }
     return featureCollection(features)
 }

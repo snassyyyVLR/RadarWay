@@ -2403,7 +2403,8 @@ private fun alertCardInfo(alert: SabreAlert, driver: DriverLocation?): AlertCard
         confirmations = alert.nConfirmations,
         sourceLabel = when (alert.origin) {
             SabreAlert.Origin.SABRE -> if (alert.source.isBlank()) "SABRE" else "${alert.source} · SABRE"
-            SabreAlert.Origin.OFFICIAL_CSV -> "Official radar"
+            SabreAlert.Origin.OFFICIAL_CSV ->
+                if (alert.type == AlertType.ZONE_CONTROL) "Official dataset" else "Official radar"
             SabreAlert.Origin.LOCAL_REPORT -> "Your report"
         },
         speedLimitKmh = alert.speedLimitKmh

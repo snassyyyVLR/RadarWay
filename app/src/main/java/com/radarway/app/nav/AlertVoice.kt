@@ -76,6 +76,10 @@ class AlertVoiceAnnouncer(
     private fun cueText(state: ProximityState, category: AlertCategory, language: String): String {
         val words = alertWordsFor(language)
         val distance = spokenDistance(state.distanceMeters, language)
+        // Legal edition: the generic "Zone de contrôle" announcement — no camera type, no limit.
+        if (state.alert.type == com.radarway.app.core.AlertType.ZONE_CONTROL) {
+            return words.zoneCue.replace("{d}", distance)
+        }
         return if (category == AlertCategory.CAMERA) {
             val sentence = words.cameraCue.replace("{d}", distance)
             val limit = speedLimitAt(state)
@@ -98,7 +102,9 @@ private data class AlertWords(
     val limit: String,
     val rerouting: String,
     val recalculated: String,
-    val offRoute: String
+    val offRoute: String,
+    /** Legal edition: the one generic zone announcement. */
+    val zoneCue: String
 )
 
 private val ALERT_WORDS: Map<String, AlertWords> = mapOf(
@@ -108,7 +114,8 @@ private val ALERT_WORDS: Map<String, AlertWords> = mapOf(
         limit = "Vitesse limitée à {v} km/h.",
         rerouting = "Recalcul de l'itinéraire…",
         recalculated = "Itinéraire recalculé.",
-        offRoute = "Vous êtes hors itinéraire."
+        offRoute = "Vous êtes hors itinéraire.",
+        zoneCue = "Zone de contrôle dans {d}."
     ),
     "en" to AlertWords(
         cameraCue = "Speed camera in {d}.",
@@ -116,7 +123,8 @@ private val ALERT_WORDS: Map<String, AlertWords> = mapOf(
         limit = "Speed limit {v} km/h.",
         rerouting = "Rerouting…",
         recalculated = "Route recalculated.",
-        offRoute = "You are off route."
+        offRoute = "You are off route.",
+        zoneCue = "Speed control zone in {d}."
     ),
     "de" to AlertWords(
         cameraCue = "Blitzer in {d}.",
@@ -124,7 +132,8 @@ private val ALERT_WORDS: Map<String, AlertWords> = mapOf(
         limit = "Tempolimit {v} km/h.",
         rerouting = "Route wird neu berechnet…",
         recalculated = "Route neu berechnet.",
-        offRoute = "Sie sind von der Route abgewichen."
+        offRoute = "Sie sind von der Route abgewichen.",
+        zoneCue = "Kontrollzone in {d}."
     ),
     "es" to AlertWords(
         cameraCue = "Radar en {d}.",
@@ -132,7 +141,8 @@ private val ALERT_WORDS: Map<String, AlertWords> = mapOf(
         limit = "Límite de velocidad {v} km/h.",
         rerouting = "Recalculando la ruta…",
         recalculated = "Ruta recalculada.",
-        offRoute = "Ha salido de la ruta."
+        offRoute = "Ha salido de la ruta.",
+        zoneCue = "Zona de control en {d}."
     ),
     "it" to AlertWords(
         cameraCue = "Autovelox tra {d}.",
@@ -140,7 +150,8 @@ private val ALERT_WORDS: Map<String, AlertWords> = mapOf(
         limit = "Limite di velocità {v} km/h.",
         rerouting = "Ricalcolo del percorso…",
         recalculated = "Percorso ricalcolato.",
-        offRoute = "Sei fuori percorso."
+        offRoute = "Sei fuori percorso.",
+        zoneCue = "Zona di controllo tra {d}."
     ),
     "pt" to AlertWords(
         cameraCue = "Radar em {d}.",
@@ -148,7 +159,8 @@ private val ALERT_WORDS: Map<String, AlertWords> = mapOf(
         limit = "Limite de velocidade {v} km/h.",
         rerouting = "A recalcular o itinerário…",
         recalculated = "Itinerário recalculado.",
-        offRoute = "Está fora do itinerário."
+        offRoute = "Está fora do itinerário.",
+        zoneCue = "Zona de controlo em {d}."
     ),
     "nl" to AlertWords(
         cameraCue = "Snelheidscamera over {d}.",
@@ -156,7 +168,8 @@ private val ALERT_WORDS: Map<String, AlertWords> = mapOf(
         limit = "Snelheidslimiet {v} km/h.",
         rerouting = "Route wordt opnieuw berekend…",
         recalculated = "Route opnieuw berekend.",
-        offRoute = "U bent van de route afgeweken."
+        offRoute = "U bent van de route afgeweken.",
+        zoneCue = "Controlezone over {d}."
     ),
     "pl" to AlertWords(
         cameraCue = "Fotoradar za {d}.",
@@ -164,7 +177,8 @@ private val ALERT_WORDS: Map<String, AlertWords> = mapOf(
         limit = "Ograniczenie prędkości {v} km/h.",
         rerouting = "Obliczanie trasy od nowa…",
         recalculated = "Trasa została przeliczona.",
-        offRoute = "Zboczyłeś z trasy."
+        offRoute = "Zboczyłeś z trasy.",
+        zoneCue = "Strefa kontroli za {d}."
     )
 )
 

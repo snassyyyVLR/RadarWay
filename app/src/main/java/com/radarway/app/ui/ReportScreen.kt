@@ -127,7 +127,10 @@ fun ReportScreen(
     val canReport = connected && location != null
 
     val groups = remember {
-        val reportable = AlertType.reportableTypes
+        // Legal edition: MOBILE_CAMERA reports are not offered at all.
+        val reportable = AlertType.reportableTypes.filter { type ->
+            !(com.radarway.app.BuildConfig.LEGAL_ZONES && type == AlertType.MOBILE_CAMERA)
+        }
         REPORT_GROUPS.map { group -> group to reportable.filter { it.category in group.categories } }
     }
 

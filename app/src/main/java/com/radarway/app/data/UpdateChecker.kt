@@ -33,20 +33,27 @@ data class UpdateInfo(
      * Picks the best APK asset for the device: the first per-ABI build matching an entry of
      * [supportedAbis] (in preference order, as `Build.SUPPORTED_ABIS` returns them), then the
      * `universal` APK, then any other APK. Null when the release has no APK asset.
+     *
+     * A release carries both editions: the full build (`RadarWay-<v>-<abi>.apk`) and the
+     * France-legal edition (`RadarWay-<v>-legal-<abi>.apk`). With [legal] = true only assets whose
+     * name contains `-legal-` are considered, otherwise legal assets are excluded — an edition
+     * never offers the other edition's APK. Null when the release has no asset of that edition.
      */
-    fun pickApk(supportedAbis: List<String>): UpdateAsset? {
-        if (apkAssets.isEmpty()) return null
+    fun pickApk(supportedAbis: List<String>, legal: Boolean = false): UpdateAsset? {
+        val pool = apkAssets.filter { "-legal-" in it.name.lowercase() == legal }
+        if (pool.isEmpty()) return null
         for (abi in supportedAbis) {
             val needle = abi.trim().lowercase()
             if (needle.isEmpty()) continue
-            apkAssets.firstOrNull { it.name.lowercase().contains(needle) }?.let { return it }
+            pool.firstOrNull { it.name.lowercase().contains(needle) }?.let { return it }
         }
-        apkAssets.firstOrNull { "universal" in it.name.lowercase() }?.let { return it }
-        return apkAssets.firstOrNull()
+        pool.firstOrNull { "universal" in it.name.lowercase() }?.let { return it }
+        return pool.firstOrNull()
     }
 
     /** Direct download URL of the best APK for [supportedAbis], or null when there is none. */
-    fun apkDownloadUrl(supportedAbis: List<String>): String? = pickApk(supportedAbis)?.downloadUrl
+    fun apkDownloadUrl(supportedAbis: List<String>, legal: Boolean = false): String? =
+        pickApk(supportedAbis, legal)?.downloadUrl
 }
 
 /**

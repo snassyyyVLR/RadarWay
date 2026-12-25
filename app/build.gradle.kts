@@ -15,13 +15,32 @@ android {
         applicationId = "com.radarway.app"
         minSdk = 23
         targetSdk = 36
-        versionCode = 38
-        versionName = "0.22"
+        versionCode = 39
+        versionName = "0.23"
         // Read-only token baked into the APK so every user's update check can read the private
         // release repository (fine-grained PAT, Contents: read-only on that repo). Supplied from
         // the environment at build time — never committed; empty = anonymous check only.
         val updateToken = System.getenv("RADARWAY_UPDATE_TOKEN")?.trim().orEmpty()
         buildConfigField("String", "UPDATE_TOKEN", "\"$updateToken\"")
+    }
+
+    // Two editions of the same code base:
+    //  - full  : the default RadarWay build (point radars with their kind, step by step).
+    //  - legal : the France-legal edition ("RadarWay Legal"): its own application id and app
+    //            name; cameras become generic "Zone de contrôle" areas, no camera kind, no
+    //            MOBILE_CAMERA reports (BuildConfig.LEGAL_ZONES = true).
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+            buildConfigField("boolean", "LEGAL_ZONES", "false")
+        }
+        create("legal") {
+            dimension = "edition"
+            applicationIdSuffix = ".legal"
+            buildConfigField("boolean", "LEGAL_ZONES", "true")
+            resValue("string", "app_name", "RadarWay Legal")
+        }
     }
 
     // Release key material comes from the environment, never from the repo:
@@ -45,8 +64,7 @@ android {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
         }
-        release {
-            // Release engineering: R8 code shrinking + resource shrinking + per-ABI splits
+        release {            // Release engineering: R8 code shrinking + resource shrinking + per-ABI splits
             // (a universal release APK is still produced for convenience).
             isMinifyEnabled = true
             isShrinkResources = true
@@ -130,42 +148,64 @@ private fun abiOf(apk: File): String {
         ?: if (name.contains("universal")) "universal" else "app"
 }
 
-// Copies the debug APK to dist/RadarWay-dev-<versionName>.apk (versionName without the -dev suffix).
+// Copies each edition's debug APK to dist/: RadarWay-dev-<versionName>.apk (full) and
+// RadarWay-legal-dev-<versionName>.apk (France-legal edition).
 tasks.register("packageDevApk") {
     dependsOn("assembleDebug")
     val versionName = android.defaultConfig.versionName ?: "0.0"
-    val apkDir = layout.buildDirectory.dir("outputs/apk/debug")
+    val dirs = listOf("full", "legal").associateWith { layout.buildDirectory.dir("outputs/apk/$it/debug") }
+    val outDir = rootProject.layout.projectDirectory.dir("dist")
     doLast {
-        val dir = apkDir.get().asFile
-        val apk = pickDebugApk(dir) ?: throw GradleException("No debug APK found in $dir")
-        copy {
-            from(apk)
-            into(rootProject.layout.projectDirectory.dir("dist"))
-            rename { "RadarWay-dev-$versionName.apk" }
+        for ((flavour, dirProvider) in dirs) {
+            val dir = dirProvider.get().asFile
+            val apk = pickDebugApk(dir) ?: throw GradleException("No debug APK found in $dir")
+            val outName = if (flavour == "legal") {
+                "RadarWay-legal-dev-$versionName.apk"
+            } else {
+                "RadarWay-dev-$versionName.apk"
+            }
+            copy {
+                from(apk)
+                into(outDir)
+                rename { outName }
+            }
+            logger.lifecycle("packageDevApk: ${apk.name} -> dist/$outName")
         }
-        logger.lifecycle("packageDevApk: ${apk.name} -> dist/RadarWay-dev-$versionName.apk")
     }
 }
 
-// Copies every release APK (per-ABI splits + universal) to dist/RadarWay-<versionName>-<abi>.apk.
+// Copies every release APK (per-ABI splits + universal) of BOTH editions to dist/:
+//   full  -> RadarWay-<versionName>-<abi>.apk
+//   legal -> RadarWay-<versionName>-legal-<abi>.apk
 tasks.register("packageReleaseApk") {
     dependsOn("assembleRelease")
     val versionName = android.defaultConfig.versionName ?: "0.0"
-    val apkDir = layout.buildDirectory.dir("outputs/apk/release")
+    val dirs = listOf("full", "legal").associateWith { layout.buildDirectory.dir("outputs/apk/$it/release") }
+    val outDir = rootProject.layout.projectDirectory.dir("dist")
     doLast {
-        val dir = apkDir.get().asFile
-        val apks = dir.listFiles { f -> f.extension == "apk" }?.toList().orEmpty()
-        if (apks.isEmpty()) throw GradleException("No release APK found in $dir")
-        for (apk in apks) {
-            val abi = abiOf(apk)
-            val unsigned = apk.name.contains("unsigned") || apk.name.contains("unsigned")
-            val outName = "RadarWay-$versionName-$abi${if (unsigned) "-unsigned" else ""}.apk"
-            copy {
-                from(apk)
-                into(rootProject.layout.projectDirectory.dir("dist"))
-                rename { outName }
+        var copied = 0
+        for ((flavour, dirProvider) in dirs) {
+            val dir = dirProvider.get().asFile
+            val apks = dir.listFiles { f -> f.extension == "apk" }?.toList().orEmpty()
+            if (apks.isEmpty()) throw GradleException("No release APK found in $dir")
+            for (apk in apks) {
+                val abi = abiOf(apk)
+                val unsigned = apk.name.contains("unsigned")
+                val base = if (flavour == "legal") {
+                    "RadarWay-$versionName-legal"
+                } else {
+                    "RadarWay-$versionName"
+                }
+                val outName = "$base-$abi${if (unsigned) "-unsigned" else ""}.apk"
+                copy {
+                    from(apk)
+                    into(outDir)
+                    rename { outName }
+                }
+                logger.lifecycle("packageReleaseApk: ${apk.name} -> dist/$outName")
+                copied++
             }
-            logger.lifecycle("packageReleaseApk: ${apk.name} -> dist/$outName")
         }
+        if (copied == 0) throw GradleException("No release APK copied")
     }
 }

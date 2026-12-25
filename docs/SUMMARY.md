@@ -1,8 +1,50 @@
-# RadarWay — summary (v0.22)
+# RadarWay — summary (v0.23)
 
-**Artifact (0.22):** `dist/RadarWay-0.22-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.22.apk`;
-versionName `0.22` · versionCode 38 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.23):** two editions, same code base —
+`dist/RadarWay-0.23-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug `dist/RadarWay-dev-0.23.apk`
+(the default **full** build, unchanged behaviour) and
+`dist/RadarWay-0.23-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.23.apk` (**RadarWay Legal**: `com.radarway.app.legal`, label
+"RadarWay Legal"). versionName `0.23` · versionCode 39 · minSdk 23 · target/compileSdk 36.
+See `RELEASES.md`.
+
+## v0.23 — France-legal edition ("RadarWay Legal": zones de contrôle, no camera points) alongside the full build
+
+- **Two editions from one code base** (`app/build.gradle.kts` product flavours on the `edition`
+  dimension): `full` — the default RadarWay build, behaviour unchanged; `legal` — "RadarWay
+  Legal" (`applicationIdSuffix ".legal"`, app name "RadarWay Legal", `BuildConfig.LEGAL_ZONES =
+  true`, off in the full build). `packageReleaseApk` copies both editions to `dist/`
+  (`RadarWay-<v>-<abi>.apk` and `RadarWay-<v>-legal-<abi>.apk`), `packageDevApk` copies both
+  debug APKs (`RadarWay-dev-<v>.apk`, `RadarWay-legal-dev-<v>.apk`); unit tests run per flavour
+  (`testFullDebugUnitTest` / `testLegalDebugUnitTest`).
+- **Zones instead of camera points** (`core/ControlZones.kt`): in the legal edition every
+  official CSV radar and every camera-category SABRE report becomes ONE generic
+  `ControlZone` — a 400 m area around a fixed / mobile / red-light camera point, 2 000 m for
+  average-speed section cameras (ETVM / SECTION_CONTROL); overlapping zones are merged
+  (centres closer than 0.6 × (r1 + r2)). Each zone turns into the single
+  `AlertType.ZONE_CONTROL` alert "Zone de contrôle" (`source = zone_control`,
+  `SabreAlert.zoneRadiusMeters`, no camera kind, no speed limit). Nothing shows ETF / ETT / ETVM
+  / ETFR / SECTION_CONTROL in the map, the dialog or the speech in that build.
+- **Proximity, beeps and voice**: the proximity distance is measured to the zone boundary
+  (0 while inside the zone → RED the whole crossing, never a countdown to a camera point); the
+  beeper repeats calmly at `beepRepeatSeconds` while inside instead of the 200 ms urgent ramp;
+  the voice says the generic zone label in every alert language ("Zone de contrôle dans {d}."
+  FR, "Speed control zone in {d}." EN, plus de/es/it/pt/nl/pl) with no speed limit.
+- **MOBILE_CAMERA off** in the legal edition: the report screen does not offer it, the engine
+  refuses it, and incoming camera reports (fixed / mobile / section) are folded into zones.
+  POLICE_VISIBLE / POLICE_HIDING alerts and reporting and every other hazard type are unchanged
+  (police duplicates near an official radar stay hidden as before).
+- **Map** (`MapMarkers.buildZoneFeatureCollection`, `RadarWayMapController.showZones`):
+  the legal edition draws the zones as translucent amber areas (`rw-zones-fill` /
+  `rw-zones-line`), never camera pins; alert feature building skips zone alerts; the
+  `ZONE_CONTROL` type has its own generic icon (Lucide radar, + `design/incident-icons/zone_control.svg`).
+- **Risk score / route risk**: the legal edition feeds no radar points into the risk model —
+  only the zone alerts (police reports unchanged).
+- **Flavour-aware updater**: `UpdateInfo.pickApk(abis, legal)` — a release carries both
+  editions; the legal build only accepts `-legal-` assets and the full build ignores them
+  (a legal install can never pull the full APK and vice versa).
+- 33 new tests (22 `ControlZonesTest`, 7 `ZoneMapMarkersTest`, 3 `LegalZoneAlertTest`,
+  1 legal `pickApk` test) → 851 per flavour, 66 suites. Not verified on a device yet.
 
 ## v0.22 — Vehicle profile: truck & bus routing (height/weight limits, hazmat, bus access)
 

@@ -7,6 +7,29 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.23 — 2026-12-25 (France-legal edition "RadarWay Legal" alongside the full build)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.23-arm64-v8a.apk` (15 969 253 B, `1E08DE0E…E479CA01`) · `-armeabi-v7a.apk` (12 543 639 B, `DDCC27BB…56A9DD4E`) · `-x86_64.apk` (16 555 457 B, `27BF0545…97065679`) · `-universal.apk` (52 831 144 B, `F5DC58A4…4310B443`) |
+| Legal release APKs (signed) | `dist/RadarWay-0.23-legal-arm64-v8a.apk` (15 969 264 B, `9FA7E2CE…710E08B3`) · `-legal-armeabi-v7a.apk` (12 543 651 B, `B9E261C2…B79F172C`) · `-legal-x86_64.apk` (16 555 463 B, `4958505E…ACA7D187`) · `-legal-universal.apk` (52 831 153 B, `ADA8A979…97771638`) |
+| Debug APKs | `dist/RadarWay-dev-0.23.apk` (73 778 147 B, `10BB3520…070FCB37`) · `dist/RadarWay-legal-dev-0.23.apk` (73 778 156 B, `BE8B7464…D8C36C7A`) |
+| Package | full `com.radarway.app` · legal `com.radarway.app.legal` ("RadarWay Legal") · versionName `0.23` · versionCode 39 · minSdk 23 · target/compileSdk 36 |
+| Tests | 851 unit tests (66 suites) per edition, 0 failed |
+
+- **Two editions** (build flavours `full` / `legal`): the full build is unchanged (point radars
+  with kind, mobile-camera reports); the legal build turns every camera — official CSV radar or
+  camera-category SABRE report — into ONE generic "Zone de contrôle" area (400 m, 2 000 m for
+  average-speed sections, overlapping zones merged), with no camera kind, no speed limit and no
+  countdown to a camera point.
+- Legal edition: proximity measured to the zone boundary (0 inside → RED), calm beep repeat
+  inside zones, generic voice cue in every language, MOBILE_CAMERA reports disabled, zones drawn
+  as translucent amber areas on the map, risk score without radar points.
+- Flavour-aware updater (`pickApk(abis, legal)`): a legal install only accepts `-legal-` assets,
+  the full build ignores them.
+- 33 new tests (`ControlZonesTest` 22, `ZoneMapMarkersTest` 7, `LegalZoneAlertTest` 3, legal
+  `pickApk` test). Not verified on a device yet.
+
 ## 0.22 — 2026-12-25 (Vehicle profile: truck & bus routing — dimensions, weight/axle limits, hazmat, bus access)
 
 | | |

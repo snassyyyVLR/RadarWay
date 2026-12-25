@@ -13,6 +13,7 @@ import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertRelevance
 import com.radarway.app.core.AlertShadowing
 import com.radarway.app.core.CarEnergy
+import com.radarway.app.core.ControlZones
 import com.radarway.app.core.DirectionMath
 import com.radarway.app.core.DriverProfile
 import com.radarway.app.core.DriverProfileStats
@@ -439,6 +440,7 @@ class DriveEngine(context: Context) {
             val loc = provider.location.value
             val current = settingsStore.settings.value
             controller.showAlerts(allAlertsSnapshot, loc?.let { LatLon(it.lat, it.lon) }, current)
+            controller.showZones(allAlertsSnapshot)
             controller.showFuelPrices(
                 _fuelMapStations.value,
                 CarEnergy.orderedFuels(current.fuelTypesEnabled, current.carEnergy),
@@ -661,6 +663,8 @@ class DriveEngine(context: Context) {
     }
 
     fun reportAlert(type: AlertType, opposite: Boolean, test: Boolean): Boolean {
+        // Legal edition: MOBILE_CAMERA reports are not offered (nor sent), even if asked directly.
+        if (BuildConfig.LEGAL_ZONES && type == AlertType.MOBILE_CAMERA) return false
         val loc = provider.location.value
         return loc != null && sabreHost.report(type, loc, opposite, 0, test)
     }
@@ -692,7 +696,7 @@ class DriveEngine(context: Context) {
         } catch (_: Throwable) {
             emptyList()
         }
-        val asset = info.pickApk(abis) ?: return
+        val asset = info.pickApk(abis, legal = BuildConfig.LEGAL_ZONES) ?: return
         val url = asset.downloadUrl ?: return
         val version = info.version
         val expected = asset.sizeBytes ?: -1L
@@ -797,7 +801,7 @@ class DriveEngine(context: Context) {
     fun routeRisk(candidate: RouteCandidate): Double = RiskModel.routeRiskPer100Km(
         geometry = candidate.geometry,
         lengthMeters = candidate.distanceMeters,
-        radars = _radars.value,
+        radars = riskRadars(),
         alerts = allAlertsSnapshot.filter { !it.hidden }
     )
 
@@ -808,9 +812,15 @@ class DriveEngine(context: Context) {
     fun riskPointsOn(candidate: RouteCandidate): List<LatLon> = RiskModel.routeHits(
         geometry = candidate.geometry,
         lengthMeters = candidate.distanceMeters,
-        radars = _radars.value,
+        radars = riskRadars(),
         alerts = allAlertsSnapshot.filter { !it.hidden }
     ).locations
+
+    /**
+     * Official radars feeding the risk score: none in the legal edition — their effect comes from
+     * the generic "Zone de contrôle" alerts instead (no camera point anywhere in that build).
+     */
+    private fun riskRadars(): List<Radar> = if (BuildConfig.LEGAL_ZONES) emptyList() else _radars.value
 
     // --- Driver Score trip lifecycle -------------------------------------------------------------
 
@@ -1059,20 +1069,47 @@ class DriveEngine(context: Context) {
         scope.launch {
             try {
                 combine(_radars, _sabreAlerts, settingsStore.settings) { radarList, sabreList, currentSettings ->
-                    val official = if (currentSettings.showOfficialRadars) {
-                        radarList.map { it.toRadarAlert() }
+                    if (BuildConfig.LEGAL_ZONES) {
+                        // Legal edition: every camera (official CSV radars and camera-category SABRE
+                        // reports) becomes ONE generic "Zone de contrôle" area — no camera point, no
+                        // camera kind, no speed limit. Police alerts and other hazards stay as-is.
+                        val officialZones = if (currentSettings.showOfficialRadars) {
+                            ControlZones.fromRadars(radarList)
+                        } else {
+                            emptyList()
+                        }
+                        val sabreZones = if (currentSettings.showSabreAlerts) {
+                            ControlZones.fromCameraAlerts(sabreList, existing = officialZones)
+                        } else {
+                            emptyList()
+                        }
+                        val zones = officialZones + sabreZones
+                        val sabre = if (currentSettings.showSabreAlerts) {
+                            // Duplicate police reports around an official radar stay hidden (same
+                            // shadowing rule as the full build); camera reports are zones above.
+                            val nonCamera = sabreList.filter { it.category != AlertCategory.CAMERA }
+                            val shownRadars = if (currentSettings.showOfficialRadars) radarList else emptyList()
+                            AlertShadowing.markHidden(shownRadars, nonCamera)
+                        } else {
+                            emptyList()
+                        }
+                        zones.map { ControlZones.toAlert(it) } + sabre
                     } else {
-                        emptyList()
+                        val official = if (currentSettings.showOfficialRadars) {
+                            radarList.map { it.toRadarAlert() }
+                        } else {
+                            emptyList()
+                        }
+                        val sabre = if (currentSettings.showSabreAlerts) {
+                            // SABRE police / camera reports next to an official radar duplicate it:
+                            // flagged hidden — grey on the map, ignored by banner, beeper and risk.
+                            val shownRadars = if (currentSettings.showOfficialRadars) radarList else emptyList()
+                            AlertShadowing.markHidden(shownRadars, sabreList)
+                        } else {
+                            emptyList()
+                        }
+                        official + sabre
                     }
-                    val sabre = if (currentSettings.showSabreAlerts) {
-                        // SABRE police / camera reports next to an official radar duplicate it:
-                        // flagged hidden — grey on the map, ignored by banner, beeper and risk.
-                        val shownRadars = if (currentSettings.showOfficialRadars) radarList else emptyList()
-                        AlertShadowing.markHidden(shownRadars, sabreList)
-                    } else {
-                        emptyList()
-                    }
-                    official + sabre
                 }.collect { alerts ->
                     allAlertsSnapshot = alerts
                 }
@@ -1501,7 +1538,7 @@ class DriveEngine(context: Context) {
                             riskRadars = _radars.value
                             riskSpeeding = isOver
                             _riskSnapshot.value = RiskModel.nearbyRisk(
-                                radars = _radars.value,
+                                radars = riskRadars(),
                                 alerts = alerts.filter { !it.hidden },
                                 driver = driverPoint,
                                 speeding = isOver,
@@ -1517,6 +1554,7 @@ class DriveEngine(context: Context) {
                         if (signature != lastAlertSignature) {
                             lastAlertSignature = signature
                             mapController?.showAlerts(alerts, driverPoint, current)
+                            mapController?.showZones(alerts)
                         }
 
                         // Persistent foreground notification: current instruction / status + speed (1 Hz).
@@ -1565,6 +1603,7 @@ class DriveEngine(context: Context) {
                         if (lastAlertSignature.isNotEmpty()) {
                             lastAlertSignature = ""
                             mapController?.showAlerts(alerts, null, current)
+                            mapController?.showZones(alerts)
                         }
                     }
                 } catch (e: CancellationException) {

@@ -43,6 +43,7 @@ class RadarWayMapController {
         const val SOURCE_ROUTE_ALT = "rw-route-alt-src"
         const val SOURCE_DEST = "rw-dest-src"
         const val SOURCE_ALERTS = "rw-alerts-src"
+        const val SOURCE_ZONES = "rw-zones-src"
         const val SOURCE_RADARS = "rw-radars-src"
         const val SOURCE_CURSOR = "rw-cursor-src"
         const val SOURCE_LINE = "rw-driver-line-src"
@@ -51,6 +52,8 @@ class RadarWayMapController {
 
         const val LAYER_RINGS_FILL = "rw-rings-fill"
         const val LAYER_RINGS_LINE = "rw-rings"
+        const val LAYER_ZONES_FILL = "rw-zones-fill"
+        const val LAYER_ZONES_LINE = "rw-zones-line"
         const val LAYER_ROUTE_ALT = "rw-route-alt"
         const val LAYER_ROUTE_CASING = "rw-route-casing"
         const val LAYER_ROUTE = "rw-route"
@@ -101,6 +104,7 @@ class RadarWayMapController {
     private var lastRouteAltJson: String? = null
     private var lastDestJson: String? = null
     private var lastAlertsJson: String? = null
+    private var lastZonesJson: String? = null
     private var lastRadarsJson: String? = null
     private var lastCursorJson: String? = null
     private var lastLineJson: String? = null
@@ -337,6 +341,7 @@ class RadarWayMapController {
         lastManeuverJson?.let { setJson(SOURCE_MANEUVER, it) }
         lastLineJson?.let { setJson(SOURCE_LINE, it) }
         lastFuelJson?.let { setJson(SOURCE_FUEL, it) }
+        lastZonesJson?.let { setJson(SOURCE_ZONES, it) }
         lastAlertsJson?.let { setJson(SOURCE_ALERTS, it) }
         lastRadarsJson?.let { setJson(SOURCE_RADARS, it) }
         lastCursorJson?.let { setJson(SOURCE_CURSOR, it) }
@@ -345,7 +350,7 @@ class RadarWayMapController {
     private fun installSources(style: Style) {
         for (id in listOf(
             SOURCE_RINGS, SOURCE_ROUTE_ALT, SOURCE_ROUTE, SOURCE_DEST,
-            SOURCE_MANEUVER, SOURCE_LINE, SOURCE_FUEL, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
+            SOURCE_MANEUVER, SOURCE_LINE, SOURCE_FUEL, SOURCE_ZONES, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
         )) {
             if (style.getSource(id) != null) continue
             try {
@@ -430,6 +435,22 @@ class RadarWayMapController {
                 PropertyFactory.lineOpacity(0.55f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        }
+        // Legal edition generic "Zone de contrôle" areas: translucent amber fill + outline, above
+        // the route lines and below the labels/alerts.
+        val zoneColor = if (night) 0xFFFFD23F.toInt() else 0xFFE9B100.toInt()
+        addLayer(style, LAYER_ZONES_FILL) {
+            FillLayer(LAYER_ZONES_FILL, SOURCE_ZONES).withProperties(
+                PropertyFactory.fillColor(zoneColor),
+                PropertyFactory.fillOpacity(0.12f)
+            )
+        }
+        addLayer(style, LAYER_ZONES_LINE) {
+            LineLayer(LAYER_ZONES_LINE, SOURCE_ZONES).withProperties(
+                PropertyFactory.lineColor(zoneColor),
+                PropertyFactory.lineWidth(2.0f),
+                PropertyFactory.lineOpacity(1.0f)
             )
         }
         addLayer(style, LAYER_FUEL) {
@@ -544,6 +565,13 @@ class RadarWayMapController {
             }
             registeredFuelIcons.add(id)
         }
+    }
+
+    /** Renders the legal edition's generic "Zone de contrôle" areas (clears them when [alerts] has none). Replayed when the style reloads. */
+    fun showZones(alerts: List<SabreAlert>) {
+        val json = buildZoneFeatureCollection(alerts)
+        lastZonesJson = json
+        setJson(SOURCE_ZONES, json)
     }
 
     /** Renders the SABRE alerts with their proximity level rings. */

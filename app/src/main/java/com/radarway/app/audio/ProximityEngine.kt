@@ -87,8 +87,15 @@ class ProximityEngine {
         val out = ArrayList<ProximityState>(alerts.size)
         for (alert in alerts) {
             if (!alert.lat.isFinite() || !alert.lon.isFinite()) continue
-            val distance = Geo.distanceMeters(driver, alert.latLon)
-            if (!distance.isFinite()) continue
+            val raw = Geo.distanceMeters(driver, alert.latLon)
+            if (!raw.isFinite()) continue
+            // Legal-edition zone alert: the distance is measured to the zone boundary (0 while
+            // inside) — never a countdown to a camera point.
+            val distance = if (alert.zoneRadiusMeters > 0.0) {
+                (raw - alert.zoneRadiusMeters).coerceAtLeast(0.0)
+            } else {
+                raw
+            }
             val level = settings.levelFor(distance) ?: continue
             out += ProximityState(
                 alertKey = alertKey(alert),
@@ -288,7 +295,13 @@ class BeeperPolicy(private val nowMs: () -> Long = { System.currentTimeMillis() 
             val before = seen[key]
             val upgrade = before != null && state.level.rank > before.level.rank
             val firstEntry = before == null
-            val repeatMs = repeatIntervalMs(state.distanceMeters, settings)
+            // Inside a legal-edition control zone the distance stays 0 for the whole crossing:
+            // repeat at the calm beep interval instead of the urgent 200 ms ramp.
+            val repeatMs = if (state.alert.zoneRadiusMeters > 0.0 && state.distanceMeters <= 0.0) {
+                settings.beepRepeatSeconds.coerceAtLeast(2) * 1_000L
+            } else {
+                repeatIntervalMs(state.distanceMeters, settings)
+            }
             val dueForRepeat = before != null && now - before.lastBeepMs >= repeatMs
             val beep = when {
                 firstEntry -> true

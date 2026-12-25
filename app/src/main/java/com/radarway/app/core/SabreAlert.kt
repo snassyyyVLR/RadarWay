@@ -36,7 +36,13 @@ data class SabreAlert(
      * [AlertShadowing]): drawn greyed on the map, ignored by the proximity banner, the beeper,
      * spoken alerts and the risk score.
      */
-    val hidden: Boolean = false
+    val hidden: Boolean = false,
+    /**
+     * Legal edition zone alert: radius in metres of the generic "Zone de contrôle" area around
+     * [lat]/[lon]. 0 for every normal (point) alert — the proximity distance is then measured to
+     * the point; with a radius it is measured to the zone boundary (0 while inside the zone).
+     */
+    val zoneRadiusMeters: Double = 0.0
 ) {
     enum class Origin { SABRE, OFFICIAL_CSV, LOCAL_REPORT }
 

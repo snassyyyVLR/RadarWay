@@ -59,6 +59,12 @@ enum class AlertType(
     FIXED_CAMERA("FIXED_CAMERA", "Fixed speed camera", AlertCategory.CAMERA),
     MOBILE_CAMERA("MOBILE_CAMERA", "Mobile speed camera", AlertCategory.CAMERA),
     SECTION_CONTROL("SECTION_CONTROL", "Average speed camera", AlertCategory.CAMERA, reportable = false),
+    /**
+     * Legal edition only: the single generic "Zone de contrôle" alert that replaces every camera
+     * (official CSV radars and camera-category SABRE reports). Never reportable, carries no camera
+     * kind, speed limit or countdown to a camera point.
+     */
+    ZONE_CONTROL("ZONE_CONTROL", "Zone de contrôle", AlertCategory.CAMERA, reportable = false),
     END_OF_TAILBACK("END_OF_TAILBACK", "End of tailback", AlertCategory.TRAFFIC, reportable = false),
     UNKNOWN("UNKNOWN", "Hazard", AlertCategory.OTHER);
 

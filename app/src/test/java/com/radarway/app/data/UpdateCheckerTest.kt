@@ -361,6 +361,30 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun pickApk_legalEdition_picksOnlyLegalAssets_andTheFullEditionIgnoresThem() {
+        val release = """{"tag_name":"0.23","assets":[
+            {"name":"RadarWay-0.23-arm64-v8a.apk","browser_download_url":"https://e/f-arm64.apk"},
+            {"name":"RadarWay-0.23-universal.apk","browser_download_url":"https://e/f-univ.apk"},
+            {"name":"RadarWay-0.23-legal-arm64-v8a.apk","browser_download_url":"https://e/l-arm64.apk"},
+            {"name":"RadarWay-0.23-legal-universal.apk","browser_download_url":"https://e/l-univ.apk"}
+        ]}"""
+        val info = UpdateChecker.parse(release)!!
+        assertEquals("RadarWay-0.23-arm64-v8a.apk", info.pickApk(listOf("arm64-v8a"))!!.name)
+        assertEquals("RadarWay-0.23-legal-arm64-v8a.apk", info.pickApk(listOf("arm64-v8a"), legal = true)!!.name)
+        // Full edition never picks a legal asset, even as the universal/any fallback.
+        assertEquals("RadarWay-0.23-universal.apk", info.pickApk(listOf("x86_64"))!!.name)
+        // Legal edition falls back within legal assets only.
+        assertEquals("RadarWay-0.23-legal-universal.apk", info.pickApk(listOf("x86_64"), legal = true)!!.name)
+
+        // A release with no legal asset: the legal edition gets nothing (never the full APK).
+        val fullOnly = """{"tag_name":"0.23","assets":[{"name":"RadarWay-0.23-arm64-v8a.apk","browser_download_url":"https://e/a.apk"}]}"""
+        assertEquals(null, UpdateChecker.parse(fullOnly)!!.pickApk(listOf("arm64-v8a"), legal = true))
+        // A release with only a legal asset: the full edition gets nothing either.
+        val legalOnly = """{"tag_name":"0.23","assets":[{"name":"RadarWay-0.23-legal-arm64-v8a.apk","browser_download_url":"https://e/l.apk"}]}"""
+        assertEquals(null, UpdateChecker.parse(legalOnly)!!.pickApk(listOf("arm64-v8a")))
+    }
+
+    @Test
     fun parse_customManifest_exposesItsSingleApkAsDownloadableAsset() {
         val info = UpdateChecker.parse(manifestJson)!!
         assertEquals(1, info.apkAssets.size)
