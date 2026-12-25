@@ -1,8 +1,35 @@
-# RadarWay — summary (v0.21-hotfix-2)
+# RadarWay — summary (v0.22)
 
-**Artifact (0.21-hotfix-2):** `dist/RadarWay-0.21-hotfix-2-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
-(signed release) and debug `dist/RadarWay-dev-0.21-hotfix-2.apk`;
-versionName `0.21-hotfix-2` · versionCode 37 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.22):** `dist/RadarWay-0.22-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`
+(signed release) and debug `dist/RadarWay-dev-0.22.apk`;
+versionName `0.22` · versionCode 38 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.22 — Vehicle profile: truck & bus routing (height/weight limits, hazmat, bus access)
+
+- **Settings › Vehicle** (`core/VehicleProfile.kt`, `ui/SettingsScreen.kt` `VehicleSection`):
+  vehicle type — **Car** (unchanged `auto` costing), **Van**, **Truck** (Valhalla `truck`
+  costing with real restrictions) or **Bus** (`bus` costing, bus access on the roads). Choosing
+  a type loads its preset (`VehicleProfile.preset`); Van / Truck expose the dimensions: height
+  1.5–5.0 m, width 1.6–3.0 m, length 3.0–25.0 m, gross weight 1–60 t, axle load 0.5–16 t,
+  axle count 2–8 and a **Hazmat** switch (hazmat restrictions on the way). All values are
+  clamped (`clamped()`) and stored in `AppSettings` (`vehicleType`, `vehicleHeightM`, …, keys in
+  `SettingsCodec`); `settings.vehicleProfile` builds the clamped profile.
+- **Router** (`nav/ValhallaRouter.kt` `vehicle: VehicleProfile`): driving requests use
+  `costing` = the profile's model and send the truck options in
+  `costing_options.truck` (`height, width, length, weight, axle_load, axle_count, hazmat`);
+  Van/Truck use `truck`, Bus uses `bus` (no dimension options — the bus costing has none), a
+  car keeps `auto`. The usual driving options now live in the same block (`use_tolls`,
+  `exclude_tolls`, `shortest`, `use_highways`) and `date_time` is unchanged; walking stays
+  `pedestrian`. The engine binds the profile to the router whenever settings change.
+- **Route screen**: a yellow vehicle chip next to the ROUTES header when a heavy profile is
+  active, e.g. `Truck 4.0 m · 19.0 t` (plus `· hazmat`), `Bus`.
+- **Live-checked against the self-hosted Valhalla 3.9.3** (`valhalla.snassyyy.eu`, no hosting
+  change needed — truck and bus costing were already enabled; the public fallback supports them
+  too): a 4.0 m truck detours around the 3.5 m Avenue Pierre Mendès France ramp in Paris
+  (0.204 km vs 0.081 km for a 3.2 m truck / car), `hazmat` changes Paris→Sens routing (119.6 km
+  vs 127.6 km), `exclude_tolls` + `shortest` and `date_time` are accepted with `truck`/`bus`.
+- 15 new tests (8 `VehicleProfileTest`, 5 router request-JSON tests, 2 `SettingsCodecTest`) →
+  818 total, 63 suites. Not tested on a real truck/bus drive.
 
 ## v0.21-hotfix-2 — hotfix (fuel popup only when relevant; bigger, fixed-size map plates)
 

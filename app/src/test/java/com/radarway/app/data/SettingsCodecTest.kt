@@ -296,4 +296,58 @@ class SettingsCodecTest {
         assertEquals(12, settingsFromJson("""{"fuelLongTripHours":99}""").fuelLongTripHours)
         assertEquals(3, settingsFromJson("""{"fuelLongTripHours":"abc"}""").fuelLongTripHours)
     }
+
+    @Test
+    fun vehicleProfile_roundTripAndDefaults() {
+        val defaults = AppSettings()
+        assertEquals("car", defaults.vehicleType)
+        assertEquals("auto", defaults.vehicleProfile.costing)
+        assertFalse(defaults.vehicleHazmat)
+
+        val truck = AppSettings(
+            vehicleType = "truck",
+            vehicleHeightM = 4.2,
+            vehicleWidthM = 2.6,
+            vehicleLengthM = 16.5,
+            vehicleWeightT = 26.0,
+            vehicleAxleLoadT = 12.0,
+            vehicleAxleCount = 4,
+            vehicleHazmat = true
+        )
+        val decoded = settingsFromJson(truck.toJson())
+        assertEquals("truck", decoded.vehicleType)
+        assertEquals(4.2, decoded.vehicleHeightM, 1e-9)
+        assertEquals(2.6, decoded.vehicleWidthM, 1e-9)
+        assertEquals(16.5, decoded.vehicleLengthM, 1e-9)
+        assertEquals(26.0, decoded.vehicleWeightT, 1e-9)
+        assertEquals(12.0, decoded.vehicleAxleLoadT, 1e-9)
+        assertEquals(4, decoded.vehicleAxleCount)
+        assertTrue(decoded.vehicleHazmat)
+        val profile = decoded.vehicleProfile
+        assertEquals(com.radarway.app.core.VehicleType.TRUCK, profile.type)
+        assertEquals("truck", profile.costing)
+        assertTrue(profile.usesTruckDimensions)
+        assertTrue(profile.hazmat)
+    }
+
+    @Test
+    fun vehicleSettings_areClampedAndForgiving() {
+        val wild = settingsFromJson(
+            """{"vehicleType":"spaceship","vehicleHeightM":99,"vehicleWidthM":0.1,"vehicleLengthM":-5,""" +
+                """"vehicleWeightT":500,"vehicleAxleLoadT":-1,"vehicleAxleCount":99,"vehicleHazmat":"yes"}"""
+        )
+        // Unknown vehicle type → car; out-of-range numbers clamped to the bounds.
+        assertEquals("car", wild.vehicleType)
+        assertEquals(com.radarway.app.core.VehicleProfile.MAX_HEIGHT_M, wild.vehicleHeightM, 1e-9)
+        assertEquals(com.radarway.app.core.VehicleProfile.MIN_WIDTH_M, wild.vehicleWidthM, 1e-9)
+        assertEquals(com.radarway.app.core.VehicleProfile.MIN_LENGTH_M, wild.vehicleLengthM, 1e-9)
+        assertEquals(com.radarway.app.core.VehicleProfile.MAX_WEIGHT_T, wild.vehicleWeightT, 1e-9)
+        assertEquals(com.radarway.app.core.VehicleProfile.MIN_AXLE_LOAD_T, wild.vehicleAxleLoadT, 1e-9)
+        assertEquals(com.radarway.app.core.VehicleProfile.MAX_AXLE_COUNT, wild.vehicleAxleCount)
+        assertFalse(wild.vehicleHazmat)
+
+        val bus = settingsFromJson("""{"vehicleType":"BUS"}""")
+        assertEquals("bus", bus.vehicleType)
+        assertEquals("bus", bus.vehicleProfile.costing)
+    }
 }

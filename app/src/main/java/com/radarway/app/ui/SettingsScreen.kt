@@ -80,6 +80,8 @@ import com.radarway.app.core.DriverProfile
 import com.radarway.app.core.DriverProfileStats
 import com.radarway.app.core.FuelType
 import com.radarway.app.core.ProximityLevel
+import com.radarway.app.core.VehicleProfile
+import com.radarway.app.core.VehicleType
 import com.radarway.app.data.FUEL_LONG_TRIP_MAX_HOURS
 import com.radarway.app.data.FUEL_LONG_TRIP_MIN_HOURS
 import com.radarway.app.data.PoiIndexDownloadState
@@ -89,6 +91,7 @@ import com.radarway.app.nav.PoiIndexStatus
 import com.radarway.app.sabre.InstalledPlugin
 import com.radarway.app.sabre.PluginInfo
 import com.radarway.app.sabre.SabreStatus
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MIN_BEEP_DISTANCE_M = 50
@@ -171,6 +174,7 @@ fun SettingsScreen(
             "drivingScore" to false,
             "fuel" to false,
             "myCar" to false,
+            "vehicle" to false,
             "nav" to false,
             "music" to false,
             "location" to false,
@@ -296,6 +300,20 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.onTertiaryContainer
                     ) {
                         MyCarSection(settings, onSetting)
+                    }
+                }
+
+                item(key = "vehicle") {
+                    SettingsCategoryCard(
+                        title = "Vehicle",
+                        subtitle = "Truck & bus routing profile",
+                        glyph = "TRUCK",
+                        expanded = expanded["vehicle"] == true,
+                        onToggle = { toggle("vehicle") },
+                        container = MaterialTheme.colorScheme.primaryContainer,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) {
+                        VehicleSection(settings, onSetting)
                     }
                 }
 
@@ -1132,6 +1150,147 @@ private fun MyCarSection(settings: AppSettings, onSetting: (AppSettings) -> Unit
             )
         }
     }
+}
+
+/**
+ * Routing profile: vehicle type, then the truck dimensions and hazmat flag for the types whose
+ * costing (truck) actually takes them: van and truck. Choosing a type applies its preset.
+ */
+@Composable
+private fun VehicleSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+    val current = VehicleType.fromCode(settings.vehicleType)
+    Section(title = "Vehicle type") {
+        VehicleType.entries.forEach { type ->
+            RadioOptionRow(
+                label = type.label,
+                selected = current == type,
+                onClick = {
+                    if (type != current) {
+                        val preset = VehicleProfile.preset(type)
+                        onSetting(
+                            settings.copy(
+                                vehicleType = type.code,
+                                vehicleHeightM = preset.heightM,
+                                vehicleWidthM = preset.widthM,
+                                vehicleLengthM = preset.lengthM,
+                                vehicleWeightT = preset.weightT,
+                                vehicleAxleLoadT = preset.axleLoadT,
+                                vehicleAxleCount = preset.axleCount,
+                                vehicleHazmat = if (type == VehicleType.VAN || type == VehicleType.TRUCK) {
+                                    settings.vehicleHazmat
+                                } else {
+                                    false
+                                }
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+    if (current == VehicleType.VAN || current == VehicleType.TRUCK) {
+        Section(title = "Dimensions") {
+            VehicleDimensionRow(
+                label = "Height",
+                value = settings.vehicleHeightM,
+                step = VehicleProfile.HEIGHT_STEP_M,
+                min = VehicleProfile.MIN_HEIGHT_M,
+                max = VehicleProfile.MAX_HEIGHT_M,
+                format = "%.1f m",
+                onValueChange = { onSetting(settings.copy(vehicleHeightM = it)) }
+            )
+            VehicleDimensionRow(
+                label = "Width",
+                value = settings.vehicleWidthM,
+                step = VehicleProfile.WIDTH_STEP_M,
+                min = VehicleProfile.MIN_WIDTH_M,
+                max = VehicleProfile.MAX_WIDTH_M,
+                format = "%.2f m",
+                onValueChange = { onSetting(settings.copy(vehicleWidthM = it)) }
+            )
+            VehicleDimensionRow(
+                label = "Length",
+                value = settings.vehicleLengthM,
+                step = VehicleProfile.LENGTH_STEP_M,
+                min = VehicleProfile.MIN_LENGTH_M,
+                max = VehicleProfile.MAX_LENGTH_M,
+                format = "%.1f m",
+                onValueChange = { onSetting(settings.copy(vehicleLengthM = it)) }
+            )
+            VehicleDimensionRow(
+                label = "Weight",
+                value = settings.vehicleWeightT,
+                step = VehicleProfile.WEIGHT_STEP_T,
+                min = VehicleProfile.MIN_WEIGHT_T,
+                max = VehicleProfile.MAX_WEIGHT_T,
+                format = "%.1f t",
+                onValueChange = { onSetting(settings.copy(vehicleWeightT = it)) }
+            )
+            VehicleDimensionRow(
+                label = "Axle load",
+                value = settings.vehicleAxleLoadT,
+                step = VehicleProfile.AXLE_LOAD_STEP_T,
+                min = VehicleProfile.MIN_AXLE_LOAD_T,
+                max = VehicleProfile.MAX_AXLE_LOAD_T,
+                format = "%.1f t",
+                onValueChange = { onSetting(settings.copy(vehicleAxleLoadT = it)) }
+            )
+            StepperRow(
+                label = "Axles",
+                valueText = "${settings.vehicleAxleCount}",
+                canDecrement = settings.vehicleAxleCount > VehicleProfile.MIN_AXLE_COUNT,
+                canIncrement = settings.vehicleAxleCount < VehicleProfile.MAX_AXLE_COUNT,
+                onDecrement = {
+                    onSetting(
+                        settings.copy(
+                            vehicleAxleCount = (settings.vehicleAxleCount - 1)
+                                .coerceIn(VehicleProfile.MIN_AXLE_COUNT, VehicleProfile.MAX_AXLE_COUNT)
+                        )
+                    )
+                },
+                onIncrement = {
+                    onSetting(
+                        settings.copy(
+                            vehicleAxleCount = (settings.vehicleAxleCount + 1)
+                                .coerceIn(VehicleProfile.MIN_AXLE_COUNT, VehicleProfile.MAX_AXLE_COUNT)
+                        )
+                    )
+                }
+            )
+        }
+        Section(title = "Load") {
+            SwitchRow("Hazmat", settings.vehicleHazmat) {
+                onSetting(settings.copy(vehicleHazmat = it))
+            }
+        }
+    }
+}
+
+/** [StepperRow] for a stepped double setting: snaps onto the step grid and stays in bounds. */
+@Composable
+private fun VehicleDimensionRow(
+    label: String,
+    value: Double,
+    step: Double,
+    min: Double,
+    max: Double,
+    format: String,
+    onValueChange: (Double) -> Unit
+) {
+    val stepBy: (Double) -> Unit = { delta ->
+        if (value.isFinite()) {
+            val next = VehicleProfile.snap(value + delta, step).coerceIn(min, max)
+            if (next.isFinite()) onValueChange(next)
+        }
+    }
+    StepperRow(
+        label = label,
+        valueText = String.format(Locale.ROOT, format, value),
+        canDecrement = value > min + 1e-9,
+        canIncrement = value < max - 1e-9,
+        onDecrement = { stepBy(-step) },
+        onIncrement = { stepBy(step) }
+    )
 }
 
 /** Route-planning defaults also editable from the Navigate screen. */

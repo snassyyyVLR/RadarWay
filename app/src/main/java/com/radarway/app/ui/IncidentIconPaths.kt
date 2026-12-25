@@ -87,7 +87,7 @@ internal object IncidentIconPaths {
     )
 }
 
-/** Stroke glyphs for HUD buttons (Lucide, ISC licence). Keys: NAVIGATE, SETTINGS, RECENTER, REPORT. */
+/** Stroke glyphs for HUD buttons (Lucide, ISC licence). Keys: NAVIGATE, SETTINGS, RECENTER, REPORT, TRUCK. */
 internal object AppGlyphPaths {
     val BY_NAME: Map<String, List<IconPath>> = mapOf(
         "NAVIGATE" to listOf(IconPath("M3 11L22 2L13 21L11 13L3 11Z")),
@@ -111,6 +111,13 @@ internal object AppGlyphPaths {
         "CHECK" to listOf(IconPath("M20 6 9 17l-5-5")),
         "TROPHY" to listOf(IconPath("M6 9H4.5a2.5 2.5 0 0 1 0-5H6"), IconPath("M18 9h1.5a2.5 2.5 0 0 0 0-5H18"), IconPath("M4 22h16"), IconPath("M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"), IconPath("M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"), IconPath("M18 2H6v7a6 6 0 0 0 12 0V2Z")),
         "FUEL" to listOf(IconPath("M3 22h12"), IconPath("M4 9h10"), IconPath("M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"), IconPath("M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V9.83a2 2 0 0 0-.59-1.42L18 5")),
-        "CAR" to listOf(IconPath("M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"), IconPath("M9 17h6"), IconPath("M5 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0"), IconPath("M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0"))
+        "CAR" to listOf(IconPath("M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"), IconPath("M9 17h6"), IconPath("M5 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0"), IconPath("M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0")),
+        "TRUCK" to listOf(
+            IconPath("M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"),
+            IconPath("M15 18H9"),
+            IconPath("M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"),
+            IconPath("M5 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0"),
+            IconPath("M15 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0")
+        )
     )
 }

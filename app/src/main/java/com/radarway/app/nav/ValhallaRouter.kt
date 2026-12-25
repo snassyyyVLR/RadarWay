@@ -1,6 +1,7 @@
 package com.radarway.app.nav
 
 import com.radarway.app.core.LatLon
+import com.radarway.app.core.VehicleProfile
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -57,6 +58,14 @@ class ValhallaRouter(
      * to the "Traffic-aware routing" Settings switch (AppSettings.trafficAwareRouting).
      */
     var trafficAware: Boolean = true
+
+    /**
+     * Vehicle profile of driving routes (Settings › Vehicle): a car uses the `auto` costing, a
+     * van / truck the `truck` costing with its height / width / length / weight / axle limits
+     * (and hazmat restrictions when set), a bus the `bus` costing (bus access on the roads).
+     * Walking trips always use `pedestrian`.
+     */
+    var vehicle: VehicleProfile = VehicleProfile()
 
     /**
      * Requests routes for [query] and returns every distinct candidate: the primary trip first,
@@ -191,9 +200,11 @@ class ValhallaRouter(
         }
 
         val driving = query.mode == TravelMode.DRIVING
+        val profile = if (driving) vehicle else VehicleProfile()
+        val costing = if (driving) profile.costing else "pedestrian"
         val root = JSONObject()
         root.put("locations", locations)
-        root.put("costing", if (driving) "auto" else "pedestrian")
+        root.put("costing", costing)
 
         // Avoid reported road closures on the path: Valhalla's `exclude_locations` takes an array
         // of {lat, lon} points and routes around the road at each point (verified against the
@@ -221,18 +232,29 @@ class ValhallaRouter(
                 // live traffic speeds (whenever the graph or the traffic overlay has them).
                 root.put("date_time", JSONObject().put("type", 1).put("value", departAt))
             }
-            val auto = JSONObject()
+            val options = JSONObject()
             if (query.avoidTolls) {
-                auto.put("use_tolls", 0.0)
+                options.put("use_tolls", 0.0)
                 // Hard exclusion keeps toll roads out entirely; some Valhalla deployments reject
                 // the option, so the caller can retry with only the soft preference.
-                if (hardExcludeTolls) auto.put("exclude_tolls", true)
+                if (hardExcludeTolls) options.put("exclude_tolls", true)
             }
-            if (shortest) auto.put("shortest", true)
-            if (useHighways != null) auto.put("use_highways", useHighways)
-            if (auto.length() > 0) {
+            if (shortest) options.put("shortest", true)
+            if (useHighways != null) options.put("use_highways", useHighways)
+            // Truck costing: the vehicle dimensions make Valhalla respect height / width / length
+            // limits, weight and axle limits and hazmat restrictions on the way.
+            if (profile.usesTruckDimensions) {
+                options.put("height", profile.heightM)
+                options.put("width", profile.widthM)
+                options.put("length", profile.lengthM)
+                options.put("weight", profile.weightT)
+                options.put("axle_load", profile.axleLoadT)
+                options.put("axle_count", profile.axleCount)
+                if (profile.hazmat) options.put("hazmat", true)
+            }
+            if (options.length() > 0) {
                 val costingOptions = JSONObject()
-                costingOptions.put("auto", auto)
+                costingOptions.put(costing, options)
                 root.put("costing_options", costingOptions)
             }
         }

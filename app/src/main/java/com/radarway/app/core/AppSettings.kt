@@ -268,8 +268,37 @@ data class AppSettings(
      * first among the enabled fuel types and drives the map label; Electric hides the fuel popup
      * and the map prices.
      */
-    val carEnergy: String = CarEnergy.NOT_SET.code
+    val carEnergy: String = CarEnergy.NOT_SET.code,
+    /**
+     * Vehicle profile used for routing: a [VehicleType] code (car, van, truck, bus). Van / Truck
+     * route with Valhalla's `truck` costing and the dimensions below; Bus with the `bus` costing.
+     */
+    val vehicleType: String = VehicleType.CAR.code,
+    /** Truck / van height in metres (bridge and tunnel clearances). */
+    val vehicleHeightM: Double = VehicleProfile.preset(VehicleType.TRUCK).heightM,
+    val vehicleWidthM: Double = VehicleProfile.preset(VehicleType.TRUCK).widthM,
+    val vehicleLengthM: Double = VehicleProfile.preset(VehicleType.TRUCK).lengthM,
+    /** Maximum gross weight in metric tons. */
+    val vehicleWeightT: Double = VehicleProfile.preset(VehicleType.TRUCK).weightT,
+    /** Maximum axle load in metric tons. */
+    val vehicleAxleLoadT: Double = VehicleProfile.preset(VehicleType.TRUCK).axleLoadT,
+    val vehicleAxleCount: Int = VehicleProfile.preset(VehicleType.TRUCK).axleCount,
+    /** Truck / van carries hazardous materials (hazmat restrictions apply). */
+    val vehicleHazmat: Boolean = false
 ) {
+    /** The routing profile built from the vehicle settings, clamped to their bounds. */
+    val vehicleProfile: VehicleProfile
+        get() = VehicleProfile(
+            type = VehicleType.fromCode(vehicleType),
+            heightM = vehicleHeightM,
+            widthM = vehicleWidthM,
+            lengthM = vehicleLengthM,
+            weightT = vehicleWeightT,
+            axleLoadT = vehicleAxleLoadT,
+            axleCount = vehicleAxleCount,
+            hazmat = vehicleHazmat
+        ).clamped()
+
     /**
      * Spoken-directions mode shown in the map's "Spoken directions" sheet, derived from the
      * voice switches: Normal (directions + alerts), Less chatty (directions with fewer cues),

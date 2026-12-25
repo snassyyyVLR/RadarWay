@@ -1023,6 +1023,20 @@ fun NavigationScreen(
                             ) {
                                 RWSectionLabel("ROUTES")
                                 Spacer(Modifier.weight(1f))
+                                val vehicleLabel = if (currentPlan.mode == TravelMode.DRIVING) {
+                                    settings.vehicleProfile.summaryLabel()
+                                } else {
+                                    null
+                                }
+                                if (vehicleLabel != null) {
+                                    RWChip(
+                                        text = vehicleLabel,
+                                        container = MaterialTheme.colorScheme.tertiaryContainer,
+                                        content = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        emphasised = true
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 val count = currentPlan.options.size
                                 Text(
                                     text = "$count option${if (count == 1) "" else "s"} · " +

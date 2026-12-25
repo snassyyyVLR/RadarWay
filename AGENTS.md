@@ -56,6 +56,14 @@ Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
   `rw_fuel` in `map/RadarWayMapController.kt` (`MapMarkers.buildFuelFeatureCollection`), engine
   map fetch loop throttled to 2.5 km / 45 s behind `AppSettings.fuelPriceOnMap`. Settings:
   §Fuel prices + §My Car in `SettingsScreen.kt`.
+- Vehicle profile (0.22): `core/VehicleProfile.kt` (`VehicleType`, `VehicleProfile`,
+  `preset`/`clamped`/`costing`/`usesTruckDimensions`), `AppSettings.vehicleType/vehicleHeightM/…/
+  vehicleHazmat` + `AppSettings.vehicleProfile`; `ValhallaRouter.vehicle` set by a DriveEngine
+  settings collector — car → `auto`, van/truck → `truck` costing with `costing_options.truck`
+  dimensions (`height, width, length, weight, axle_load, axle_count, hazmat`), bus → `bus`
+  costing (no dimensions). Settings › Vehicle section in `SettingsScreen.kt` (`VehicleSection`,
+  glyph `TRUCK`); route screen shows the profile chip in the ROUTES header. Live Valhalla 3.9.3
+  supports truck/bus costing as-is (no hosting change).
 - `docs/SUMMARY.md` is the running changelog / state of the prototype: update it with every build.
 
 ## Building from a sibling clone (DSH Windows sandbox)

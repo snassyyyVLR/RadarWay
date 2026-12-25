@@ -1150,6 +1150,25 @@ class DriveEngine(context: Context) {
             }
         }
 
+        // Vehicle profile (Settings › Vehicle): car → auto costing, van/truck → truck costing with
+        // the vehicle dimensions, bus → bus costing. Applied to every driving route request.
+        scope.launch {
+            try {
+                settingsStore.settings
+                    .map { it.vehicleProfile }
+                    .distinctUntilChanged()
+                    .collect { profile ->
+                        try {
+                            router.vehicle = profile
+                        } catch (_: Throwable) {
+                        }
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+
         // Voice guidance (TTS, opt-in).
         scope.launch {
             try {

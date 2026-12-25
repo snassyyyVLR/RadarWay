@@ -212,6 +212,89 @@ class ValhallaRouterTest {
         assertEquals("kilometers", json.getJSONObject("directions_options").getString("units"))
     }
 
+    @Test
+    fun buildRequestJson_truckProfile_usesTruckCostingWithDimensions() {
+        val router = ValhallaRouter()
+        router.vehicle = com.radarway.app.core.VehicleProfile(
+            type = com.radarway.app.core.VehicleType.TRUCK,
+            heightM = 4.0, widthM = 2.55, lengthM = 12.0, weightT = 19.0, axleLoadT = 11.5,
+            axleCount = 5, hazmat = true
+        )
+        val json = JSONObject(router.buildRequestJson(drivingQuery, shortest = true, useHighways = 0.35))
+
+        assertEquals("truck", json.getString("costing"))
+        val opts = json.getJSONObject("costing_options").getJSONObject("truck")
+        assertEquals(4.0, opts.getDouble("height"), 1e-9)
+        assertEquals(2.55, opts.getDouble("width"), 1e-9)
+        assertEquals(12.0, opts.getDouble("length"), 1e-9)
+        assertEquals(19.0, opts.getDouble("weight"), 1e-9)
+        assertEquals(11.5, opts.getDouble("axle_load"), 1e-9)
+        assertEquals(5, opts.getInt("axle_count"))
+        assertTrue(opts.getBoolean("hazmat"))
+        // The usual driving options live in the truck block as well.
+        assertEquals(0.0, opts.getDouble("use_tolls"), 1e-9)
+        assertTrue(opts.getBoolean("shortest"))
+        assertEquals(0.35, opts.getDouble("use_highways"), 1e-9)
+        assertFalse(json.getJSONObject("costing_options").has("auto"))
+    }
+
+    @Test
+    fun buildRequestJson_vanAndTruckWithoutHazmat_omitsHazmatOption() {
+        val router = ValhallaRouter()
+        router.vehicle = com.radarway.app.core.VehicleProfile(
+            type = com.radarway.app.core.VehicleType.VAN, heightM = 2.2, weightT = 3.5, hazmat = false
+        )
+        val json = JSONObject(router.buildRequestJson(drivingQuery.copy(avoidTolls = false), shortest = false, useHighways = null))
+
+        assertEquals("truck", json.getString("costing"))
+        val opts = json.getJSONObject("costing_options").getJSONObject("truck")
+        assertEquals(2.2, opts.getDouble("height"), 1e-9)
+        assertFalse(opts.has("hazmat"))
+        assertFalse(opts.has("use_tolls"))
+    }
+
+    @Test
+    fun buildRequestJson_busProfile_usesBusCostingWithoutDimensions() {
+        val router = ValhallaRouter()
+        router.vehicle = com.radarway.app.core.VehicleProfile(
+            type = com.radarway.app.core.VehicleType.BUS, heightM = 3.2, weightT = 19.0
+        )
+        val json = JSONObject(router.buildRequestJson(drivingQuery, shortest = false, useHighways = null))
+
+        assertEquals("bus", json.getString("costing"))
+        val opts = json.getJSONObject("costing_options").getJSONObject("bus")
+        assertFalse(opts.has("height"))
+        assertFalse(opts.has("weight"))
+        assertEquals(0.0, opts.getDouble("use_tolls"), 1e-9)
+    }
+
+    @Test
+    fun buildRequestJson_carProfile_keepsAutoCosting() {
+        val router = ValhallaRouter()
+        router.vehicle = com.radarway.app.core.VehicleProfile(type = com.radarway.app.core.VehicleType.CAR)
+        val json = JSONObject(router.buildRequestJson(drivingQuery, shortest = false, useHighways = null))
+
+        assertEquals("auto", json.getString("costing"))
+        assertTrue(json.getJSONObject("costing_options").has("auto"))
+        assertFalse(json.getJSONObject("costing_options").has("truck"))
+    }
+
+    @Test
+    fun buildRequestJson_walking_keepsPedestrianEvenWithTruckProfile() {
+        val router = ValhallaRouter()
+        router.vehicle = com.radarway.app.core.VehicleProfile(type = com.radarway.app.core.VehicleType.TRUCK)
+        val walking = RouteQuery(
+            origin = LatLon(48.8566, 2.3522),
+            stops = listOf(LatLon(48.87, 2.33)),
+            mode = TravelMode.WALKING,
+            avoidTolls = true
+        )
+        val json = JSONObject(router.buildRequestJson(walking, shortest = false, useHighways = null))
+
+        assertEquals("pedestrian", json.getString("costing"))
+        assertFalse(json.has("costing_options"))
+    }
+
     // ---------------------------------------------------------------------------------------
     // parseRouteResponse / parseTrip
     // ---------------------------------------------------------------------------------------

@@ -6,6 +6,8 @@ import com.radarway.app.core.CarEnergy
 import com.radarway.app.core.DirectionsLanguage
 import com.radarway.app.core.FuelType
 import com.radarway.app.core.ThemeMode
+import com.radarway.app.core.VehicleProfile
+import com.radarway.app.core.VehicleType
 import com.radarway.app.nav.EtaCalibration
 import org.json.JSONArray
 import org.json.JSONException
@@ -88,6 +90,14 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_FUEL_PRICE_ON_MAP, fuelPriceOnMap)
     obj.put(KEY_FUEL_LONG_TRIP_HOURS, fuelLongTripHours)
     obj.put(KEY_CAR_ENERGY, carEnergy)
+    obj.put(KEY_VEHICLE_TYPE, vehicleType)
+    obj.put(KEY_VEHICLE_HEIGHT, vehicleHeightM)
+    obj.put(KEY_VEHICLE_WIDTH, vehicleWidthM)
+    obj.put(KEY_VEHICLE_LENGTH, vehicleLengthM)
+    obj.put(KEY_VEHICLE_WEIGHT, vehicleWeightT)
+    obj.put(KEY_VEHICLE_AXLE_LOAD, vehicleAxleLoadT)
+    obj.put(KEY_VEHICLE_AXLE_COUNT, vehicleAxleCount)
+    obj.put(KEY_VEHICLE_HAZMAT, vehicleHazmat)
     return obj.toString()
 }
 
@@ -159,7 +169,16 @@ fun settingsFromJson(json: String?): AppSettings {
         fuelPriceOnMap = obj.bool(KEY_FUEL_PRICE_ON_MAP, defaults.fuelPriceOnMap),
         fuelLongTripHours = obj.int(KEY_FUEL_LONG_TRIP_HOURS, defaults.fuelLongTripHours)
             .coerceIn(FUEL_LONG_TRIP_MIN_HOURS, FUEL_LONG_TRIP_MAX_HOURS),
-        carEnergy = CarEnergy.fromCode(obj.nullableText(KEY_CAR_ENERGY)).code
+        carEnergy = CarEnergy.fromCode(obj.nullableText(KEY_CAR_ENERGY)).code,
+        vehicleType = VehicleType.fromCode(obj.nullableText(KEY_VEHICLE_TYPE)).code,
+        vehicleHeightM = obj.doubleClamped(KEY_VEHICLE_HEIGHT, defaults.vehicleHeightM, VehicleProfile.MIN_HEIGHT_M, VehicleProfile.MAX_HEIGHT_M),
+        vehicleWidthM = obj.doubleClamped(KEY_VEHICLE_WIDTH, defaults.vehicleWidthM, VehicleProfile.MIN_WIDTH_M, VehicleProfile.MAX_WIDTH_M),
+        vehicleLengthM = obj.doubleClamped(KEY_VEHICLE_LENGTH, defaults.vehicleLengthM, VehicleProfile.MIN_LENGTH_M, VehicleProfile.MAX_LENGTH_M),
+        vehicleWeightT = obj.doubleClamped(KEY_VEHICLE_WEIGHT, defaults.vehicleWeightT, VehicleProfile.MIN_WEIGHT_T, VehicleProfile.MAX_WEIGHT_T),
+        vehicleAxleLoadT = obj.doubleClamped(KEY_VEHICLE_AXLE_LOAD, defaults.vehicleAxleLoadT, VehicleProfile.MIN_AXLE_LOAD_T, VehicleProfile.MAX_AXLE_LOAD_T),
+        vehicleAxleCount = obj.int(KEY_VEHICLE_AXLE_COUNT, defaults.vehicleAxleCount)
+            .coerceIn(VehicleProfile.MIN_AXLE_COUNT, VehicleProfile.MAX_AXLE_COUNT),
+        vehicleHazmat = obj.bool(KEY_VEHICLE_HAZMAT, defaults.vehicleHazmat)
     )
 }
 
@@ -239,6 +258,20 @@ private const val KEY_FUEL_TYPES_ENABLED = "fuelTypesEnabled"
 private const val KEY_FUEL_PRICE_ON_MAP = "fuelPriceOnMap"
 private const val KEY_FUEL_LONG_TRIP_HOURS = "fuelLongTripHours"
 private const val KEY_CAR_ENERGY = "carEnergy"
+private const val KEY_VEHICLE_TYPE = "vehicleType"
+private const val KEY_VEHICLE_HEIGHT = "vehicleHeightM"
+private const val KEY_VEHICLE_WIDTH = "vehicleWidthM"
+private const val KEY_VEHICLE_LENGTH = "vehicleLengthM"
+private const val KEY_VEHICLE_WEIGHT = "vehicleWeightT"
+private const val KEY_VEHICLE_AXLE_LOAD = "vehicleAxleLoadT"
+private const val KEY_VEHICLE_AXLE_COUNT = "vehicleAxleCount"
+private const val KEY_VEHICLE_HAZMAT = "vehicleHazmat"
+
+/** A finite JSON number clamped to [min]..[max]; anything missing or unreadable gives [fallback]. */
+private fun JSONObject.doubleClamped(key: String, fallback: Double, min: Double, max: Double): Double {
+    val value = if (has(key) && !isNull(key)) optDouble(key, Double.NaN) else Double.NaN
+    return if (value.isFinite()) value.coerceIn(min, max) else fallback
+}
 
 /** Fuel types enabled for the fuel-price display (unknown codes ignored). */
 private fun readFuelTypes(obj: JSONObject, fallback: Set<String>): Set<String> {

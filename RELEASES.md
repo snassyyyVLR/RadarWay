@@ -7,6 +7,27 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.22 — 2026-12-25 (Vehicle profile: truck & bus routing — dimensions, weight/axle limits, hazmat, bus access)
+
+| | |
+|---|---|
+| Release APKs (signed) | `dist/RadarWay-0.22-arm64-v8a.apk` (15 969 261 B, SHA-256 `0BD9449A…C5D44EA7`) · `-armeabi-v7a.apk` (12 543 640 B, `37CD1477…D7E58DA1`) · `-x86_64.apk` (16 555 458 B, `11E8FA8B…93CB2AD8`) · `-universal.apk` (52 831 142 B, `97C78F12…3BB1F31B`) |
+| Debug APK | `dist/RadarWay-dev-0.22.apk` (73 778 136 B, SHA-256 `61C3C32E…48A6835B`) |
+| Package | `com.radarway.app` · versionName `0.22` · versionCode 38 · minSdk 23 · target/compileSdk 36 |
+| Tests | 818 unit tests (63 suites), 0 failed |
+
+- **Settings › Vehicle**: Car / Van / Truck / Bus; presets per type; Van/Truck dimensions (height
+  1.5–5.0 m, width 1.6–3.0 m, length 3–25 m, weight 1–60 t, axle load 0.5–16 t, axle count 2–8)
+  and a Hazmat switch.
+- **Valhalla routing**: car → `auto`; van/truck → `truck` costing with
+  `costing_options.truck {height, width, length, weight, axle_load, axle_count, hazmat}`; bus →
+  `bus` costing. Avoid-tolls / shortest / use-highways and `date_time` ride in the same block;
+  walking stays `pedestrian`. Route screen shows a vehicle chip (`Truck 4.0 m · 19.0 t`).
+- Live-checked on the self-hosted Valhalla 3.9.3: a 4.0 m truck detours around the 3.5 m
+  Avenue Pierre Mendès France ramp in Paris (0.204 km vs 0.081 km for a 3.2 m truck/car),
+  hazmat changes Paris→Sens routing (119.6 vs 127.6 km), truck/bus options accepted by the
+  public fallback too. No hosting change needed.
+
 ## 0.21-hotfix-2 — 2026-12-24 (hotfix: fuel popup only when relevant; bigger fixed-size map plates)
 
 | | |
