@@ -133,6 +133,40 @@ class SqlitePoiIndex private constructor(
         runCatching { db.close() }
     }
 
+    override suspend fun openingHoursNear(near: LatLon, radiusMeters: Double): String? =
+        withContext(Dispatchers.IO) {
+            if (!near.lat.isFinite() || !near.lon.isFinite() ||
+                !radiusMeters.isFinite() || radiusMeters <= 0.0
+            ) {
+                return@withContext null
+            }
+            val box = PoiIndexQueries.bboxAround(near, radiusMeters)
+            val args = arrayOf(
+                box.minLat.toString(), box.maxLat.toString(),
+                box.minLon.toString(), box.maxLon.toString(),
+                OPENING_HOURS_CANDIDATES.toString()
+            )
+            val sql = if (useRTree) {
+                PoiIndexQueries.SQL_OPENING_HOURS_NEAR_RTREE
+            } else {
+                PoiIndexQueries.SQL_OPENING_HOURS_NEAR
+            }
+            val candidates = lock.withLock {
+                db.rawQuery(sql, args).use { c ->
+                    val out = ArrayList<PoiIndexQueries.OpeningHoursCandidate>()
+                    while (c.moveToNext()) {
+                        out += PoiIndexQueries.OpeningHoursCandidate(
+                            lat = c.getDouble(0),
+                            lon = c.getDouble(1),
+                            tags = c.getString(2) ?: ""
+                        )
+                    }
+                    out
+                }
+            }
+            PoiIndexQueries.nearestOpeningHours(candidates, near, radiusMeters)
+        }
+
     // -- internals --------------------------------------------------------------------------------
 
     private data class Row(
@@ -207,6 +241,9 @@ class SqlitePoiIndex private constructor(
 
         /** Default location under the app's files dir: `files/poi/poi-index.db`. */
         const val DB_RELATIVE_PATH = "poi/poi-index.db"
+
+        /** Rows kept from [PoiIndexQueries.SQL_OPENING_HOURS_NEAR_RTREE] before the nearest is chosen. */
+        const val OPENING_HOURS_CANDIDATES = 24
 
         /**
          * Opens [file] read-only and validates it: `PRAGMA user_version == SCHEMA_VERSION`,

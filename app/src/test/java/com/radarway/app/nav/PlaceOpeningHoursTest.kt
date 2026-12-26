@@ -1,5 +1,6 @@
 package com.radarway.app.nav
 
+import com.radarway.app.core.LatLon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,5 +38,21 @@ class PlaceOpeningHoursTest {
         assertTrue(PoiIndexQueries.SELECT_COLUMNS.contains("p.tags"))
         assertEquals(7, PoiIndexQueries.COL_TAGS)
         assertTrue(PoiIndexQueries.categoryRadiusSql(1, false).contains(PoiIndexQueries.SELECT_COLUMNS))
+    }
+
+    @Test
+    fun nearestOpeningHours_picksTheClosestCandidateWithinRadius() {
+        val near = LatLon(48.85, 2.35)
+        val candidates = listOf(
+            PoiIndexQueries.OpeningHoursCandidate(48.86, 2.35, """{"opening_hours":"Mo-Fr 09:00-18:00"}"""),
+            PoiIndexQueries.OpeningHoursCandidate(48.8502, 2.35, """{"opening_hours":"24/7"}"""),
+            PoiIndexQueries.OpeningHoursCandidate(48.85, 2.35, """{"name":"no hours"}""")
+        )
+        assertEquals("24/7", PoiIndexQueries.nearestOpeningHours(candidates, near, 100.0))
+        assertNull(PoiIndexQueries.nearestOpeningHours(candidates, near, 10.0))
+        assertNull(PoiIndexQueries.nearestOpeningHours(emptyList(), near, 100.0))
+        assertNull(PoiIndexQueries.nearestOpeningHours(candidates, LatLon(Double.NaN, 2.35), 100.0))
+        assertTrue(PoiIndexQueries.SQL_OPENING_HOURS_NEAR_RTREE.contains("opening_hours"))
+        assertTrue(PoiIndexQueries.SQL_OPENING_HOURS_NEAR.contains("p.tags"))
     }
 }

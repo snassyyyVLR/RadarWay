@@ -177,4 +177,44 @@ class TrafficTest {
         assertEquals(48.699, data.segment(n - 1).points[0].lat, 1e-9)
         assertEquals(3, data.segment(n - 1).points.size)
     }
+
+    @Test
+    fun trafficClient_cachesTheGzipSheetAndReadsItBackOffline() {
+        val json = """{"generated_at":1700000000,"segments":[
+            {"r":0.9,"p":[[48.85,2.35],[48.86,2.36]]},
+            {"r":0.2,"p":[[48.80,2.30],[48.81,2.31]]}
+        ]}"""
+        val gz = java.io.ByteArrayOutputStream().also { bos ->
+            java.util.zip.GZIPOutputStream(bos).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+        }.toByteArray()
+        val dir = java.nio.file.Files.createTempDirectory("rw-traffic-cache").toFile()
+        try {
+            val cache = java.io.File(dir, "traffic-sheet.json.gz")
+            kotlinx.coroutines.runBlocking {
+                val client = TrafficClient(
+                    openSheetStream = { java.io.ByteArrayInputStream(gz) },
+                    cacheFile = cache
+                )
+                val data = client.sheet()!!
+                assertEquals(2, data.segmentCount)
+                assertTrue(cache.isFile)
+
+                // Next run offline: the cached gz is parsed without any network call.
+                val offline = TrafficClient(
+                    openSheetStream = { throw java.io.IOException("offline") },
+                    cacheFile = cache
+                )
+                val cached = offline.cachedSheet()!!
+                assertEquals(2, cached.segmentCount)
+                assertEquals(1700000000L, cached.generatedAt)
+                assertNull(offline.sheet())
+                // A corrupt cache is dropped, never crashes.
+                cache.writeText("not gzip")
+                assertNull(offline.cachedSheet())
+                assertTrue(!cache.exists())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

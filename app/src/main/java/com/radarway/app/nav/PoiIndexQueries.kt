@@ -535,4 +535,55 @@ object PoiIndexQueries {
 
     /** See [SQL_SEARCH_BY_NAME]; always includes the LIKE clause and never a category join. */
     fun searchByNameSql(): String = SQL_SEARCH_BY_NAME
+
+    /**
+     * Candidates for [openingHoursNear]: POIs inside one bounding box whose whitelisted `tags`
+     * JSON mentions `opening_hours`. Returns `p.lat, p.lon, p.tags` (columns 0, 1, 2).
+     *
+     * Bind order: `minLat`, `maxLat`, `minLon`, `maxLon`, then `limit`.
+     */
+    const val SQL_OPENING_HOURS_NEAR_RTREE: String =
+        "SELECT p.lat, p.lon, p.tags " +
+            "FROM pois_rtree r " +
+            "JOIN pois p ON p.id = r.id " +
+            "WHERE $RTREE_RANGE_CLAUSE " +
+            "AND p.tags LIKE '%opening_hours%' " +
+            "LIMIT ?"
+
+    /** Fallback of [SQL_OPENING_HOURS_NEAR_RTREE] without R*Tree (same columns and bind order). */
+    const val SQL_OPENING_HOURS_NEAR: String =
+        "SELECT p.lat, p.lon, p.tags " +
+            "FROM pois p " +
+            "WHERE $RANGE_CLAUSE " +
+            "AND p.tags LIKE '%opening_hours%' " +
+            "LIMIT ?"
+
+    /** One candidate row of [SQL_OPENING_HOURS_NEAR_RTREE]: coordinates + tags JSON. */
+    data class OpeningHoursCandidate(val lat: Double, val lon: Double, val tags: String)
+
+    /**
+     * Opening hours of the candidate closest to [near], kept only when it lies within
+     * [radiusMeters]; null when none is that close or none carries a usable `opening_hours`.
+     */
+    fun nearestOpeningHours(
+        candidates: List<OpeningHoursCandidate>,
+        near: LatLon,
+        radiusMeters: Double
+    ): String? {
+        if (!near.lat.isFinite() || !near.lon.isFinite() || !radiusMeters.isFinite() || radiusMeters <= 0.0) {
+            return null
+        }
+        var best: String? = null
+        var bestDistance = Double.POSITIVE_INFINITY
+        for (c in candidates) {
+            if (!c.lat.isFinite() || !c.lon.isFinite()) continue
+            val hours = com.radarway.app.core.OpeningHours.fromTags(c.tags) ?: continue
+            val d = Geo.distanceMeters(near, LatLon(c.lat, c.lon))
+            if (d <= radiusMeters && d < bestDistance) {
+                bestDistance = d
+                best = hours
+            }
+        }
+        return best
+    }
 }

@@ -64,6 +64,9 @@ class ManagedPoiIndex(private val file: File) : PoiIndex {
         limit: Int
     ): List<Place> = current()?.searchByName(text, near, radiusMeters, limit) ?: emptyList()
 
+    override suspend fun openingHoursNear(near: LatLon, radiusMeters: Double): String? =
+        current()?.openingHoursNear(near, radiusMeters)
+
     /** Forgets the cached handle (the next call re-opens the file). */
     @Synchronized
     fun invalidate() {

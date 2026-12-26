@@ -7,6 +7,34 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.25-hotfix-1 — 2026-12-26 (purple control zones · opening hours like fuel prices · no walking snap · instant traffic)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.25-hotfix-1-arm64-v8a.apk` (16 002 037 B, `D55961DA…73A4561E`) · `-armeabi-v7a.apk` (12 576 415 B, `CE5A9961…85982B04`) · `-x86_64.apk` (16 588 236 B, `65681B42…F2E4F31F`) · `-universal.apk` (52 863 914 B, `CF742351…E910F636`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.25-hotfix-1-legal-arm64-v8a.apk` (16 653 612 B, `B0F9E76A…74B67652`) · `-legal-armeabi-v7a.apk` (13 228 002 B, `0D9DC52F…6B23EF3B`) · `-legal-x86_64.apk` (17 239 817 B, `2A3474F0…4B5F81DB`) · `-legal-universal.apk` (53 515 502 B, `39E763C3…AEA1A991`) |
+| Debug APKs | `dist/RadarWay-dev-0.25-hotfix-1.apk` (73 860 081 B, `62CC6EDD…283ECFA5`) · `dist/RadarWay-legal-dev-0.25-hotfix-1.apk` (74 643 839 B, `89C9692C…298203F5`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.25-hotfix-1` · versionCode 42 · minSdk 23 · target/compileSdk 36 |
+| Tests | 863 unit tests (71 suites) per edition, 0 failed |
+
+- **Control zones are purple** (was amber, which read as a road colour): day `#8B3FD9`, night
+  `#C084FC`, opacity 0.55 / 0.5, still below the base labels, the route and the markers.
+- **Opening hours now show everywhere they exist**: the remote geocoders (Photon / Nominatim)
+  never ship `opening_hours`, so 0.25 only showed theirs for category searches answered by the
+  offline index. `PoiIndex.openingHoursNear(near, radius)` backfills every search result within
+  60 m from the nearest tagged POI in the index, and the chosen destination gets an
+  `OpeningHoursCard` on the route planner (same Signage plate as the destination fuel prices,
+  new `CLOCK` glyph) for a tagged POI within 80 m.
+- **No road snapping at walking pace**: free-mode cursor snapping now requires ≥ 12 km/h; the
+  walking-navigation cursor was already unsnapped.
+- **Traffic colours load without moving**: the previously downloaded sheet is cached in the app
+  cache and parsed/drawn first (no network wait, no GPS update needed); while no sheet is loaded
+  yet the loop polls the manifest every 15 s and ticks every 3 s (was 20 s tick / 2 min gate,
+  which only re-triggered on a location update). Traffic lines wider and more opaque
+  (3.5 / 6 / 8.5 px at z10 / 14 / 17, opacity 0.9 / 0.85).
+- Traffic data coverage (server side, unchanged): France-wide on motorways / trunk / primary
+  roads (`france-z8`), secondary + tertiary only around Sens / Yonne (`yonne-z10`).
+
 ## 0.25 — 2026-12-26 (traffic colours fixed · clean control zones · vehicle speed limits · opening hours · walking mode)
 
 | | |

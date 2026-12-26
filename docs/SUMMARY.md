@@ -1,11 +1,33 @@
-# RadarWay — summary (v0.25)
+# RadarWay — summary (v0.25-hotfix-1)
 
-**Artifact (0.25):** two editions, same code base —
-`dist/RadarWay-0.25-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug `dist/RadarWay-dev-0.25.apk`
-(the default **full** build) and
-`dist/RadarWay-0.25-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.25.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.25` · versionCode 41 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.25-hotfix-1):** two editions, same code base —
+`dist/RadarWay-0.25-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.25-hotfix-1.apk` (the default **full** build) and
+`dist/RadarWay-0.25-hotfix-1-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.25-hotfix-1.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.25-hotfix-1` · versionCode 42 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.25-hotfix-1 — purple control zones, opening hours like fuel prices, no walking snap, instant traffic
+
+Hotfix on 0.25 (fixes and tweaks, no new feature surface):
+
+- **Control-zone band is purple** (`RadarWayMapController`: `ZONE_COLOR_DAY` `#8B3FD9`, night
+  `#C084FC`, opacity 0.55 / 0.5) — the amber band read as a road colour. Still below the base
+  labels, the route and the markers.
+- **Opening hours actually appear, fuel-prices style**: the remote geocoders (Photon, Nominatim)
+  never ship `opening_hours`, so the hours only ever showed for category searches answered by
+  the offline index. Now `PoiIndex.openingHoursNear(near, radius)` (`SqlitePoiIndex` +
+  `PoiIndexQueries.SQL_OPENING_HOURS_NEAR[_RTREE]`, nearest tagged POI within the radius)
+  backfills every search result within 60 m, and the chosen destination gets an
+  `OpeningHoursCard` on the route planner (same `GlassPanel` sign card as the destination fuel
+  prices, new `CLOCK` glyph) when a tagged POI sits within 80 m.
+- **Walking GPS is never snapped to the road**: free-mode snapping now requires driving speed
+  (`MIN_SNAP_SPEED_KMH = 12`); while walking navigation (already unsnapped) nothing changes.
+- **Traffic loads without moving**: the sheet downloaded by the previous run is cached in the
+  app cache (`traffic-sheet.json.gz`) and parsed/drawn first (no network wait, no GPS movement
+  needed); while no sheet is loaded yet the loop polls the manifest every 15 s and ticks every
+  3 s (was a 20 s tick + 2 min manifest gate, which only re-triggered on a location update).
+  Traffic lines are wider and more opaque (3.5 / 6 / 8.5 px at z10 / 14 / 17, opacity 0.9 / 0.85).
 
 ## v0.25 — traffic colours actually draw, clean control zones, vehicle speed limits, opening hours, walking mode
 

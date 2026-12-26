@@ -2,6 +2,9 @@ package com.radarway.app.data
 
 import com.radarway.app.core.TrafficData
 import com.radarway.app.core.TrafficSheet
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -24,6 +27,9 @@ import org.json.JSONObject
  *
  * The sheet is parsed straight off the decompressed stream ([TrafficSheet.parseSheetData]) on the
  * IO dispatcher: no JSON DOM, no giant intermediate string, nothing on the main thread.
+ *
+ * When [cacheFile] is set the downloaded gzip is kept there, so the next app start draws from
+ * [cachedSheet] within a second or two instead of waiting for a fresh 6 MB download.
  * [fetchText] / [openSheetStream] are injectable so unit tests never touch the network.
  */
 class TrafficClient(
@@ -35,7 +41,8 @@ class TrafficClient(
     private val openSheetStream: suspend (url: String) -> InputStream = { url ->
         withContext(Dispatchers.IO) { openSheetConnection(url) }
     },
-    private val baseUrl: String = DEFAULT_BASE_URL
+    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val cacheFile: File? = null
 ) {
     /** Polls `[base]/manifest.json`; returns its `generated_at` (epoch seconds) or null on failure. */
     suspend fun manifestGeneratedAt(): Long? {
@@ -51,17 +58,59 @@ class TrafficClient(
 
     /**
      * Downloads and parses `[base]/sheet.json.gz` on the IO dispatcher; null on failure (HTTP
-     * error, broken gzip, unreadable JSON), never throws except cancellation.
+     * error, broken gzip, unreadable JSON), never throws except cancellation. With [cacheFile]
+     * set, the gzip is stored there (atomically, only after a successful parse).
      */
     suspend fun sheet(): TrafficData? {
         return try {
             withContext(Dispatchers.IO) {
-                openSheetStream("$baseUrl/sheet.json.gz").use { raw ->
-                    GZIPInputStream(raw.buffered(1 shl 15)).use { gz ->
-                        InputStreamReader(gz.buffered(1 shl 16), Charsets.UTF_8).use { reader ->
-                            TrafficSheet.parseSheetData(reader)
+                val data = if (cacheFile != null) {
+                    val part = File(cacheFile.parentFile, cacheFile.name + ".part")
+                    cacheFile.parentFile?.mkdirs()
+                    openSheetStream("$baseUrl/sheet.json.gz").use { raw ->
+                        FileOutputStream(part).use { out -> raw.copyTo(out, BUFFER_BYTES) }
+                    }
+                    val parsed = parseGzipFile(part)
+                    if (parsed != null && parsed.segmentCount > 0) {
+                        if (cacheFile.exists()) cacheFile.delete()
+                        if (!part.renameTo(cacheFile)) part.delete()
+                    } else {
+                        part.delete()
+                    }
+                    parsed
+                } else {
+                    openSheetStream("$baseUrl/sheet.json.gz").use { raw ->
+                        GZIPInputStream(raw.buffered(BUFFER_BYTES)).use { gz ->
+                            InputStreamReader(gz.buffered(BUFFER_BYTES), Charsets.UTF_8).use { reader ->
+                                TrafficSheet.parseSheetData(reader)
+                            }
                         }
                     }
+                }
+                data?.takeIf { it.segmentCount > 0 }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Parses the gzip sheet kept by the previous run ([cacheFile]); null when there is none or it
+     * is unreadable/corrupt (the file is then dropped so the next download rewrites it).
+     */
+    suspend fun cachedSheet(): TrafficData? {
+        val file = cacheFile ?: return null
+        return try {
+            withContext(Dispatchers.IO) {
+                if (!file.isFile || file.length() == 0L) return@withContext null
+                val parsed = parseGzipFile(file)
+                if (parsed == null || parsed.segmentCount == 0) {
+                    file.delete()
+                    null
+                } else {
+                    parsed
                 }
             }
         } catch (e: CancellationException) {
@@ -75,12 +124,32 @@ class TrafficClient(
         /** Base URL of the shared traffic sheet (snassyyy hosting). */
         const val DEFAULT_BASE_URL: String = "https://traffic.snassyyy.eu"
 
+        private const val BUFFER_BYTES = 1 shl 16
+
         /** `generated_at` (epoch seconds) of a manifest JSON, or null when unreadable. */
         internal fun parseManifestGeneratedAt(json: String?): Long? {
             if (json.isNullOrBlank()) return null
             return try {
                 val value = JSONObject(json).optLong("generated_at", -1L)
                 if (value > 0L) value else null
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        /** Parses a gzip sheet file; null when it cannot be read/decompressed/parsed at all. */
+        private fun parseGzipFile(file: File): TrafficData? {
+            return try {
+                // The raw stream has its own `use`: a GZIPInputStream constructor that rejects a
+                // corrupt file must not leave the FileInputStream open (Windows cannot delete an
+                // open file; the corrupt cache is dropped right after).
+                FileInputStream(file).buffered(BUFFER_BYTES).use { raw ->
+                    GZIPInputStream(raw).use { gz ->
+                        InputStreamReader(gz.buffered(BUFFER_BYTES), Charsets.UTF_8).use { reader ->
+                            TrafficSheet.parseSheetData(reader)
+                        }
+                    }
+                }
             } catch (_: Exception) {
                 null
             }

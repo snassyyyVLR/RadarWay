@@ -60,6 +60,14 @@ interface PoiIndex {
         limit: Int = 50
     ): List<Place>
 
+    /**
+     * Raw OSM `opening_hours` of the nearest indexed POI within [radiusMeters] of [near], or
+     * null when the index is unavailable, nothing sits that close, or the POI carries no usable
+     * tag. The remote geocoders (Photon, Nominatim) do not ship opening hours, so search results
+     * and the destination card read them from here.
+     */
+    suspend fun openingHoursNear(near: LatLon, radiusMeters: Double): String? = null
+
     /** Current index availability and provenance (never suspends; cheap to call from the UI). */
     fun status(): PoiIndexStatus
 }

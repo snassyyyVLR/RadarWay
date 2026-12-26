@@ -53,6 +53,9 @@ class RadarWayMapController {
         const val LAYER_RINGS_FILL = "rw-rings-fill"
         const val LAYER_RINGS_LINE = "rw-rings"
         const val LAYER_ZONES_LINE = "rw-zones-line"
+        /** Control-zone band colour: deep violet by day, light violet on the night style. */
+        const val ZONE_COLOR_DAY: Int = 0xFF8B3FD9.toInt()
+        const val ZONE_COLOR_NIGHT: Int = 0xFFC084FC.toInt()
         const val SOURCE_TRAFFIC = "rw-traffic-src"
         const val LAYER_TRAFFIC = "rw-traffic"
         const val LAYER_ROUTE_ALT = "rw-route-alt"
@@ -371,21 +374,22 @@ class RadarWayMapController {
         addLayerBelowLabels(style, LAYER_TRAFFIC) {
             LineLayer(LAYER_TRAFFIC, SOURCE_TRAFFIC).withProperties(
                 PropertyFactory.lineColor(Expression.toColor(Expression.get("color"))),
-                PropertyFactory.lineWidth(zoomWidth(10.0, 3.0f, 14.0, 5.0f, 17.0, 7.0f)),
-                PropertyFactory.lineOpacity(if (night) 0.7f else 0.8f),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 3.5f, 14.0, 6.0f, 17.0, 8.5f)),
+                PropertyFactory.lineOpacity(if (night) 0.85f else 0.9f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         }
-        // Legal edition generic "Zone de contrôle" road sections: one translucent amber band along
+        // Legal edition generic "Zone de contrôle" road sections: one translucent purple band along
         // the zone's section, above the traffic colours and below the labels, the route and the
-        // markers.
-        val zoneColor = if (night) 0xFFFFD23F.toInt() else 0xFFE9B100.toInt()
+        // markers. Purple keeps it clearly apart from the road fill, the traffic colours and the
+        // blue route (an amber band read as a road colour).
+        val zoneColor = if (night) ZONE_COLOR_NIGHT else ZONE_COLOR_DAY
         addLayerBelowLabels(style, LAYER_ZONES_LINE) {
             LineLayer(LAYER_ZONES_LINE, SOURCE_ZONES).withProperties(
                 PropertyFactory.lineColor(zoneColor),
                 PropertyFactory.lineWidth(zoomWidth(10.0, 5.0f, 14.0, 8.0f, 17.0, 11.0f)),
-                PropertyFactory.lineOpacity(if (night) 0.45f else 0.5f),
+                PropertyFactory.lineOpacity(if (night) 0.5f else 0.55f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )

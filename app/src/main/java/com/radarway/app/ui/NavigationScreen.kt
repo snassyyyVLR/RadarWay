@@ -83,6 +83,7 @@ import com.radarway.app.core.FuelPrices
 import com.radarway.app.core.FuelStation
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
+import com.radarway.app.core.OpeningHours
 import com.radarway.app.data.FuelPriceClient
 import com.radarway.app.data.RecentPlacesStore
 import com.radarway.app.nav.ClosureMath
@@ -223,6 +224,7 @@ fun NavigationScreen(
     var fuelPrompt by remember { mutableStateOf<Pair<RoutePlan, RouteOption>?>(null) }
     // Station the destination points at, when the destination is a fuel station.
     var destFuelStation by remember { mutableStateOf<FuelStation?>(null) }
+    var destOpeningHours by remember { mutableStateOf<String?>(null) }
 
     /** Trip start: the manually chosen address, else the GPS position. */
     val startLatLon: LatLon? = startPlace?.latLon ?: origin
@@ -490,7 +492,28 @@ fun NavigationScreen(
                 results = emptyList()
                 searchError = s.t("Search failed — check your connection", "Échec de la recherche — vérifiez votre connexion")
             } else {
-                results = outcome.places
+                // Opening hours: Photon and Nominatim do not ship them, the on-device POI index
+                // does (`opening_hours` tag). Every result without hours gets those of the
+                // nearest indexed POI at the same spot (within OPENING_HOURS_MATCH_METERS).
+                val enriched = if (settings.offlinePoiIndexEnabled && poiIndex.status().available) {
+                    outcome.places.map { place ->
+                        if (place.openingHours != null) {
+                            place
+                        } else {
+                            val hours = try {
+                                poiIndex.openingHoursNear(place.latLon, OPENING_HOURS_MATCH_METERS)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (hours != null) place.copy(openingHours = hours) else place
+                        }
+                    }
+                } else {
+                    outcome.places
+                }
+                results = enriched
                 if (outcome.places.isEmpty()) searchError = s.t(
                     "Nothing found for \"$trimmed\"",
                     "Aucun résultat pour « $trimmed »"
@@ -562,6 +585,29 @@ fun NavigationScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
+        }
+    }
+
+    // Destination opening hours: a search result picked from the POI index already carries
+    // them; otherwise the nearest indexed POI at the destination spot provides them (the remote
+    // geocoders do not ship opening_hours). Shown as a Signage card, like the destination fuel
+    // prices.
+    LaunchedEffect(destination?.lat, destination?.lon, settings.offlinePoiIndexEnabled) {
+        destOpeningHours = null
+        val dest = destination ?: return@LaunchedEffect
+        if (!settings.offlinePoiIndexEnabled) return@LaunchedEffect
+        val direct = dest.openingHours
+        if (direct != null) {
+            destOpeningHours = direct
+            return@LaunchedEffect
+        }
+        if (!poiIndex.status().available) return@LaunchedEffect
+        destOpeningHours = try {
+            poiIndex.openingHoursNear(dest.latLon, DESTINATION_OPENING_HOURS_METERS)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -1095,6 +1141,14 @@ fun NavigationScreen(
                                 )
                             }
                         }
+                        val openingHoursText = destOpeningHours?.let {
+                            OpeningHours.format(it, s.language == "fr")
+                        }
+                        if (openingHoursText != null) {
+                            item(key = "hours-dest") {
+                                OpeningHoursCard(hoursText = openingHoursText)
+                            }
+                        }
                         items(plan?.options.orEmpty(), key = { it.kind.name }) { option ->
                             RouteOptionCard(
                                 option = option,
@@ -1210,6 +1264,12 @@ fun NavigationScreen(
 
 /** Destination station match radius for a destination that looks like a fuel station (OSM/feed offsets). */
 private const val FUEL_PLACE_MATCH_METERS = 1_500.0
+
+/** Radius around a geocoded search result within which the indexed POI is that same place. */
+private const val OPENING_HOURS_MATCH_METERS = 60.0
+
+/** Radius around the chosen destination for its opening-hours lookup in the POI index. */
+private const val DESTINATION_OPENING_HOURS_METERS = 80.0
 
 private const val MAX_STOPS = 2
 private const val MAX_VISIBLE_STEPS = 60

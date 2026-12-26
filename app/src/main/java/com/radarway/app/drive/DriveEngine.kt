@@ -164,8 +164,11 @@ class DriveEngine(context: Context) {
     private val alertVoiceAnnouncer = AlertVoiceAnnouncer()
     private val updateChecker = UpdateChecker()
     private val repository = RadarRepository(appContext)
-    /** Shared TomTom traffic flow sheet client (Settings › Map › traffic colours). */
-    private val trafficClient = TrafficClient()
+    /** Shared TomTom traffic flow sheet client (Settings › Map › traffic colours). Keeps the last
+     *  downloaded gzip in the app cache so a restart draws the colours right away. */
+    private val trafficClient = TrafficClient(
+        cacheFile = java.io.File(appContext.cacheDir, "traffic-sheet.json.gz")
+    )
 
     // --- Driver Score (opt-in, local only) ------------------------------------------------------
     private val driverScoreStore = DriverScoreStore(appContext)
@@ -1088,9 +1091,12 @@ class DriveEngine(context: Context) {
         // Traffic colours on the map (Settings › Map): shared TomTom flow sheet. The tiny manifest
         // is polled every [TRAFFIC_POLL_MS]; the sheet itself (~6 MB gz, parsed off-stream on the IO
         // dispatcher into flat arrays) is only downloaded when its generated_at changed AND at most
-        // every [TRAFFIC_REFRESH_MS], so driving does not pull it every 2 minutes. The segments
-        // within [TRAFFIC_RADIUS_M] of the driver (nearest first, at most [TRAFFIC_MAX_SEGMENTS])
-        // are drawn and only re-selected after [TRAFFIC_REFILTER_METERS] of travel.
+        // every [TRAFFIC_REFRESH_MS], so driving does not pull it every 2 minutes. The sheet cached
+        // by the previous run is drawn first (no waiting on the network); without one the loop
+        // retries every [TRAFFIC_BOOT_TICK_MS] / [TRAFFIC_BOOT_POLL_MS] until data arrives, so the
+        // colours appear while stationary too. The segments within [TRAFFIC_RADIUS_M] of the driver
+        // (nearest first, at most [TRAFFIC_MAX_SEGMENTS]) are drawn and only re-selected after
+        // [TRAFFIC_REFILTER_METERS] of travel.
         scope.launch {
             var sheetAt = -1L
             var sheet = TrafficData.EMPTY
@@ -1098,6 +1104,7 @@ class DriveEngine(context: Context) {
             var lastPollMs = 0L
             var lastSheetMs = 0L
             var drewAnything = false
+            var cacheChecked = false
             while (isActive) {
                 try {
                     val current = settingsStore.settings.value
@@ -1111,11 +1118,25 @@ class DriveEngine(context: Context) {
                             lastSheetMs = 0L
                             mapController?.showTraffic(emptyList())
                         }
+                        cacheChecked = false
+                        lastPollMs = 0L
                     } else if (loc != null) {
                         val here = LatLon(loc.lat, loc.lon)
                         val now = System.currentTimeMillis()
+                        // Instant start: draw the sheet kept from the previous run first.
+                        if (!cacheChecked && sheet.segmentCount == 0) {
+                            cacheChecked = true
+                            val cached = trafficClient.cachedSheet()
+                            if (cached != null && cached.segmentCount > 0) {
+                                sheet = cached
+                                sheetAt = cached.generatedAt
+                                lastSheetMs = 0L
+                                lastPollMs = 0L
+                            }
+                        }
                         var refreshed = false
-                        if (now - lastPollMs >= TRAFFIC_POLL_MS) {
+                        val pollEvery = if (sheet.segmentCount == 0) TRAFFIC_BOOT_POLL_MS else TRAFFIC_POLL_MS
+                        if (now - lastPollMs >= pollEvery) {
                             lastPollMs = now
                             val generated = trafficClient.manifestGeneratedAt()
                             if (generated != null && generated != sheetAt &&
@@ -1145,7 +1166,7 @@ class DriveEngine(context: Context) {
                     throw e
                 } catch (_: Throwable) {
                 }
-                delay(TRAFFIC_TICK_MS)
+                delay(if (sheet.segmentCount > 0) TRAFFIC_TICK_MS else TRAFFIC_BOOT_TICK_MS)
             }
         }
 
@@ -2085,7 +2106,11 @@ private const val FUEL_MAP_RADIUS_KM: Double = 10.0
 
 /** Traffic colours on the map: poll cadence, refilter distance, drawn radius and segment cap. */
 private const val TRAFFIC_TICK_MS: Long = 20_000L
+/** Loop cadence while no traffic sheet is loaded yet (fast first load, no movement needed). */
+private const val TRAFFIC_BOOT_TICK_MS: Long = 3_000L
 private const val TRAFFIC_POLL_MS: Long = 120_000L
+/** Manifest poll cadence while no traffic sheet is loaded yet. */
+private const val TRAFFIC_BOOT_POLL_MS: Long = 15_000L
 /** Minimum delay between two sheet downloads (the manifest changes every ~2 min; the colours do not need that). */
 private const val TRAFFIC_REFRESH_MS: Long = 300_000L
 private const val TRAFFIC_REFILTER_METERS: Double = 5_000.0

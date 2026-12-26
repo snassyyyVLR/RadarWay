@@ -564,7 +564,10 @@ private fun RadarWayApp(
                     var point = state.latLon
                     var headingOut = compassHeading ?: state.headingDeg
                     // Snapping runs over the whole route / road polylines, so skip it while parked
-                    // (the raw interpolated position is already right when not moving).
+                    // (the raw interpolated position is already right when not moving) and on foot:
+                    // below driving speed (free walk with no navigation) the cursor stays on the
+                    // real GPS position instead of jumping onto the nearest road.
+                    val atWalkingPace = (speedKmhOf(loc.speedMps) ?: 0.0) < MIN_SNAP_SPEED_KMH
                     if (current.snapToRoad && state.isMoving) {
                         if (nav != null) {
                             if (nav.plan.mode == TravelMode.DRIVING) {
@@ -574,7 +577,7 @@ private fun RadarWayApp(
                                     headingOut = SnapMath.alignBearing(snap.roadBearingDeg, headingOut)
                                 }
                             }
-                        } else {
+                        } else if (!atWalkingPace) {
                             val snap = SnapMath.snapToRoads(point, engine.roads)
                             if (snap != null) {
                                 point = snap.snapped
@@ -2314,6 +2317,9 @@ private const val FRAME_MS: Long = 33L
 
 /** Fixed map zoom while navigating on foot (close enough to read street names, no driving zoom). */
 private const val WALKING_ZOOM: Double = 17.2
+
+/** Below this speed the free-mode cursor is not snapped to the road (walking pace). */
+private const val MIN_SNAP_SPEED_KMH: Double = 12.0
 
 private fun speedKmhOf(speedMps: Float?): Double? {
     val value = speedMps ?: return null
