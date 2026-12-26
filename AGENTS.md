@@ -91,6 +91,17 @@ Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
   everything else, engine loop (manifest poll 2 min, sheet only when generated_at changed,
   segments ≤ 30 km of driver, cap 1500), Settings › Map toggle `trafficColoursOnMap`.
 - `docs/SUMMARY.md` is the running changelog / state of the prototype: update it with every build.
+- 0.25: traffic sheet parsed by a streaming scanner (`TrafficSheet.parseSheetData` → `TrafficData`
+  flat arrays, `TrafficClient.sheet()` on Dispatchers.IO, never org.json for the 29 MB sheet; sheet
+  refresh ≤ every 5 min; `rw-traffic` + `rw-zones-line` inserted below the base labels via
+  `addLayerBelowLabels`). Control zones: `tools/zones/build_control_zones.py` (`--batch 80` matches
+  the Overpass cache) walks without retrace, extrapolation ≤ 300 m, corridor append-only merge;
+  verify rejects repeated vertices / gap > 2 km. Vehicle speed limits: `core/VehicleSpeedLimits.kt`
+  caps truck/bus on top of `maxspeed:hgv`/`maxspeed:bus` (`RoadGeometry`), resolved per
+  `settings.vehicleProfile` in `WaySpeedResolver.resolve(..., vehicle)`. POI `opening_hours`:
+  `core/OpeningHours.kt`, `Place.openingHours` (`PoiIndexQueries.SELECT_COLUMNS` includes `p.tags`).
+  Walking mode: no proximity alerts / speed lookup / Driver Score, `SpeedHud(walking = true)` shows
+  remaining distance, fixed `WALKING_ZOOM` 17.2.
 
 ## Building from a sibling clone (DSH Windows sandbox)
 

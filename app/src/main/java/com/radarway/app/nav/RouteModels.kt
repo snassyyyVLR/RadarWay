@@ -102,7 +102,9 @@ data class Place(
     val lon: Double,
     val kind: PlaceKind = PlaceKind.OTHER,
     /** Source-provided importance (Nominatim/Photon), 0 when unknown; kept for ranking context. */
-    val importance: Double = 0.0
+    val importance: Double = 0.0,
+    /** Raw OSM `opening_hours` of a POI-index place, null when unknown. */
+    val openingHours: String? = null
 ) {
     val latLon: LatLon get() = LatLon(lat, lon)
 }

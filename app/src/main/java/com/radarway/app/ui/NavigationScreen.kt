@@ -1501,6 +1501,15 @@ private fun SearchResultRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                com.radarway.app.core.OpeningHours.format(place.openingHours, s.language == "fr")?.let { hours ->
+                    Text(
+                        text = hours,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (distanceMeters != null) {
                 Spacer(Modifier.width(6.dp))

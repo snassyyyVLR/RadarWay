@@ -40,8 +40,7 @@ import com.radarway.app.core.RiskModel
 import com.radarway.app.core.RiskSnapshot
 import com.radarway.app.core.RoadLine
 import com.radarway.app.core.SabreAlert
-import com.radarway.app.core.TrafficSegment
-import com.radarway.app.core.TrafficSheet
+import com.radarway.app.core.TrafficData
 import com.radarway.app.core.SpeedFilter
 import com.radarway.app.core.ThemeMode
 import com.radarway.app.core.dedupeKey
@@ -1087,14 +1086,17 @@ class DriveEngine(context: Context) {
         }
 
         // Traffic colours on the map (Settings › Map): shared TomTom flow sheet. The tiny manifest
-        // is polled periodically; the sheet itself (several MB) is only downloaded when its
-        // generated_at changed, then the segments within [TRAFFIC_RADIUS_M] of the driver (nearest
-        // first, at most [TRAFFIC_MAX_SEGMENTS]) are drawn. Nothing happens while the switch is off.
+        // is polled every [TRAFFIC_POLL_MS]; the sheet itself (~6 MB gz, parsed off-stream on the IO
+        // dispatcher into flat arrays) is only downloaded when its generated_at changed AND at most
+        // every [TRAFFIC_REFRESH_MS], so driving does not pull it every 2 minutes. The segments
+        // within [TRAFFIC_RADIUS_M] of the driver (nearest first, at most [TRAFFIC_MAX_SEGMENTS])
+        // are drawn and only re-selected after [TRAFFIC_REFILTER_METERS] of travel.
         scope.launch {
-            var manifestAt = -1L
-            var allSegments: List<TrafficSegment> = emptyList()
+            var sheetAt = -1L
+            var sheet = TrafficData.EMPTY
             var drawnCenter: LatLon? = null
-            var lastSheetFetchMs = 0L
+            var lastPollMs = 0L
+            var lastSheetMs = 0L
             var drewAnything = false
             while (isActive) {
                 try {
@@ -1103,33 +1105,38 @@ class DriveEngine(context: Context) {
                     if (!current.trafficColoursOnMap) {
                         if (drewAnything) {
                             drewAnything = false
-                            allSegments = emptyList()
+                            sheet = TrafficData.EMPTY
                             drawnCenter = null
-                            manifestAt = -1L
+                            sheetAt = -1L
+                            lastSheetMs = 0L
                             mapController?.showTraffic(emptyList())
                         }
                     } else if (loc != null) {
                         val here = LatLon(loc.lat, loc.lon)
                         val now = System.currentTimeMillis()
-                        if (now - lastSheetFetchMs >= TRAFFIC_POLL_MS) {
-                            lastSheetFetchMs = now
+                        var refreshed = false
+                        if (now - lastPollMs >= TRAFFIC_POLL_MS) {
+                            lastPollMs = now
                             val generated = trafficClient.manifestGeneratedAt()
-                            if (generated != null && generated != manifestAt) {
-                                val sheet = trafficClient.sheet()
-                                if (sheet.isNotEmpty()) {
-                                    allSegments = sheet
-                                    manifestAt = generated
-                                    drawnCenter = null
+                            if (generated != null && generated != sheetAt &&
+                                now - lastSheetMs >= TRAFFIC_REFRESH_MS
+                            ) {
+                                val fresh = trafficClient.sheet()
+                                if (fresh != null && fresh.segmentCount > 0) {
+                                    sheet = fresh
+                                    sheetAt = generated
+                                    lastSheetMs = now
+                                    refreshed = true
                                 }
                             }
                         }
                         val moved = drawnCenter == null ||
                             Geo.distanceMeters(drawnCenter!!, here) >= TRAFFIC_REFILTER_METERS
-                        if (allSegments.isNotEmpty() && moved) {
+                        if (sheet.segmentCount > 0 && (moved || refreshed)) {
                             drawnCenter = here
-                            val near = TrafficSheet.near(
-                                allSegments, here, TRAFFIC_RADIUS_M, TRAFFIC_MAX_SEGMENTS
-                            )
+                            val near = withContext(Dispatchers.IO) {
+                                sheet.near(here, TRAFFIC_RADIUS_M, TRAFFIC_MAX_SEGMENTS)
+                            }
                             mapController?.showTraffic(near)
                             drewAnything = true
                         }
@@ -1447,16 +1454,20 @@ class DriveEngine(context: Context) {
             }
         }
 
-        // Speed-limit lookup loop (1 s).
+        // Speed-limit lookup loop (1 s). Skipped while navigating on foot: a pedestrian has no
+        // speed limit to follow, and the lookup would only cost network and battery.
         scope.launch {
             while (isActive) {
                 try {
                     val current = settingsStore.settings.value
                     val loc = provider.location.value
-                    if (!current.speedLimitLookupEnabled) {
+                    val walking = _activeNav.value?.plan?.mode == TravelMode.WALKING
+                    if (!current.speedLimitLookupEnabled || walking) {
                         _speedLimit.value = null
                     } else if (loc != null) {
-                        val limit = speedLimitProvider.lookup(LatLon(loc.lat, loc.lon))
+                        val limit = speedLimitProvider.lookup(
+                            LatLon(loc.lat, loc.lon), current.vehicleProfile
+                        )
                         _speedLimit.value = limit
                     }
                 } catch (e: CancellationException) {
@@ -1473,7 +1484,8 @@ class DriveEngine(context: Context) {
                 try {
                     val current = settingsStore.settings.value
                     val loc = provider.location.value
-                    if (current.speedLimitLookupEnabled && loc != null) {
+                    val walking = _activeNav.value?.plan?.mode == TravelMode.WALKING
+                    if (current.speedLimitLookupEnabled && loc != null && !walking) {
                         val here = LatLon(loc.lat, loc.lon)
                         val nav = _activeNav.value
                         val ahead = if (nav != null) {
@@ -1547,8 +1559,11 @@ class DriveEngine(context: Context) {
                         // Opposite direction: drop alerts that clearly belong to the other
                         // carriageway / behind the driver — SABRE heading when the alert declares
                         // one, otherwise the bearing from the driver while moving (see DirectionMath).
+                        // On foot the alerts are not evaluated at all: no beeps, no voice, no
+                        // proximity plate, no zone chime — a pedestrian is not subject to them.
+                        val walking = nav?.plan?.mode == TravelMode.WALKING
                         val directedRelevant = DirectionMath.filterRelevant(driverPoint, heading, loc.speedMps, relevant)
-                        val states = proximityEngine.evaluate(driverPoint, directedRelevant, current, now)
+                        val states = if (walking) emptyList() else proximityEngine.evaluate(driverPoint, directedRelevant, current, now)
                         _proximityStates.value = states
 
                         // A per-alert mute ends as soon as the alert is passed (no longer in the list).
@@ -1578,7 +1593,7 @@ class DriveEngine(context: Context) {
                         // Location always runs at full cadence (1 s / high accuracy): slowing it down
                         // when "stopped" broke re-inserting into traffic after a turn and at the
                         // start of a route (gates, parking…), so no low-power location mode here.
-                        val limitKmh = _speedLimit.value?.limitKmh
+                        val limitKmh = if (walking) null else _speedLimit.value?.limitKmh
                         val signal = overspeedGuard.update(speedKmh, limitKmh, now, current.overspeedToleranceKmh)
                         val isOver = overspeedGuard.active
                         _overspeeding.value = isOver
@@ -1589,13 +1604,16 @@ class DriveEngine(context: Context) {
 
                         // Driver Score: free driving starts a trip once the car moves; every new
                         // location fix feeds the running trip (no extra location requests, no
-                        // per-fix writes — the summary is stored once at trip end).
-                        if (activeTrip == null) {
-                            if (speedKmh != null && speedKmh >= DriverScoreMath.MOVING_KMH) {
-                                startTrip(navigating = _activeNav.value?.plan?.mode == TravelMode.DRIVING)
+                        // per-fix writes — the summary is stored once at trip end). Walking is
+                        // never scored.
+                        if (!walking) {
+                            if (activeTrip == null) {
+                                if (speedKmh != null && speedKmh >= DriverScoreMath.MOVING_KMH) {
+                                    startTrip(navigating = _activeNav.value?.plan?.mode == TravelMode.DRIVING)
+                                }
                             }
+                            if (activeTrip != null) feedTrip(loc, speedKmh, limitKmh, now)
                         }
-                        if (activeTrip != null) feedTrip(loc, speedKmh, limitKmh, now)
 
                         // Beeps: a per-alert muted state stays silent; radars & police only beep
                         // close to their speed limit (BeeperPolicy gates them by speedKmh/limitKmh).
@@ -2068,6 +2086,8 @@ private const val FUEL_MAP_RADIUS_KM: Double = 10.0
 /** Traffic colours on the map: poll cadence, refilter distance, drawn radius and segment cap. */
 private const val TRAFFIC_TICK_MS: Long = 20_000L
 private const val TRAFFIC_POLL_MS: Long = 120_000L
+/** Minimum delay between two sheet downloads (the manifest changes every ~2 min; the colours do not need that). */
+private const val TRAFFIC_REFRESH_MS: Long = 300_000L
 private const val TRAFFIC_REFILTER_METERS: Double = 5_000.0
 private const val TRAFFIC_RADIUS_M: Double = 30_000.0
 private const val TRAFFIC_MAX_SEGMENTS: Int = 1_500

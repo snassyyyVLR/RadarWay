@@ -4,11 +4,16 @@
 Turns the official French radar list (radars-fixes-france.csv) into road-section
 "zones de contrôle" along OpenStreetMap roads:
 
-  1. one Overpass batch query per group of radars (ways within 350 m),
+  1. one Overpass batch query per group of radars (ways within 350 m; ETVM section
+     cameras 6 km so their 10 km section can follow the road),
   2. nearest way to the radar point (equirectangular projection, <= 40 m snap),
-  3. polyline section of +/-1500 m (fixed cameras) or +/-5000 m (ETVM average-speed
-     section cameras) walked along connected ways, extrapolated only for fixed cameras,
-  4. zones on the same road axis (<= 150 m apart, <= 35 deg) merged into one.
+  3. polyline section of up to +/-1500 m (fixed cameras) or +/-5000 m (ETVM average-speed
+     section cameras) walked along connected ways, never retraced (a closed loop ends the
+     walk) and with at most EXTRAP_MAX_M of straight continuation when the road geometry
+     stops (the walk covers what the fetched ways cover: ~1.7 km of road on average),
+  4. zones overlapping on the same road corridor (<= 25 m join, <= 40 deg turn, direction
+     preserved) merged into one continuous path; anything that would need a jump or a
+     back-and-forth stays a zone of its own.
 
 Stdlib only. Raw Overpass responses are cached under tools/zones/cache/<sha1(query)[:20]>.json
 so a rerun resumes without re-querying.
@@ -64,7 +69,10 @@ SECTION_HALF_M = 5000
 # Section (ETVM) cameras need a ~10 km zone. Continuation ways may only come from the same
 # Overpass response, so their response is queried with a wider radius; 350 m only reaches ~1.5 km.
 SECTION_NEAR_M = 6000.0
-EXTRAP_MAX_M = 1500.0
+# Fixed-camera sections may also continue straight for a short distance when the fetched road
+# geometry stops; keeping it short means the amber band stays on the road instead of cutting
+# across fields for a kilometre.
+EXTRAP_MAX_M = 300.0
 MERGE_DIST_M = 150.0
 MERGE_ANGLE_DEG = 35.0
 MAX_TURN_DEG = 120.0
@@ -394,10 +402,14 @@ def choose_way(radar: dict, ways: list[Way], frame: Frame):
 
 
 def walk_side(is_section: bool, way: Way, k: int, t: float, direction: int, half: float,
-              ways: list[Way], end_index, frame: Frame):
+              ways: list[Way], end_index, frame: Frame, seen_vertices: set | None = None):
     """Walk from the projection point along the road network in one direction.
 
-    Returns (points[start=projection ... end], chain_ended_before_half).
+    Returns (points[start=projection ... end], chain_ended_before_half). The walk never
+    retraces itself: reaching a vertex already on the path (a roundabout or any closed loop
+    road) ends it there — and ends it without the straight-line extrapolation, so the section
+    never jumps off the road it followed. [seen_vertices] is shared by both sides of one zone so
+    the second side stops where the first one already drew the road.
     """
     allow_extrap = not is_section
     a = way.nodes[k]
@@ -406,6 +418,9 @@ def walk_side(is_section: bool, way: Way, k: int, t: float, direction: int, half
     pts: list[tuple[float, float]] = [proj_ll]
     acc = 0.0
     visited = {way.idx}
+    if seen_vertices is None:
+        seen_vertices = set()
+    seen_vertices.add((round(proj_ll[0] * 1e5), round(proj_ll[1] * 1e5)))
     cur = way
     seq = cur.nodes[k + 1:] if direction > 0 else cur.nodes[:k + 1][::-1]
     steps = 0
@@ -417,6 +432,10 @@ def walk_side(is_section: bool, way: Way, k: int, t: float, direction: int, half
             d = math.hypot(qx - px, qy - py)
             if d < 1e-9:
                 continue
+            pkey = (round(p[0] * 1e5), round(p[1] * 1e5))
+            if pkey in seen_vertices:
+                # Closed loop (roundabout, ring road): stop; never retrace, never extrapolate.
+                return pts, True
             if acc + d >= half:
                 if acc + d > half:
                     f = (half - acc) / d
@@ -425,6 +444,7 @@ def walk_side(is_section: bool, way: Way, k: int, t: float, direction: int, half
                     pts.append(p)
                 return pts, False
             pts.append(p)
+            seen_vertices.add(pkey)
             acc += d
         # Reached the far end of the current way: look for a continuation.
         end_pt = pts[-1]
@@ -521,8 +541,9 @@ def build_zone(radar: dict, ways: list[Way], end_index) -> dict | None:
     way, k, t, dist = chosen
     is_section = radar["kind"] == "section"
     half = SECTION_HALF_M if is_section else FIXED_HALF_M
-    left_pts, left_end = walk_side(is_section, way, k, t, -1, float(half), ways, end_index, frame)
-    right_pts, right_end = walk_side(is_section, way, k, t, +1, float(half), ways, end_index, frame)
+    seen_vertices: set = set()
+    left_pts, left_end = walk_side(is_section, way, k, t, -1, float(half), ways, end_index, frame, seen_vertices)
+    right_pts, right_end = walk_side(is_section, way, k, t, +1, float(half), ways, end_index, frame, seen_vertices)
     poly = list(reversed(left_pts)) + right_pts[1:]
     rounded: list[tuple[float, float]] = []
     for la, lo in poly:
@@ -675,208 +696,161 @@ def haversine_m(a, b) -> float:
     return 2.0 * 6371008.8 * math.asin(min(1.0, math.sqrt(h)))
 
 
-BRANCH_OFF_M = 150.0      # a member radar farther than this from the merged path -> branch zone
-RADAR_ON_ZONE_M = 200.0   # scoring: a radar counts as covered when within this distance
+JOIN_M = 25.0              # a continuation must touch the current corridor end this closely
+EXTEND_MIN_M = 30.0         # a continuation must advance at least this far beyond the current end
+COVERED_RADAR_M = 60.0      # member whose radar already lies on the corridor -> duplicate, absorbed
+MAX_JOIN_TURN_DEG = 40.0    # direction change accepted when continuing a corridor
+RADAR_ON_ZONE_M = 200.0     # a radar counts as covered when within this distance of the zone
+MAX_GAP_M = 2000.0          # longest straight stretch accepted between two vertices of a section
 
 
-def _join_poly(a, b):
-    out = list(a)
-    for p in b:
+def project_to_polyline(fr: Frame, lat: float, lon: float, pts):
+    """(distance m, segment index, t) of the closest point on the polyline, or None."""
+    px, py = fr.xy(lat, lon)
+    best = None
+    for k in range(len(pts) - 1):
+        ax, ay = fr.xy(pts[k][0], pts[k][1])
+        bx, by = fr.xy(pts[k + 1][0], pts[k + 1][1])
+        dx = bx - ax
+        dy = by - ay
+        l2 = dx * dx + dy * dy
+        if l2 <= 1e-12:
+            t = 0.0
+        else:
+            t = ((px - ax) * dx + (py - ay) * dy) / l2
+            t = 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
+        qx = ax + t * dx
+        qy = ay + t * dy
+        d2 = (px - qx) ** 2 + (py - qy) ** 2
+        if best is None or d2 < best[0]:
+            best = (d2, k, t)
+    if best is None:
+        return None
+    return math.sqrt(best[0]), best[1], best[2]
+
+
+def _dedupe_path(pts):
+    out = []
+    for p in pts:
         if not out or out[-1] != p:
             out.append(p)
     return out
 
 
-def _radars_covered(pts, members) -> int:
-    cnt = 0
-    for z in members:
-        d, _ = dist_radar_to_polyline(z["lat"], z["lon"], pts)
-        if d <= RADAR_ON_ZONE_M:
-            cnt += 1
-    return cnt
+def _apply_tail(path, tail, at_end: bool):
+    """Path with the continuation [tail] (tail[0] = join point, outward) added at one end."""
+    if at_end:
+        return path + (tail[1:] if tail[0] == path[-1] else tail)
+    ext = list(reversed(tail))
+    if ext[-1] == path[0]:
+        return ext[:-1] + path
+    return ext + path
 
 
-def combine_group(members: list[dict]) -> list[tuple[float, float]]:
-    """Union of the member polylines along the road corridor.
+def _best_extension(path, remaining, at_end: bool):
+    """Best (member, tail) continuing [path] at one end, or None.
 
-    Phase A: the corridor extremes are the farthest-apart pair of member endpoints (S, E).
-    Each polyline is oriented from S towards E, members are swept in order of increasing
-    distance from S, and every member contributes the part that lies ahead of the current
-    union end (corridor chaining, e.g. overlapping 3 km sections on the same road).
-
-    Phase B: a member that branches off (its radar is still > 150 m from the swept path, e.g.
-    two roads touching within 150 m) is stitched at the closest-approach point: the path is cut
-    there and continues along the branch to its far end, keeping the side of the cut that
-    covers the most member radars and road length.
+    Only a member that touches the current end (<= JOIN_M), leaves it in the same direction
+    (<= MAX_JOIN_TURN_DEG) and advances beyond it (>= EXTEND_MIN_M) qualifies, and its radar has
+    to stay on the resulting corridor (<= RADAR_ON_ZONE_M): the union is a continuous road walk,
+    never a straight jump and never a back-and-forth spur.
     """
-    pts_list = [z["pts"] for z in members]
-    ends = []
-    for zi, pts in enumerate(pts_list):
-        ends.append((zi, pts[0]))
-        ends.append((zi, pts[-1]))
-    best = None  # (dist, S, E)
-    for a in range(len(ends)):
-        for b in range(a + 1, len(ends)):
-            if ends[a][0] == ends[b][0]:
-                continue
-            d = haversine_m(ends[a][1], ends[b][1])
-            if best is None or d > best[0]:
-                best = (d, ends[a][1], ends[b][1])
-    if best is None or best[0] <= 0.0:
-        result = list(pts_list[0])
-    else:
-        s_pt = best[1]
-
-        def dist_s(p) -> float:
-            return haversine_m(p, s_pt)
-
-        oriented = []
-        for pts in pts_list:
-            d0 = dist_s(pts[0])
-            d1 = dist_s(pts[-1])
-            if d0 <= d1:
-                oriented.append((d0, list(pts)))
-            else:
-                oriented.append((d1, list(reversed(pts))))
-        oriented.sort(key=lambda t: t[0])
-        result = list(oriented[0][1])
-        for _, op in oriented[1:]:
-            last = result[-1]
-            last_d = dist_s(last)
-            best_j = None
-            best_dist = None
-            for j, p in enumerate(op):
-                if dist_s(p) < last_d - 1.0:
-                    continue  # behind the current union end
-                d = haversine_m(p, last)
-                if best_dist is None or d < best_dist:
-                    best_dist = d
-                    best_j = j
-            if best_j is None:
-                continue
-            for p in op[best_j:]:
-                if p != result[-1]:
-                    result.append(p)
-
-    # ---- Phase B: stitch branch zones
-    best_score = (_radars_covered(result, members), polyline_len_m(result))
-    handled: set[int] = set()
-    for _ in range(len(members)):
-        worst = None
-        for zi, z in enumerate(members):
-            if zi in handled:
-                continue
-            d, _ = dist_radar_to_polyline(z["lat"], z["lon"], result)
-            if d > BRANCH_OFF_M and (worst is None or d > worst[0]):
-                worst = (d, zi)
-        if worst is None:
-            break
-        zi = worst[1]
-        handled.add(zi)
-        b_pts = members[zi]["pts"]
-        frame = Frame(members[zi]["lat"], members[zi]["lon"])
-        rxy = [frame.xy(p[0], p[1]) for p in result]
-        bxy = [frame.xy(p[0], p[1]) for p in b_pts]
-        best_join = None  # (d2, i, t, j)
-        for j, (bx, by) in enumerate(bxy):
-            for i in range(len(rxy) - 1):
-                ax, ay = rxy[i]
-                cx, cy = rxy[i + 1]
-                dx = cx - ax
-                dy = cy - ay
-                l2 = dx * dx + dy * dy
-                t = 0.0 if l2 <= 1e-12 else ((bx - ax) * dx + (by - ay) * dy) / l2
-                t = 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
-                qx = ax + t * dx
-                qy = ay + t * dy
-                d2 = (bx - qx) ** 2 + (by - qy) ** 2
-                if best_join is None or d2 < best_join[0]:
-                    best_join = (d2, i, t, j)
-        if best_join is None:
+    if len(path) < 2:
+        return None
+    anchor = path[-1] if at_end else path[0]
+    ref = path[-2] if at_end else path[1]
+    fr = Frame(anchor[0], anchor[1])
+    ax, ay = fr.xy(anchor[0], anchor[1])
+    rx, ry = fr.xy(ref[0], ref[1])
+    dx, dy = ax - rx, ay - ry
+    n = math.hypot(dx, dy)
+    if n <= 1e-9:
+        return None
+    dx /= n
+    dy /= n
+    min_cos = math.cos(math.radians(MAX_JOIN_TURN_DEG))
+    best = None  # ((advance, -join), member, tail)
+    for m in remaining:
+        pts = m["pts"]
+        res = project_to_polyline(fr, anchor[0], anchor[1], pts)
+        if res is None:
             continue
-        _, i, t, j = best_join
-        q_ll = frame.ll(rxy[i][0] + (rxy[i + 1][0] - rxy[i][0]) * t,
-                        rxy[i][1] + (rxy[i + 1][1] - rxy[i][1]) * t)
-        q = (round(q_ll[0], 5) + 0.0, round(q_ll[1], 5) + 0.0)
-        len_to_end = polyline_len_m(b_pts[j:])
-        len_to_start = polyline_len_m(b_pts[:j + 1])
-        bpath = b_pts[j:] if len_to_end >= len_to_start else b_pts[:j + 1][::-1]
-        cands = [
-            _join_poly(_join_poly(result[:i + 1], [q]), bpath),
-            _join_poly(_join_poly(list(reversed(result[i + 1:])), [q]), bpath),
-        ]
-        scored = []
-        for c in cands:
-            if len(c) < 2:
+        join, k, t = res
+        if join > JOIN_M:
+            continue
+        a, b = pts[k], pts[k + 1]
+        proj = (round(a[0] + (b[0] - a[0]) * t, 5) + 0.0, round(a[1] + (b[1] - a[1]) * t, 5) + 0.0)
+        for tail in ([proj] + list(pts[k + 1:]), [proj] + list(reversed(pts[:k + 1]))):
+            j = 1
+            while j < len(tail) and tail[j] == tail[0]:
+                j += 1
+            if j >= len(tail):
                 continue
-            scored.append(((_radars_covered(c, members), polyline_len_m(c)), c))
-        if not scored:
-            continue
-        sc, c = max(scored, key=lambda x: x[0])
-        if sc <= best_score:
-            continue
-        result = c
-        best_score = sc
+            advance = max((fr.xy(p[0], p[1])[0] - ax) * dx + (fr.xy(p[0], p[1])[1] - ay) * dy
+                          for p in tail)
+            if advance < EXTEND_MIN_M:
+                continue
+            nx, ny = fr.xy(tail[j][0], tail[j][1])
+            px, py = fr.xy(tail[0][0], tail[0][1])
+            seg = math.hypot(nx - px, ny - py)
+            if seg <= 1e-9:
+                continue
+            cosang = ((nx - px) * dx + (ny - py) * dy) / seg
+            if cosang < min_cos:
+                continue
+            cand = _apply_tail(path, tail, at_end)
+            if dist_radar_to_polyline(m["lat"], m["lon"], cand)[0] > RADAR_ON_ZONE_M:
+                continue
+            score = (advance, -join)
+            if best is None or score > best[0]:
+                best = (score, m, tail)
+    return (best[1], best[2]) if best else None
 
-    def closest_join(res_pts, branch_pts, frame):
-        rxy = [frame.xy(p[0], p[1]) for p in res_pts]
-        bxy = [frame.xy(p[0], p[1]) for p in branch_pts]
-        best_join = None  # (d2, i, t, j)
-        for j, (bx, by) in enumerate(bxy):
-            for i in range(len(rxy) - 1):
-                ax, ay = rxy[i]
-                cx, cy = rxy[i + 1]
-                dx = cx - ax
-                dy = cy - ay
-                l2 = dx * dx + dy * dy
-                t = 0.0 if l2 <= 1e-12 else ((bx - ax) * dx + (by - ay) * dy) / l2
-                t = 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
-                qx = ax + t * dx
-                qy = ay + t * dy
-                d2 = (bx - qx) ** 2 + (by - qy) ** 2
-                if best_join is None or d2 < best_join[0]:
-                    best_join = (d2, i, t, j)
-        if best_join is None:
-            return None
-        _, i, t, j = best_join
-        q_ll = frame.ll(rxy[i][0] + (rxy[i + 1][0] - rxy[i][0]) * t,
-                        rxy[i][1] + (rxy[i + 1][1] - rxy[i][1]) * t)
-        q = (round(q_ll[0], 5) + 0.0, round(q_ll[1], 5) + 0.0)
-        return i, t, j, q, bxy
 
-    # ---- Phase C: a branch that still holds an uncovered radar gets an out-and-back spur
-    # inserted at the closest-approach point, so every merged radar lies on the zone polyline.
-    for _ in range(len(members) + 2):
-        worst = None
-        for zi, z in enumerate(members):
-            d, _ = dist_radar_to_polyline(z["lat"], z["lon"], result)
-            if d > RADAR_ON_ZONE_M and (worst is None or d > worst[0]):
-                worst = (d, zi)
-        if worst is None:
+def corridor_path(pending: list[dict]) -> tuple[list[tuple[float, float]], list[dict]]:
+    """Grows one continuous road-corridor path out of the longest pending member section.
+
+    Members are attached only at the two ends of the path, by the rules of [_best_extension];
+    a member whose radar already lies on the path (a section that overlaps a covered stretch) is
+    absorbed as a duplicate. Everything else stays pending for the next path. Every used member
+    keeps its radar within RADAR_ON_ZONE_M of the returned path.
+    """
+    seed = max(pending, key=lambda z: (polyline_len_m(z["pts"]), num_key(z["num"])))
+    path = _dedupe_path(list(seed["pts"]))
+    used = [seed]
+    remaining = [m for m in pending if m is not seed]
+    while True:
+        progressed = False
+        for at_end in (True, False):
+            while True:
+                ext = _best_extension(path, remaining, at_end)
+                if ext is None:
+                    break
+                member, tail = ext
+                path = _dedupe_path(_apply_tail(path, tail, at_end))
+                used.append(member)
+                remaining.remove(member)
+                progressed = True
+        for m in list(remaining):
+            if dist_radar_to_polyline(m["lat"], m["lon"], path)[0] <= COVERED_RADAR_M:
+                used.append(m)
+                remaining.remove(m)
+                progressed = True
+        if not progressed:
             break
-        z = members[worst[1]]
-        b_pts = z["pts"]
-        frame = Frame(z["lat"], z["lon"])
-        join = closest_join(result, b_pts, frame)
-        if join is None:
-            break
-        i, t, j, q, bxy = join
-        rx, ry = frame.xy(z["lat"], z["lon"])
-        jr = min(range(len(bxy)), key=lambda k: (bxy[k][0] - rx) ** 2 + (bxy[k][1] - ry) ** 2)
-        path = b_pts[j:] if jr >= j else b_pts[:j + 1][::-1]
-        spur = _join_poly(_join_poly(_join_poly([q], path), list(reversed(path))), [q])
-        result = _join_poly(_join_poly(result[:i + 1], spur), result[i + 1:])
-    return result
+    return path, used
 
 
-def make_zone(members: list[dict]) -> dict:
+def make_zone(members: list[dict], path=None) -> dict:
     ms = sorted(members, key=lambda z: num_key(z["num"]))
     kind = "section" if any(z["kind"] == "section" for z in ms) else "fixed"
     half = SECTION_HALF_M if kind == "section" else FIXED_HALF_M
-    if len(ms) == 1:
+    if path is not None:
+        pts = path
+    elif len(ms) == 1:
         pts = ms[0]["pts"]
     else:
-        pts = combine_group(ms)
+        pts = _dedupe_path([pt for z in ms for pt in z["pts"]])
     return {
         "num": ms[0]["num"],
         "id": "zone:" + ms[0]["num"],
@@ -911,10 +885,17 @@ def merge_zones(zones: list[dict]) -> tuple[list[dict], int, int]:
     merged_radars = 0
     for idxs in groups.values():
         members = [zones[i] for i in idxs]
-        if len(members) > 1:
-            merged_groups += 1
-            merged_radars += len(members)
-        out.append(make_zone(members))
+        if len(members) == 1:
+            out.append(make_zone(members))
+            continue
+        merged_groups += 1
+        merged_radars += len(members)
+        pending = list(members)
+        while pending:
+            path, used = corridor_path(pending)
+            out.append(make_zone(used, path))
+            used_ids = {id(m) for m in used}
+            pending = [m for m in pending if id(m) not in used_ids]
     out.sort(key=lambda z: num_key(z["num"]))
     return out, merged_groups, merged_radars
 
@@ -1023,6 +1004,9 @@ def verify(out_path: Path, radars: list[dict]) -> int:
     max_radar_poly_dist = 0.0
     max_any_radar_dist = 0.0
     far_radars = 0
+    repeated_vertices = 0
+    max_gap_m = 0.0
+    gaps_over_limit = 0
     for zi, z in enumerate(zones):
         if not isinstance(z, dict):
             errors.append(f"zone #{zi} is not an object")
@@ -1055,6 +1039,22 @@ def verify(out_path: Path, radars: list[dict]) -> int:
             prev = p
         if len(pts) >= 2 and all(isinstance(p, list) and len(p) == 2 for p in pts):
             lengths.append(polyline_len_m(pts))
+            # Geometry hygiene: a section never passes twice through the same vertex (no
+            # out-and-back spurs) and never jumps further than MAX_GAP_M between two vertices.
+            seen_v = set()
+            prev_v = None
+            for p in pts:
+                key = (p[0], p[1])
+                if key in seen_v:
+                    repeated_vertices += 1
+                seen_v.add(key)
+                if prev_v is not None:
+                    gap = haversine_m(prev_v, key)
+                    if gap > max_gap_m:
+                        max_gap_m = gap
+                    if gap > MAX_GAP_M:
+                        gaps_over_limit += 1
+                prev_v = key
             rid = zid.split(":", 1)[1] if isinstance(zid, str) and ":" in zid else ""
             r = by_num.get(rid)
             if r is None:
@@ -1108,6 +1108,9 @@ def verify(out_path: Path, radars: list[dict]) -> int:
         "max_radar_to_polyline_m": round(max_radar_poly_dist, 2),
         "max_any_radar_to_polyline_m": round(max_any_radar_dist, 2),
         "radars_over_200m_from_zone": far_radars,
+        "repeated_vertices": repeated_vertices,
+        "max_consecutive_gap_m": round(max_gap_m, 1),
+        "gaps_over_limit": gaps_over_limit,
         "bad_pts": bad_pts,
         "short_polylines": short_polys,
         "dup_zone_ids": dup_zone_ids,
@@ -1117,7 +1120,7 @@ def verify(out_path: Path, radars: list[dict]) -> int:
     for k, v in stats.items():
         print(f"{k}: {v}")
     ok = (not errors and bad_pts == 0 and short_polys == 0 and dup_zone_ids == 0
-          and far_radars == 0 and len(zones) > 0)
+          and far_radars == 0 and repeated_vertices == 0 and gaps_over_limit == 0 and len(zones) > 0)
     if total and coverage < 85.0:
         print(f"WARNING: coverage {coverage:.2f}% is below 85%")
     print("VERIFY", "OK" if ok else "FAIL")

@@ -600,14 +600,20 @@ private fun RadarWayApp(
                         }
                         var navigationZoom: Double? = null
                         if (navigating) {
-                            val limitKmh = if (current.speedLimitLookupEnabled) {
-                                engine.speedLimit.value?.limitKmh
+                            if (nav?.plan?.mode == TravelMode.WALKING) {
+                                // On foot: a fixed, close zoom instead of the road-class driving zoom.
+                                navZoom = WALKING_ZOOM
+                                navigationZoom = WALKING_ZOOM
                             } else {
-                                null
+                                val limitKmh = if (current.speedLimitLookupEnabled) {
+                                    engine.speedLimit.value?.limitKmh
+                                } else {
+                                    null
+                                }
+                                val target = AutoZoom.targetZoom(speedKmhOf(loc.speedMps), limitKmh)
+                                navZoom = navZoom?.let { AutoZoom.approach(it, target) } ?: target
+                                navigationZoom = navZoom
                             }
-                            val target = AutoZoom.targetZoom(speedKmhOf(loc.speedMps), limitKmh)
-                            navZoom = navZoom?.let { AutoZoom.approach(it, target) } ?: target
-                            navigationZoom = navZoom
                         } else {
                             navZoom = null
                         }
@@ -990,6 +996,8 @@ private fun RadarWayApp(
                 overspeeding = overspeeding,
                 navigating = activeNav != null,
                 etaText = navHud?.let { formatEta(it.remainingSeconds) },
+                walking = activeNav?.plan?.mode == TravelMode.WALKING,
+                remainingText = navHud?.let { formatDistance(it.remainingMeters) },
                 onSearch = if (navHud == null && overlay == Overlay.NONE) {
                     { overlay = Overlay.NAVIGATE }
                 } else {
@@ -1944,6 +1952,8 @@ private fun InfoBanner(text: String) {
 /**
  * Bottom dock plate: big speed + road name, the speed-limit roundel, then either the sign-blue
  * "WHERE TO?" plate (free driving: the search lives in the thumb zone) or the ETA block (navigation).
+ * On foot ([walking]): remaining distance + "on foot" instead of the speedometer, no speed-limit
+ * roundel, no over-limit flag.
  */
 @Composable
 private fun SpeedHud(
@@ -1953,7 +1963,9 @@ private fun SpeedHud(
     overspeeding: Boolean,
     navigating: Boolean,
     etaText: String?,
-    onSearch: (() -> Unit)?
+    onSearch: (() -> Unit)?,
+    walking: Boolean = false,
+    remainingText: String? = null
 ) {
     val s = LocalUiStrings.current
     GlassPanel(
@@ -1965,22 +1977,28 @@ private fun SpeedHud(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = speedKmh?.roundToInt()?.toString() ?: "—",
-                        fontSize = 38.sp,
+                        text = when {
+                            walking -> remainingText ?: "—"
+                            else -> speedKmh?.roundToInt()?.toString() ?: "—"
+                        },
+                        fontSize = if (walking) 30.sp else 38.sp,
                         fontWeight = FontWeight.Black,
-                        color = if (overspeeding) LevelColors.RED else MaterialTheme.colorScheme.onSurface
+                        color = if (!walking && overspeeding) LevelColors.RED else MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "km/h",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
+                    if (!walking) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "km/h",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
                 }
                 Text(
                     text = when {
+                        walking -> s.t("On foot", "À pied")
                         limitKmh == null -> s.t("Speed limit unknown", "Limite inconnue")
                         limitRoad != null -> limitRoad
                         else -> ""
@@ -1992,7 +2010,7 @@ private fun SpeedHud(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (overspeeding) {
+            if (!walking && overspeeding) {
                 Text(
                     text = s.t("OVER\nLIMIT", "EXCÈS\nDE VITESSE"),
                     fontSize = 10.sp,
@@ -2002,7 +2020,7 @@ private fun SpeedHud(
                     modifier = Modifier.padding(end = 8.dp)
                 )
             }
-            SpeedLimitSign(limitKmh = limitKmh, highlighted = overspeeding)
+            if (!walking) SpeedLimitSign(limitKmh = limitKmh, highlighted = overspeeding)
             if (onSearch != null) {
                 Spacer(Modifier.width(12.dp))
                 DockSearchButton(onClick = onSearch)
@@ -2293,6 +2311,9 @@ private fun HazardSideChip(
 // ---------------------------------------------------------------------------------------------
 
 private const val FRAME_MS: Long = 33L
+
+/** Fixed map zoom while navigating on foot (close enough to read street names, no driving zoom). */
+private const val WALKING_ZOOM: Double = 17.2
 
 private fun speedKmhOf(speedMps: Float?): Double? {
     val value = speedMps ?: return null

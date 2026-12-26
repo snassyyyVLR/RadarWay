@@ -4,6 +4,9 @@ import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.RoadLine
 import com.radarway.app.core.SnapMath
+import com.radarway.app.core.VehicleProfile
+import com.radarway.app.core.VehicleSpeedLimits
+import com.radarway.app.core.VehicleType
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -49,6 +52,10 @@ object WaySpeedResolver {
 
     const val SOURCE_EXPLICIT = "OpenStreetMap"
     const val SOURCE_DEFAULT = "OpenStreetMap (default)"
+    /** Limit read from a vehicle-class tag (`maxspeed:hgv` / `maxspeed:bus`). */
+    const val SOURCE_VEHICLE_TAG = "OpenStreetMap (vehicle)"
+    /** Limit capped by the vehicle's own statutory ceiling (truck / bus). */
+    const val SOURCE_VEHICLE_CAP = "Code de la route (vehicle class)"
 
     /** Road-class priority used to break near-ties (same order as the legacy centre lookup). */
     fun classPriority(highway: String): Int? = when (highway.trim().lowercase()) {
@@ -71,12 +78,16 @@ object WaySpeedResolver {
      * @param builtUp true when [point] lies in a built-up area (see
      *   [RoadGeometry.BuiltUpInfo]): an untagged primary/secondary/tertiary/unclassified road is
      *   then 50 km/h instead of the 80 km/h rural default. Explicit `maxspeed` tags always win.
+     * @param vehicle the selected vehicle profile: a truck reads `maxspeed:hgv` (a bus
+     *   `maxspeed:bus`) when the way carries one and is additionally capped by its class limit
+     *   ([VehicleSpeedLimits.capKmh]). Car and van resolve exactly as before.
      */
     fun resolve(
         ways: List<RoadWay>,
         point: LatLon,
         fetchedAtMs: Long = 0L,
-        builtUp: Boolean = false
+        builtUp: Boolean = false,
+        vehicle: VehicleProfile = VehicleProfile()
     ): SpeedLimit? {
         if (!point.lat.isFinite() || !point.lon.isFinite()) return null
         var bestWay: RoadWay? = null
@@ -88,7 +99,7 @@ object WaySpeedResolver {
             if (!SnapMath.isDrivable(way.highway)) continue
             val snap = SnapMath.nearestPointOnPolyline(point, way.points, MATCH_RADIUS_M) ?: continue
             val distance = snap.distanceMeters
-            val explicit = way.explicit
+            val explicit = way.explicit || vehicleLimitTag(way, vehicle.type) != null
             val priority = classPriority(way.highway) ?: Int.MIN_VALUE
             val better = if (bestWay == null) {
                 true
@@ -110,19 +121,35 @@ object WaySpeedResolver {
         }
 
         val way = bestWay ?: return null
-        val limit = if (way.explicit) {
+        val posted = if (way.explicit) {
             way.wayLimitKmh
         } else {
             RoadGeometry.implicitLimitKmh(way.highway, builtUp) ?: way.wayLimitKmh
         }
+        val vehicleTag = vehicleLimitTag(way, vehicle.type)
+        val base = vehicleTag ?: posted
+        val baseSource = when {
+            vehicleTag != null -> SOURCE_VEHICLE_TAG
+            way.explicit -> SOURCE_EXPLICIT
+            else -> SOURCE_DEFAULT
+        }
+        val cap = VehicleSpeedLimits.capKmh(vehicle, way.highway, builtUp)
+        val capped = cap != null && base > cap
         return SpeedLimit(
-            limitKmh = limit,
-            source = if (way.explicit) SOURCE_EXPLICIT else SOURCE_DEFAULT,
+            limitKmh = if (capped) cap!! else base,
+            source = if (capped) SOURCE_VEHICLE_CAP else baseSource,
             roadName = way.name,
             roadClass = way.highway,
             roadRef = way.ref,
             fetchedAtMs = fetchedAtMs
         )
+    }
+
+    /** `maxspeed:hgv` / `maxspeed:bus` of [way] for [type]; null for car, van and untagged ways. */
+    private fun vehicleLimitTag(way: RoadWay, type: VehicleType): Int? = when (type) {
+        VehicleType.TRUCK -> way.maxspeedHgv
+        VehicleType.BUS -> way.maxspeedBus
+        VehicleType.CAR, VehicleType.VAN -> null
     }
 }
 
@@ -234,8 +261,8 @@ object OverpassSpeedLimit {
      * Returns null when the payload is unparseable or no drivable way passes within
      * [WaySpeedResolver.MATCH_RADIUS_M].
      */
-    fun parseResponse(json: String, at: LatLon): SpeedLimit? =
-        WaySpeedResolver.resolve(RoadGeometry.parseOverpassWays(json), at, 0L)
+    fun parseResponse(json: String, at: LatLon, vehicle: VehicleProfile = VehicleProfile()): SpeedLimit? =
+        WaySpeedResolver.resolve(RoadGeometry.parseOverpassWays(json), at, 0L, vehicle = vehicle)
 
     private val NUMBER_REGEX = Regex("""(\d+(?:\.\d+)?)""")
 
@@ -319,8 +346,8 @@ object OsmMapSpeedLimit {
     }
 
     /** Speed limit resolved around [at] from an OSM API `map` XML response, or null. */
-    fun parseResponse(xml: String, at: LatLon): SpeedLimit? =
-        WaySpeedResolver.resolve(RoadGeometry.parseOsmMapWays(xml), at, 0L)
+    fun parseResponse(xml: String, at: LatLon, vehicle: VehicleProfile = VehicleProfile()): SpeedLimit? =
+        WaySpeedResolver.resolve(RoadGeometry.parseOsmMapWays(xml), at, 0L, vehicle = vehicle)
 }
 
 /**
@@ -398,15 +425,18 @@ class SpeedLimitProvider(
      * fresher than [ttlMs] and [point] is within 0.75 × [cellMeters] of the entry's fetch point;
      * otherwise fetches the missing cell, caches the parsed ways, updates [roads] and resolves.
      * [lastKnown] is updated from every resolved limit. Never throws (except cancellation).
+     *
+     * [vehicle] is applied at resolution time (the cached cell keeps every way's plain and
+     * vehicle-class tags), so changing the vehicle in Settings takes effect on the next call.
      */
-    suspend fun lookup(point: LatLon): SpeedLimit? {
+    suspend fun lookup(point: LatLon, vehicle: VehicleProfile = VehicleProfile()): SpeedLimit? {
         if (!point.lat.isFinite() || !point.lon.isFinite()) return null
         val now = nowMs()
         val cached = freshEntry(point, now)
         if (cached != null) {
             roads = cached.roads
             val limit = WaySpeedResolver.resolve(
-                cached.ways, point, cached.fetchedAtMs, cached.builtUp.isBuiltUp(point)
+                cached.ways, point, cached.fetchedAtMs, cached.builtUp.isBuiltUp(point), vehicle
             )
             if (limit != null) lastGood = limit
             return limit
@@ -425,7 +455,7 @@ class SpeedLimitProvider(
         putEntry(cellKey(point), entry)
         roads = entry.roads
         val limit = WaySpeedResolver.resolve(
-            result.ways, point, now, result.builtUp.isBuiltUp(point)
+            result.ways, point, now, result.builtUp.isBuiltUp(point), vehicle
         )
         if (limit != null) lastGood = limit
         return limit

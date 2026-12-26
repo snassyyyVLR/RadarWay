@@ -141,7 +141,8 @@ class SqlitePoiIndex private constructor(
         val operator: String,
         val address: String,
         val lat: Double,
-        val lon: Double
+        val lon: Double,
+        val tags: String
     )
 
     private fun readRow(c: Cursor): Row = Row(
@@ -150,7 +151,8 @@ class SqlitePoiIndex private constructor(
         operator = c.getString(PoiIndexQueries.COL_OPERATOR) ?: "",
         address = c.getString(PoiIndexQueries.COL_ADDRESS) ?: "",
         lat = c.getDouble(PoiIndexQueries.COL_LAT),
-        lon = c.getDouble(PoiIndexQueries.COL_LON)
+        lon = c.getDouble(PoiIndexQueries.COL_LON),
+        tags = c.getString(PoiIndexQueries.COL_TAGS) ?: ""
     )
 
     private fun placeOf(row: Row, categoryLabel: String?): Place = PoiIndexQueries.placeFromRow(
@@ -160,7 +162,8 @@ class SqlitePoiIndex private constructor(
         address = row.address,
         lat = row.lat,
         lon = row.lon,
-        categoryLabel = categoryLabel
+        categoryLabel = categoryLabel,
+        tagsJson = row.tags
     )
 
     private fun rowIds(categoryIds: List<String>): List<Int> =

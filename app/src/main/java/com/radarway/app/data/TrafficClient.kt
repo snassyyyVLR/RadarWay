@@ -1,9 +1,11 @@
 package com.radarway.app.data
 
-import com.radarway.app.core.TrafficSegment
+import com.radarway.app.core.TrafficData
 import com.radarway.app.core.TrafficSheet
-import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPInputStream
@@ -18,19 +20,20 @@ import org.json.JSONObject
  * `tools/traffic/tomtom_sheet.py` and served read-only over HTTPS:
  *
  *  - `[base]/manifest.json`   tiny JSON, rewritten every ~2 min (`generated_at` epoch seconds)
- *  - `[base]/sheet.json.gz`   gzip JSON `{"generated_at":…,"segments":[…]}` (~6 MB gz)
+ *  - `[base]/sheet.json.gz`   gzip JSON `{"generated_at":…,"segments":[…]}` (~6 MB gz, ~29 MB JSON)
  *
- * [fetchText] / [fetchGzipText] are injectable so unit tests never touch the network; parsing is
- * pure ([TrafficSheet.parseSheet]).
+ * The sheet is parsed straight off the decompressed stream ([TrafficSheet.parseSheetData]) on the
+ * IO dispatcher: no JSON DOM, no giant intermediate string, nothing on the main thread.
+ * [fetchText] / [openSheetStream] are injectable so unit tests never touch the network.
  */
 class TrafficClient(
     private val fetchText: suspend (url: String) -> String = { url ->
         withContext(Dispatchers.IO) {
-            com.radarway.app.nav.Http.get(url, mapOf("User-Agent" to "RadarWay/0.24 (Android)"), timeoutMs = 10_000, readTimeoutMs = 15_000)
+            com.radarway.app.nav.Http.get(url, mapOf("User-Agent" to "RadarWay/0.25 (Android)"), timeoutMs = 10_000, readTimeoutMs = 15_000)
         }
     },
-    private val fetchGzipText: suspend (url: String) -> String = { url ->
-        withContext(Dispatchers.IO) { readGzipText(url) }
+    private val openSheetStream: suspend (url: String) -> InputStream = { url ->
+        withContext(Dispatchers.IO) { openSheetConnection(url) }
     },
     private val baseUrl: String = DEFAULT_BASE_URL
 ) {
@@ -46,16 +49,26 @@ class TrafficClient(
         return parseManifestGeneratedAt(body)
     }
 
-    /** Downloads and parses `[base]/sheet.json.gz`; empty on failure, never throws except cancellation. */
-    suspend fun sheet(): List<TrafficSegment> {
-        val body = try {
-            fetchGzipText("$baseUrl/sheet.json.gz")
+    /**
+     * Downloads and parses `[base]/sheet.json.gz` on the IO dispatcher; null on failure (HTTP
+     * error, broken gzip, unreadable JSON), never throws except cancellation.
+     */
+    suspend fun sheet(): TrafficData? {
+        return try {
+            withContext(Dispatchers.IO) {
+                openSheetStream("$baseUrl/sheet.json.gz").use { raw ->
+                    GZIPInputStream(raw.buffered(1 shl 15)).use { gz ->
+                        InputStreamReader(gz.buffered(1 shl 16), Charsets.UTF_8).use { reader ->
+                            TrafficSheet.parseSheetData(reader)
+                        }
+                    }
+                }
+            }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            return emptyList()
+        } catch (_: Throwable) {
+            null
         }
-        return TrafficSheet.parseSheet(body)
     }
 
     companion object {
@@ -73,34 +86,33 @@ class TrafficClient(
             }
         }
 
-        /** GETs a gzip file and returns its decompressed UTF-8 text (IOException on any failure). */
+        /**
+         * Opens the HTTP response body of the gzip file (still compressed); the returned stream
+         * disconnects the connection when closed. IOException on any HTTP failure.
+         */
         @Throws(IOException::class)
-        private fun readGzipText(url: String): String {
+        private fun openSheetConnection(url: String): InputStream {
             val connection = URL(url).openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
+            connection.readTimeout = 25_000
             connection.instanceFollowRedirects = true
-            connection.setRequestProperty("User-Agent", "RadarWay/0.24 (Android)")
+            connection.setRequestProperty("User-Agent", "RadarWay/0.25 (Android)")
             connection.setRequestProperty("Accept-Encoding", "identity")
-            try {
-                val code = connection.responseCode
-                if (code !in 200..299) throw IOException("HTTP $code for $url")
-                val raw = connection.inputStream.use { input ->
-                    GZIPInputStream(input).use { gz ->
-                        val out = ByteArrayOutputStream(1 shl 16)
-                        val buf = ByteArray(1 shl 16)
-                        while (true) {
-                            val n = gz.read(buf)
-                            if (n <= 0) break
-                            out.write(buf, 0, n)
-                        }
-                        out.toByteArray()
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                connection.disconnect()
+                throw IOException("HTTP $code for $url")
+            }
+            val body = connection.inputStream
+            return object : FilterInputStream(body) {
+                override fun close() {
+                    try {
+                        super.close()
+                    } finally {
+                        connection.disconnect()
                     }
                 }
-                return raw.toString(Charsets.UTF_8)
-            } finally {
-                connection.disconnect()
             }
         }
     }

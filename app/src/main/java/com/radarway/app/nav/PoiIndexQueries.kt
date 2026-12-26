@@ -368,13 +368,14 @@ object PoiIndexQueries {
     // ---------------------------------------------------------------------------------------------
 
     /**
-     * Maps one `pois` row (`p.name, p.brand, p.operator, p.address, p.lat, p.lon`) to a
-     * [Place] with `kind = PlaceKind.POI` and `importance = 0.0`.
+     * Maps one `pois` row (`p.name, p.brand, p.operator, p.address, p.lat, p.lon[, p.tags]`) to
+     * a [Place] with `kind = PlaceKind.POI` and `importance = 0.0`.
      *
      * [Place.name] falls back `name → brand → operator → address → categoryLabel` (unnamed fuel
      * stations, parkings and toilets still get a usable title). [Place.displayName] is a
      * comma-joined subtitle of the address and [categoryLabel] when present (skipping parts equal
-     * to the title), otherwise it equals the title.
+     * to the title), otherwise it equals the title. [Place.openingHours] is the raw
+     * `opening_hours` of the whitelisted `tags` JSON, or null.
      */
     fun placeFromRow(
         name: String,
@@ -383,7 +384,8 @@ object PoiIndexQueries {
         address: String,
         lat: Double,
         lon: Double,
-        categoryLabel: String? = null
+        categoryLabel: String? = null,
+        tagsJson: String? = null
     ): Place {
         val cleanName = name.trim()
         val cleanBrand = brand.trim()
@@ -402,7 +404,8 @@ object PoiIndexQueries {
             lat = lat,
             lon = lon,
             kind = PlaceKind.POI,
-            importance = 0.0
+            importance = 0.0,
+            openingHours = com.radarway.app.core.OpeningHours.fromTags(tagsJson)
         )
     }
 
@@ -414,7 +417,7 @@ object PoiIndexQueries {
     // ---------------------------------------------------------------------------------------------
 
     /** Column list shared by every query; see the `COL_*` indices for the row layout. */
-    const val SELECT_COLUMNS = "p.id, p.name, p.brand, p.operator, p.address, p.lat, p.lon"
+    const val SELECT_COLUMNS = "p.id, p.name, p.brand, p.operator, p.address, p.lat, p.lon, p.tags"
 
     const val COL_ID = 0
     const val COL_NAME = 1
@@ -423,6 +426,7 @@ object PoiIndexQueries {
     const val COL_ADDRESS = 4
     const val COL_LAT = 5
     const val COL_LON = 6
+    const val COL_TAGS = 7
 
     /** `AND p.text_norm LIKE ? ESCAPE '\'` — appended when a name filter is requested. */
     private const val NAME_FILTER_CLAUSE = " AND p.text_norm LIKE ? ESCAPE '\\'"

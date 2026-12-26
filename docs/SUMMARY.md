@@ -1,11 +1,55 @@
-# RadarWay — summary (v0.24)
+# RadarWay — summary (v0.25)
 
-**Artifact (0.24):** two editions, same code base —
-`dist/RadarWay-0.24-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug `dist/RadarWay-dev-0.24.apk`
+**Artifact (0.25):** two editions, same code base —
+`dist/RadarWay-0.25-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug `dist/RadarWay-dev-0.25.apk`
 (the default **full** build) and
-`dist/RadarWay-0.24-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.24.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.24` · versionCode 40 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+`dist/RadarWay-0.25-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.25.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.25` · versionCode 41 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.25 — traffic colours actually draw, clean control zones, vehicle speed limits, opening hours, walking mode
+
+- **Traffic colours fixed (both editions).** 0.24 parsed the ~29 MB TomTom sheet with org.json
+  on the main thread: the DOM took ~338 MB (measured on the desktop JVM) → OutOfMemoryError on
+  the phone, swallowed by the loop's `catch (Throwable)`, so the layer stayed empty.
+  `TrafficSheet.parseSheetData` is now a single-pass scanner filling flat arrays (~20 MB for
+  175 539 segments / 1.08 M points; 0.4 s on the JVM) and runs on `Dispatchers.IO`; the client
+  parses straight from the gzip stream (no 29 MB string, no DOM). `TrafficData.near` picks the
+  1 500 nearest segments within 30 km in ~60 ms (also off the main thread). The sheet is
+  re-downloaded when the manifest's `generated_at` changes and at most every 5 min (was every
+  2 min, ~5.7 MB each time). `rw-traffic` is inserted **below the base map labels** (above the
+  base roads) so labels stay readable; widths 3 / 5 / 7 px at z10 / 14 / 17, opacity 0.7 night /
+  0.8 day.
+- **Control zones (Serein) rebuilt clean** (`tools/zones/build_control_zones.py`, asset
+  regenerated from the Overpass cache): the walk never retraces (a closed loop ends it; both
+  sides of a zone share one visited-vertex set), straight continuation is capped at 300 m (was
+  1 500 m), and merging only appends a member at an end of the current corridor (join ≤ 25 m,
+  turn ≤ 40°, advance ≥ 30 m, its radar ≤ 200 m from the path); duplicates (radar ≤ 60 m from
+  the path) are absorbed — no straight jumps, no out-and-back spurs. New asset: 2 878 zones
+  (2 825 fixed, 53 section — 3 248 radars, 98.2 %), **0 repeated vertices** (was 1 161), no
+  gap > 2 km (max 1 560 m), radar → polyline max 141 m; `--verify` now fails on repeated
+  vertices or a gap > 2 km. Fixed zones follow the real OSM road (median 1.9 km, mean 2.1 km)
+  instead of a nominal 3 km half road / half straight line. Map: single amber band (the no-op
+  fill layer is gone), 5 / 8 / 11 px at z10 / 14 / 17, opacity 0.5 day / 0.45 night, drawn
+  above the traffic colours and **below the base labels, the route and the markers** (it used
+  to be drawn over the route line).
+- **Vehicle-adaptive speed limits** (`core/VehicleSpeedLimits.kt`; `RoadGeometry` reads
+  `maxspeed:hgv` / `maxspeed:bus` (+ `:forward` / `:backward`); `WaySpeedResolver.resolve(...,
+  vehicle)`; `SpeedLimitProvider.lookup(point, vehicle)` fed by `settings.vehicleProfile`):
+  effective limit = lower of the posted limit (or the vehicle tag when the way carries one) and
+  the vehicle's statutory ceiling — truck (> 3.5 t, R413-8): 90 motorway, 90 up to 12 t on
+  trunk / dual carriageway (80 above 12 t), 80 other roads, 50 built-up; bus (R413-10): 100
+  motorway / dual carriageway up to 10 t (90 above), 90 other roads, 50 built-up. Car and van
+  unchanged (posted limit only). New sources "OpenStreetMap (vehicle)" and "Code de la route
+  (vehicle class)".
+- **POI opening hours** (`core/OpeningHours.kt`, `Place.openingHours`, POI index selects
+  `p.tags`; 300 473 POIs carry `opening_hours` in the full index, 169 977 in tier-1): shown
+  under the address on search result rows, weekday codes translated (Mo→Lu … Su→Di), `24/7` →
+  `24h/24`.
+- **Walking mode**: dock shows remaining distance + "On foot" instead of the speedometer and the
+  speed-limit roundel (no over-limit flag); walking navigation skips the speed-limit
+  lookup/prefetch, evaluates no proximity alerts (no beeps, no voice, no zone chime), never
+  feeds Driver Score and uses a fixed 17.2 zoom instead of the road-class driving zoom.
 
 ## v0.24 — French UI + legal edition legality fixes + traffic colours
 

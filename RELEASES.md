@@ -7,6 +7,45 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.25 — 2026-12-26 (traffic colours fixed · clean control zones · vehicle speed limits · opening hours · walking mode)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.25-arm64-v8a.apk` (16 002 019 B, `7249A0EE…0D6E6F10`) · `-armeabi-v7a.apk` (12 576 405 B, `E21727E2…86FA0DBE`) · `-x86_64.apk` (16 588 218 B, `FB7AC72E…D3020FFA`) · `-universal.apk` (52 863 909 B, `826572BC…26A98413`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.25-legal-arm64-v8a.apk` (16 653 601 B, `61A8FAD8…7CB3E577`) · `-legal-armeabi-v7a.apk` (13 227 973 B, `6D3C60A6…B4C0B450`) · `-legal-x86_64.apk` (17 239 799 B, `CBC7F1C6…5F660FF1`) · `-legal-universal.apk` (53 515 477 B, `99A57115…32164F8F`) |
+| Debug APKs | `dist/RadarWay-dev-0.25.apk` (73 843 679 B, `C9C14B59…B3D98472`) · `dist/RadarWay-legal-dev-0.25.apk` (74 627 448 B, `0563BB89…05178D57`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.25` · versionCode 41 · minSdk 23 · target/compileSdk 36 |
+| Tests | 861 unit tests (71 suites) per edition, 0 failed |
+
+- **Traffic colours now actually draw** (both editions). 0.24 built a JSON DOM of the ~29 MB
+  TomTom sheet with org.json on the main thread: ~338 MB of objects (measured on the desktop
+  JVM) → OOM on the phone, swallowed by the fetch loop, so the layer stayed empty. The sheet is
+  now scanned in one pass straight off the gzip stream into flat arrays (~20 MB for 175 539
+  segments / 1.08 M points, ~0.4 s on JVM) on `Dispatchers.IO`; `near()` selects the 1 500
+  nearest segments within 30 km (~60 ms, also off the main thread). Sheet refresh: manifest
+  polled every 2 min, sheet downloaded when `generated_at` changed and at most every 5 min.
+  `rw-traffic` sits below the base map labels (above the base roads), widths 3/5/7 px.
+- **Control zones (Serein) rebuilt clean.** Generator: walks never retrace (a closed loop ends
+  the walk; both sides share the visited-vertex set), straight continuation capped at 300 m
+  (was 1 500 m), merge is append-only at the corridor ends (join ≤ 25 m, turn ≤ 40°, advance
+  ≥ 30 m, radar ≤ 200 m from the path; duplicates within 60 m absorbed) — no straight jumps,
+  no out-and-back spurs. New asset: 2 878 zones (2 825 fixed, 53 section; 3 248 radars, 98.2 %),
+  0 repeated vertices (was 1 161), longest gap 1 560 m, radar → polyline max 141 m. Zones now
+  follow the real OSM road (median 1.9 km) instead of a nominal 3 km with long extrapolated
+  lines. Map band: 5/8/11 px, opacity 0.5/0.45, drawn above the traffic colours and below the
+  labels, the route and the markers (was drawn over the route line).
+- **Speed limits adapt to the vehicle.** Truck (> 3.5 t): `maxspeed:hgv` when tagged, capped at
+  90 km/h motorway, 90 up to 12 t on trunk/dual carriageway (80 above 12 t), 80 other roads,
+  50 built-up (R413-8). Bus: `maxspeed:bus` when tagged, capped at 100 km/h motorway/dual
+  carriageway up to 10 t (90 above), 90 other roads, 50 built-up (R413-10). Car and van keep
+  the posted limit. Settings › Vehicle selection applies on the next lookup.
+- **Opening hours** from the POI index (`opening_hours` tag, 300 473 POIs in the full index):
+  shown under the address on search results, weekday codes translated in French (Mo→Lu …),
+  `24/7` → `24h/24`.
+- **Walking mode**: dock shows remaining distance + "On foot" instead of the speedometer and
+  speed-limit roundel; no speed-limit lookup, no proximity alerts (no beeps, no voice, no zone
+  chime) and no Driver Score while navigating on foot; fixed 17.2 zoom.
+
 ## 0.24 — 2026-12-26 (French UI · Serein legal edition: road-section zones, no rings, one chime · traffic colours)
 
 | | |

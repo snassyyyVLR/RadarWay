@@ -18,6 +18,10 @@ import org.json.JSONObject
  * @property wayLimitKmh effective limit: [maxspeed] when present, otherwise the French implicit
  * default for [highway] (see [RoadGeometry.IMPLICIT_LIMITS_KMH]).
  * @property explicit true when [wayLimitKmh] comes from a `maxspeed*` tag, false when implicit.
+ * @property maxspeedHgv explicit limit for heavy goods vehicles (`maxspeed:hgv` and its
+ * `:forward` / `:backward` variants), or null when the way carries none.
+ * @property maxspeedBus explicit limit for buses (`maxspeed:bus` and its direction variants), or
+ * null when the way carries none.
  * @property points polyline geometry in travel order (always at least 2 points).
  */
 data class RoadWay(
@@ -28,7 +32,9 @@ data class RoadWay(
     val maxspeed: Int?,
     val wayLimitKmh: Int,
     val explicit: Boolean,
-    val points: List<LatLon>
+    val points: List<LatLon>,
+    val maxspeedHgv: Int? = null,
+    val maxspeedBus: Int? = null
 ) {
     /** Projects to the geometry-only model used for cursor snapping and alert relevance. */
     fun toRoadLine(): RoadLine = RoadLine(id = id, highway = highway, name = name, points = points)
@@ -211,7 +217,17 @@ object RoadGeometry {
                 name = optionalTag(tags, "name"),
                 ref = optionalTag(tags, "ref"),
                 explicitLimit = explicit,
-                points = points
+                points = points,
+                maxspeedHgv = explicitLimitKmh(
+                    maxspeed = optionalTag(tags, "maxspeed:hgv"),
+                    maxspeedForward = optionalTag(tags, "maxspeed:hgv:forward"),
+                    maxspeedBackward = optionalTag(tags, "maxspeed:hgv:backward")
+                ),
+                maxspeedBus = explicitLimitKmh(
+                    maxspeed = optionalTag(tags, "maxspeed:bus"),
+                    maxspeedForward = optionalTag(tags, "maxspeed:bus:forward"),
+                    maxspeedBackward = optionalTag(tags, "maxspeed:bus:backward")
+                )
             ) ?: continue
             out += way
         }
@@ -257,7 +273,17 @@ object RoadGeometry {
                 name = tags["name"]?.trim()?.takeIf { it.isNotEmpty() },
                 ref = tags["ref"]?.trim()?.takeIf { it.isNotEmpty() },
                 explicitLimit = explicit,
-                points = points
+                points = points,
+                maxspeedHgv = explicitLimitKmh(
+                    maxspeed = tags["maxspeed:hgv"],
+                    maxspeedForward = tags["maxspeed:hgv:forward"],
+                    maxspeedBackward = tags["maxspeed:hgv:backward"]
+                ),
+                maxspeedBus = explicitLimitKmh(
+                    maxspeed = tags["maxspeed:bus"],
+                    maxspeedForward = tags["maxspeed:bus:forward"],
+                    maxspeedBackward = tags["maxspeed:bus:backward"]
+                )
             ) ?: continue
             out += way
         }
@@ -270,7 +296,9 @@ object RoadGeometry {
         name: String?,
         ref: String?,
         explicitLimit: Int?,
-        points: List<LatLon>
+        points: List<LatLon>,
+        maxspeedHgv: Int? = null,
+        maxspeedBus: Int? = null
     ): RoadWay? {
         val limit = explicitLimit ?: implicitLimitKmh(highway) ?: return null
         return RoadWay(
@@ -281,7 +309,9 @@ object RoadGeometry {
             maxspeed = explicitLimit,
             wayLimitKmh = limit,
             explicit = explicitLimit != null,
-            points = points
+            points = points,
+            maxspeedHgv = maxspeedHgv,
+            maxspeedBus = maxspeedBus
         )
     }
 

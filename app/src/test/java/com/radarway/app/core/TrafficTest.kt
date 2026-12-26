@@ -92,4 +92,89 @@ class TrafficTest {
         assertNull(TrafficClient.parseManifestGeneratedAt("garbage"))
         assertNull(TrafficClient.parseManifestGeneratedAt(null))
     }
+
+    @Test
+    fun parseSheetData_scansIntoCompactSegmentsWithAnyKeyOrder() {
+        val json = """{"generated_at":1700000000,"segments":[
+            {"c":"motorway","r":0.85,"v":"full","x":0,"p":[[48.85,2.35],[48.86,2.36]]},
+            {"p":[[48.80,2.30],[48.81,2.31],[48.82,2.32]],"x":1,"r":0.2},
+            {"c":"broken","r":0.5,"p":[[48.60,2.10]]},
+            {"p":[[48.60,2.10],[48.61,2.11]]},
+            {"p":"nope","r":0.5}
+        ]}"""
+        val data = TrafficSheet.parseSheetData(json)
+        assertEquals(1700000000L, data.generatedAt)
+        assertEquals(3, data.segmentCount)
+        assertEquals(7, data.pointCount)
+        val first = data.segment(0)
+        assertEquals(TrafficLevel.FREE, first.level)
+        assertEquals(0.85, first.relative!!, 1e-9)
+        assertEquals(2, first.points.size)
+        assertEquals(48.85, first.points[0].lat, 1e-9)
+        // Keys after "p", closed flag (x=1) wins over the relative speed.
+        val second = data.segment(1)
+        assertEquals(TrafficLevel.CLOSED, second.level)
+        assertEquals(0.2, second.relative!!, 1e-9)
+        assertEquals(3, second.points.size)
+        // No "r": relative null → free.
+        val third = data.segment(2)
+        assertNull(third.relative)
+        assertEquals(TrafficLevel.FREE, third.level)
+        // The legacy list parse returns the same segments.
+        assertEquals(3, TrafficSheet.parseSheet(json).size)
+        // The streaming reader path yields the same compact data.
+        val viaReader = TrafficSheet.parseSheetData(java.io.StringReader(json))
+        assertEquals(data.segmentCount, viaReader.segmentCount)
+        assertEquals(data.pointCount, viaReader.pointCount)
+        assertEquals(data.generatedAt, viaReader.generatedAt)
+    }
+
+    @Test
+    fun parseSheetData_skipsUnknownNestedValuesAndEscapes() {
+        val json = """{"meta":{"a":"x\"y","b":[1,2,{"c":3}]},"generated_at":42,"segments":[
+            {"c":"primary","note":"braces } ] \" quote","p":[[48.0,2.0],[48.1,2.1]]}
+        ]}"""
+        val data = TrafficSheet.parseSheetData(json)
+        assertEquals(42L, data.generatedAt)
+        assertEquals(1, data.segmentCount)
+        assertEquals(48.1, data.segment(0).points[1].lat, 1e-9)
+    }
+
+    @Test
+    fun trafficData_near_selectsNearestSegmentsAroundTheCentre() {
+        val json = """{"segments":[
+            {"r":0.9,"p":[[48.85,2.35],[48.86,2.36]]},
+            {"r":0.5,"p":[[48.80,2.30],[48.81,2.31]]},
+            {"r":0.2,"p":[[48.84,2.35],[48.85,2.35]]}
+        ]}"""
+        val data = TrafficSheet.parseSheetData(json)
+        // Midpoints (points[size / 2]): (48.86,2.36), (48.81,2.31), (48.85,2.35).
+        val near = data.near(LatLon(48.86, 2.36), 5_000.0, 10)
+        assertEquals(2, near.size)
+        assertEquals(48.85, near[0].points[0].lat, 1e-9)
+        // The third segment (midpoint 48.85,2.35) is next; the 48.81 midpoint is > 5 km away.
+        assertTrue(data.near(LatLon(48.86, 2.36), 5_000.0, 1).size == 1)
+        assertTrue(data.near(LatLon(48.86, 2.36), 5_000.0, 0).isEmpty())
+        assertTrue(data.near(LatLon(Double.NaN, 2.35), 5_000.0, 10).isEmpty())
+        assertTrue(TrafficData.EMPTY.near(LatLon(48.86, 2.36), 5_000.0, 10).isEmpty())
+    }
+
+    @Test
+    fun parseSheetData_growsPastTheInitialSegmentCapacity() {
+        // More segments and points than the scanner's initial arrays hold (512 / 4096).
+        val sb = StringBuilder("""{"generated_at":1,"segments":[""")
+        val n = 700
+        for (i in 0 until n) {
+            if (i > 0) sb.append(',')
+            val lat = 48.0 + i * 0.001
+            sb.append("""{"r":0.9,"p":[[$lat,2.0],[$lat,2.01],[$lat,2.02]]}""")
+        }
+        sb.append("]}")
+        val data = TrafficSheet.parseSheetData(sb.toString())
+        assertEquals(n, data.segmentCount)
+        assertEquals(n * 3, data.pointCount)
+        assertEquals(48.0, data.segment(0).points[0].lat, 1e-9)
+        assertEquals(48.699, data.segment(n - 1).points[0].lat, 1e-9)
+        assertEquals(3, data.segment(n - 1).points.size)
+    }
 }

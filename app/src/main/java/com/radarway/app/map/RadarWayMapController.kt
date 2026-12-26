@@ -52,10 +52,9 @@ class RadarWayMapController {
 
         const val LAYER_RINGS_FILL = "rw-rings-fill"
         const val LAYER_RINGS_LINE = "rw-rings"
-        const val LAYER_ZONES_FILL = "rw-zones-fill"
         const val LAYER_ZONES_LINE = "rw-zones-line"
-    const val SOURCE_TRAFFIC = "rw-traffic-src"
-    const val LAYER_TRAFFIC = "rw-traffic"
+        const val SOURCE_TRAFFIC = "rw-traffic-src"
+        const val LAYER_TRAFFIC = "rw-traffic"
         const val LAYER_ROUTE_ALT = "rw-route-alt"
         const val LAYER_ROUTE_CASING = "rw-route-casing"
         const val LAYER_ROUTE = "rw-route"
@@ -367,13 +366,26 @@ class RadarWayMapController {
     /** Appends every RadarWay layer on top of the base style (see the class KDoc for the order). */
     private fun installLayers(style: Style) {
         val night = nightApplied
-        // Traffic density colours (shared TomTom flow sheet): below every other RadarWay layer so
-        // the route, zones and alerts stay on top of the coloured roads.
-        addLayer(style, LAYER_TRAFFIC) {
+        // Traffic density colours (shared TomTom flow sheet): road bands right above the base map
+        // roads and BELOW its labels, the route and every marker (see [addLayerBelowLabels]).
+        addLayerBelowLabels(style, LAYER_TRAFFIC) {
             LineLayer(LAYER_TRAFFIC, SOURCE_TRAFFIC).withProperties(
                 PropertyFactory.lineColor(Expression.toColor(Expression.get("color"))),
-                PropertyFactory.lineWidth(zoomWidth(10.0, 2.5f, 14.0, 4.5f, 17.0, 6.5f)),
-                PropertyFactory.lineOpacity(if (night) 0.75f else 0.8f),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 3.0f, 14.0, 5.0f, 17.0, 7.0f)),
+                PropertyFactory.lineOpacity(if (night) 0.7f else 0.8f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        }
+        // Legal edition generic "Zone de contrôle" road sections: one translucent amber band along
+        // the zone's section, above the traffic colours and below the labels, the route and the
+        // markers.
+        val zoneColor = if (night) 0xFFFFD23F.toInt() else 0xFFE9B100.toInt()
+        addLayerBelowLabels(style, LAYER_ZONES_LINE) {
+            LineLayer(LAYER_ZONES_LINE, SOURCE_ZONES).withProperties(
+                PropertyFactory.lineColor(zoneColor),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 5.0f, 14.0, 8.0f, 17.0, 11.0f)),
+                PropertyFactory.lineOpacity(if (night) 0.45f else 0.5f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
@@ -452,26 +464,6 @@ class RadarWayMapController {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         }
-        // Legal edition generic "Zone de contrôle" areas: translucent amber fill + outline, above
-        // the route lines and below the labels/alerts.
-        val zoneColor = if (night) 0xFFFFD23F.toInt() else 0xFFE9B100.toInt()
-        addLayer(style, LAYER_ZONES_FILL) {
-            FillLayer(LAYER_ZONES_FILL, SOURCE_ZONES).withProperties(
-                PropertyFactory.fillColor(zoneColor),
-                PropertyFactory.fillOpacity(0.12f)
-            )
-        }
-        addLayer(style, LAYER_ZONES_LINE) {
-            // A road-following band along the zone's OSM section (the geometry is a LineString;
-            // the fill layer above draws nothing for lines and stays for compatibility).
-            LineLayer(LAYER_ZONES_LINE, SOURCE_ZONES).withProperties(
-                PropertyFactory.lineColor(zoneColor),
-                PropertyFactory.lineWidth(zoomWidth(10.0, 6.0f, 14.0, 10.0f, 17.0, 14.0f)),
-                PropertyFactory.lineOpacity(0.55f),
-                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-            )
-        }
         addLayer(style, LAYER_FUEL) {
             SymbolLayer(LAYER_FUEL, SOURCE_FUEL).withProperties(
                 PropertyFactory.iconImage(Expression.get("icon")),
@@ -526,6 +518,25 @@ class RadarWayMapController {
         if (style.getLayer(id) != null) return
         try {
             style.addLayer(factory())
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Adds a layer just below the base map's first symbol (label) layer: road-level bands
+     * (traffic colours, control zones) end up above the base roads and below the labels, the
+     * route and every marker. Falls back to appending on top when the style has no symbol layer.
+     */
+    private fun addLayerBelowLabels(
+        style: Style,
+        id: String,
+        factory: () -> org.maplibre.android.style.layers.Layer
+    ) {
+        if (style.getLayer(id) != null) return
+        try {
+            val layer = factory()
+            val anchor = style.layers.firstOrNull { it is SymbolLayer }?.id
+            if (anchor != null) style.addLayerBelow(layer, anchor) else style.addLayer(layer)
         } catch (_: Throwable) {
         }
     }
