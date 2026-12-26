@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,6 +134,7 @@ import com.radarway.app.ui.AppGlyph
 import com.radarway.app.ui.AlertCardInfo
 import com.radarway.app.ui.AlertInfoSheet
 import com.radarway.app.ui.GlassPanel
+import com.radarway.app.ui.HotspotScreen
 import com.radarway.app.ui.IncidentIcon
 import com.radarway.app.ui.LeaderboardScreen
 import com.radarway.app.ui.LevelColors
@@ -156,6 +158,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.maplibre.android.maps.MapView
 
 /**
@@ -273,7 +276,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Overlay { NONE, SETTINGS, REPORT, NAVIGATE, LEADERBOARD }
+private enum class Overlay { NONE, SETTINGS, REPORT, NAVIGATE, LEADERBOARD, HOTSPOTS }
 
 @Composable
 private fun RadarWayApp(
@@ -306,6 +309,9 @@ private fun RadarWayApp(
     val activeNav by engine.activeNav.collectAsStateWithLifecycle()
     val navHud by engine.navHud.collectAsStateWithLifecycle()
     val navMessage by engine.navMessage.collectAsStateWithLifecycle()
+    // Local control-hotspot log (full edition): empty in the legal edition.
+    val hotspotEvents by engine.hotspotEvents.collectAsStateWithLifecycle()
+    val hotspotClusters by engine.hotspotClusters.collectAsStateWithLifecycle()
     val voiceOptions by engine.voiceOptions.collectAsStateWithLifecycle()
     val updateInfo by engine.updateInfo.collectAsStateWithLifecycle()
     val updateStatus by engine.updateStatus.collectAsStateWithLifecycle()
@@ -578,10 +584,16 @@ private fun RadarWayApp(
                                 }
                             }
                         } else if (!atWalkingPace) {
-                            val snap = SnapMath.snapToRoads(point, engine.roads)
+                            // Free roam: only a road that runs in the driver's direction can be
+                            // snapped to (never the crossing street at an intersection).
+                            val snap = SnapMath.snapToRoads(point, engine.roads, headingDeg = headingOut)
                             if (snap != null) {
                                 point = snap.snapped
-                                headingOut = SnapMath.alignBearing(snap.roadBearingDeg, headingOut)
+                                // The snap moves the cursor onto the road; the heading stays the
+                                // driver's own — the road only supplies one when none is known.
+                                if (headingOut == null) {
+                                    headingOut = SnapMath.alignBearing(snap.roadBearingDeg, null)
+                                }
                             }
                         }
                     }
@@ -913,6 +925,15 @@ private fun RadarWayApp(
                         onClick = { showVoiceSheet = true },
                         highlighted = settings.voiceMode != VoiceMode.OFF
                     )
+                    // Control-hotspot heatmap: full edition only (Serein zones stay generic).
+                    if (!BuildConfig.LEGAL_ZONES) {
+                        RoundGlyphButton(
+                            glyph = "SIREN",
+                            contentDescription = s.t("Control hotspots", "Contrôles fréquents"),
+                            onClick = { overlay = Overlay.HOTSPOTS },
+                            highlighted = hotspotClusters.isNotEmpty()
+                        )
+                    }
                     RoundGlyphButton(
                         glyph = "SETTINGS",
                         contentDescription = s.t("Settings", "Réglages"),
@@ -1098,6 +1119,7 @@ private fun RadarWayApp(
                 fuelPrices = engine.fuelPrices,
                 riskPer100Km = onBuildRisk,
                 riskPointsOn = { candidate -> engine.riskPointsOn(candidate) },
+                hotspotClusters = if (BuildConfig.LEGAL_ZONES) emptyList() else hotspotClusters,
                 onSettingsChange = onSetting,
                 onStartNavigation = onStartNavigation,
                 onBack = { overlay = Overlay.NONE },
@@ -1105,6 +1127,17 @@ private fun RadarWayApp(
                     .filter { it.type.isRoadClosure && it.lat.isFinite() && it.lon.isFinite() }
                     .map { LatLon(it.lat, it.lon) }
             )
+
+            Overlay.HOTSPOTS -> {
+                val uiScope = rememberCoroutineScope()
+                HotspotScreen(
+                    events = hotspotEvents,
+                    clusters = hotspotClusters,
+                    driver = driver?.let { LatLon(it.lat, it.lon) },
+                    onBack = { overlay = Overlay.NONE },
+                    onClear = { uiScope.launch { engine.clearHotspots() } }
+                )
+            }
 
             Overlay.NONE -> Unit
         }

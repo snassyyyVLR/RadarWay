@@ -82,6 +82,7 @@ import com.radarway.app.core.CarEnergy
 import com.radarway.app.core.FuelPrices
 import com.radarway.app.core.FuelStation
 import com.radarway.app.core.Geo
+import com.radarway.app.core.Hotspots
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.OpeningHours
 import com.radarway.app.data.FuelPriceClient
@@ -173,7 +174,9 @@ fun NavigationScreen(
     /** On-device POI index: category searches are answered locally when it is installed. */
     poiIndex: PoiIndex = NoPoiIndex,
     /** Fuel price API client: pre-start fuel popup and fuel-station destination prices. */
-    fuelPrices: FuelPriceClient
+    fuelPrices: FuelPriceClient,
+    /** Local control hotspots (full edition): time-of-day hint on the selected route. */
+    hotspotClusters: List<com.radarway.app.core.HotspotCluster> = emptyList()
 ) {
     val s = LocalUiStrings.current
     val scope = rememberCoroutineScope()
@@ -1147,6 +1150,22 @@ fun NavigationScreen(
                         if (openingHoursText != null) {
                             item(key = "hours-dest") {
                                 OpeningHoursCard(hoursText = openingHoursText)
+                            }
+                        }
+                        // Time-of-day control hint (full edition): the first spot on the selected
+                        // route that is frequently controlled around the current weekday × hour.
+                        item(key = "hotspot-hint") {
+                            val optionForHint = plan?.options?.firstOrNull { it.kind == selectedKind }
+                                ?: plan?.options?.firstOrNull()
+                            val geometry = optionForHint?.geometry
+                            val hint = if (geometry != null && hotspotClusters.isNotEmpty()) {
+                                val now = System.currentTimeMillis()
+                                Hotspots.routeHint(hotspotClusters, geometry, Hotspots.slotOf(now))
+                            } else {
+                                null
+                            }
+                            if (hint != null) {
+                                HotspotRouteHintCard(hint = hint)
                             }
                         }
                         items(plan?.options.orEmpty(), key = { it.kind.name }) { option ->

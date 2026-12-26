@@ -31,6 +31,9 @@ object SnapMath {
     /** Beyond this distance the cursor is not snapped (parking lot, tunnel, parallel street). */
     const val DEFAULT_MAX_SNAP_METERS = 30.0
 
+    /** A road whose travel direction deviates more than this from the heading is not a snap candidate. */
+    const val MAX_SNAP_ANGLE_DEG = 45.0
+
     /** OSM `highway` classes a car may drive on: no footways, cycleways, paths, tracks or steps. */
     val DRIVABLE_CLASSES: Set<String> = setOf(
         "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
@@ -87,16 +90,28 @@ object SnapMath {
     /**
      * Snaps [point] to the nearest drivable road among [roads], or null when none is within
      * [maxDistanceMeters]. Non-drivable classes (footways, cycleways, steps…) are ignored.
+     *
+     * With a known [headingDeg], only roads whose travel direction (aligned to the heading) is
+     * within [maxAngleDeg] of it are candidates: at an intersection the crossing street — often
+     * just as close — is never picked over the road the driver is actually following, and the
+     * snapped road's bearing can no longer swing the cursor/map onto the side street.
      */
     fun snapToRoads(
         point: LatLon,
         roads: List<RoadLine>,
-        maxDistanceMeters: Double = DEFAULT_MAX_SNAP_METERS
+        maxDistanceMeters: Double = DEFAULT_MAX_SNAP_METERS,
+        headingDeg: Double? = null,
+        maxAngleDeg: Double = MAX_SNAP_ANGLE_DEG
     ): SnapResult? {
+        val heading = headingDeg?.takeIf { it.isFinite() }
         var best: SnapResult? = null
         for (road in roads) {
             if (!isDrivable(road.highway)) continue
             val candidate = nearestPointOnPolyline(point, road.points, maxDistanceMeters) ?: continue
+            if (heading != null) {
+                val travelBearing = alignBearing(candidate.roadBearingDeg, heading)
+                if (Geo.headingDifference(travelBearing, heading) > maxAngleDeg) continue
+            }
             if (best == null || candidate.distanceMeters < best.distanceMeters) best = candidate
         }
         return best

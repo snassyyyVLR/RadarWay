@@ -273,4 +273,66 @@ class RiskModelTest {
         assertTrue(hits.locations.isEmpty())
         assertTrue(RiskModel.routeHits(emptyList(), 10_000.0, emptyList(), emptyList()).isEmpty)
     }
+
+    // ----------------------------------------------------------------------------------------
+    // Time-aware control hotspots (full edition)
+    // ----------------------------------------------------------------------------------------
+
+    /** 2024-01-01T08:00:00Z — a Monday, 8 h. */
+    private val monday8hUtc = 1_704_096_000_000L
+
+    private fun hotspotCluster(at: LatLon): HotspotCluster {
+        val events = listOf(
+            HotspotEvent("h1", at.lat, at.lon, monday8hUtc, HotspotKind.POLICE, "D 606"),
+            HotspotEvent("h2", at.lat, at.lon, monday8hUtc + 600_000L, HotspotKind.POLICE, "D 606")
+        )
+        return Hotspots.clusters(events, java.util.TimeZone.getTimeZone("UTC")).single()
+    }
+
+    @Test
+    fun routeRiskPer100Km_addsHotspotPointsOnlyAtAFrequentSlot() {
+        val geometry = straightRouteKm(1.0)
+        val cluster = hotspotCluster(geometry[geometry.size / 2])
+        val slotMonday8h = Hotspots.slot(0, 8)
+        val slotMonday12h = Hotspots.slot(0, 12)
+
+        val active = RiskModel.routeRiskPer100Km(
+            geometry, 1_000.0, emptyList(), emptyList(),
+            hotspots = listOf(cluster), slot = slotMonday8h
+        )
+        assertEquals(RiskModel.HOTSPOT_POINTS * 10.0 / 1.0, active, 1e-9)
+        // Not a frequent slot: no extra risk.
+        assertEquals(
+            0.0,
+            RiskModel.routeRiskPer100Km(
+                geometry, 1_000.0, emptyList(), emptyList(),
+                hotspots = listOf(cluster), slot = slotMonday12h
+            ),
+            1e-9
+        )
+        // No slot (legal edition / disabled): unchanged.
+        assertEquals(
+            0.0,
+            RiskModel.routeRiskPer100Km(
+                geometry, 1_000.0, emptyList(), emptyList(), hotspots = listOf(cluster), slot = -1
+            ),
+            1e-9
+        )
+    }
+
+    @Test
+    fun routeHotspotHits_keepsOnlyActiveHotspotsNearTheRoute() {
+        val geometry = straightRouteKm(2.0)
+        val mid = geometry[geometry.size / 2]
+        val onRoute = hotspotCluster(mid)
+        val far = hotspotCluster(Geo.destination(mid, 90.0, 1_500.0))
+        val slot = Hotspots.slot(0, 8)
+
+        val hits = RiskModel.routeHotspotHits(geometry, 2_000.0, listOf(onRoute, far), slot)
+        assertEquals(1, hits.size)
+        assertEquals(mid.lat, hits[0].lat, 1e-6)
+        assertTrue(RiskModel.routeHotspotHits(geometry, 2_000.0, listOf(onRoute), Hotspots.slot(0, 20)).isEmpty())
+        assertTrue(RiskModel.routeHotspotHits(emptyList(), 2_000.0, listOf(onRoute), slot).isEmpty())
+        assertTrue(RiskModel.routeHotspotHits(geometry, 2_000.0, emptyList(), slot).isEmpty())
+    }
 }

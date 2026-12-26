@@ -29,6 +29,9 @@ import com.radarway.app.core.AppSettings
 import com.radarway.app.core.DriverLocation
 import com.radarway.app.core.ScoredTrip
 import com.radarway.app.core.HarshEventDetector
+import com.radarway.app.core.HotspotCluster
+import com.radarway.app.core.HotspotEvent
+import com.radarway.app.core.Hotspots
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.OverspeedGuard
@@ -46,6 +49,7 @@ import com.radarway.app.core.ThemeMode
 import com.radarway.app.core.dedupeKey
 import com.radarway.app.core.isRoadClosure
 import com.radarway.app.data.DriverScoreStore
+import com.radarway.app.data.HotspotStore
 import com.radarway.app.data.FuelPriceClient
 import com.radarway.app.data.ManagedPoiIndex
 import com.radarway.app.data.PoiIndexDownloadState
@@ -110,6 +114,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
@@ -117,6 +122,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -172,6 +178,9 @@ class DriveEngine(context: Context) {
 
     // --- Driver Score (opt-in, local only) ------------------------------------------------------
     private val driverScoreStore = DriverScoreStore(appContext)
+
+    /** Local control-hotspot log (full edition only — Serein zones are never logged). */
+    private val hotspotStore = HotspotStore(appContext)
     private val driveMotionSensor = DriveMotionSensor(appContext)
     private val harshDetector = HarshEventDetector()
     /** The scored trip currently running, or null. Main-thread only (scope = Main.immediate). */
@@ -265,6 +274,16 @@ class DriveEngine(context: Context) {
     /** The trip that just ended and waits for the user's keep / reassign / discard, or null. */
     private val _tripReview = MutableStateFlow<ScoredTrip?>(null)
     val tripReview: StateFlow<ScoredTrip?> = _tripReview.asStateFlow()
+
+    // --- Local control-hotspot log (full edition; see core/Hotspots) ------------------------------
+
+    /** Every SABRE police / camera report kept locally so far (empty in the legal edition). */
+    val hotspotEvents: StateFlow<List<HotspotEvent>> get() = hotspotStore.events
+
+    /** The logged reports clustered into spots with weekday × hour histograms. */
+    val hotspotClusters: StateFlow<List<HotspotCluster>> =
+        hotspotStore.events.map { Hotspots.clusters(it) }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     // --- Fuel prices on the map (toggle `AppSettings.fuelPriceOnMap`) ------------------------------
 
@@ -825,25 +844,50 @@ class DriveEngine(context: Context) {
         geometry = candidate.geometry,
         lengthMeters = candidate.distanceMeters,
         radars = riskRadars(),
-        alerts = allAlertsSnapshot.filter { !it.hidden }
+        alerts = allAlertsSnapshot.filter { !it.hidden },
+        hotspots = riskHotspots(),
+        slot = hotspotSlotNow()
     )
 
     /**
      * Positions of the radars and SABRE police alerts a candidate route passes (the same hits
-     * [routeRisk] counts). The lowest-risk planner re-routes with these excluded.
+     * [routeRisk] counts), plus the control hotspots active at this weekday × hour (full edition)
+     * so the lowest-risk planner can re-route around them too.
      */
-    fun riskPointsOn(candidate: RouteCandidate): List<LatLon> = RiskModel.routeHits(
-        geometry = candidate.geometry,
-        lengthMeters = candidate.distanceMeters,
-        radars = riskRadars(),
-        alerts = allAlertsSnapshot.filter { !it.hidden }
-    ).locations
+    fun riskPointsOn(candidate: RouteCandidate): List<LatLon> {
+        val hits = RiskModel.routeHits(
+            geometry = candidate.geometry,
+            lengthMeters = candidate.distanceMeters,
+            radars = riskRadars(),
+            alerts = allAlertsSnapshot.filter { !it.hidden }
+        )
+        val hotspots = RiskModel.routeHotspotHits(
+            geometry = candidate.geometry,
+            lengthMeters = candidate.distanceMeters,
+            hotspots = riskHotspots(),
+            slot = hotspotSlotNow()
+        )
+        return hits.locations + hotspots.map { it.latLon }
+    }
 
     /**
      * Official radars feeding the risk score: none in the legal edition — their effect comes from
      * the generic "Zone de contrôle" alerts instead (no camera point anywhere in that build).
      */
     private fun riskRadars(): List<Radar> = if (BuildConfig.LEGAL_ZONES) emptyList() else _radars.value
+
+    /** Local control hotspots feed the risk model in the full edition only (Serein stays generic). */
+    private fun riskHotspots(): List<HotspotCluster> =
+        if (BuildConfig.LEGAL_ZONES) emptyList() else hotspotClusters.value
+
+    /** Current weekday × hour slot for the time-aware risk, or -1 in the legal edition. */
+    private fun hotspotSlotNow(): Int =
+        if (BuildConfig.LEGAL_ZONES) -1 else Hotspots.slotOf(System.currentTimeMillis())
+
+    /** Deletes the local control-hotspot log (the heatmap screen's clear action). */
+    suspend fun clearHotspots() {
+        hotspotStore.clear()
+    }
 
     // --- Driver Score trip lifecycle -------------------------------------------------------------
 
@@ -1417,6 +1461,13 @@ class DriveEngine(context: Context) {
                                     sources = current.sabreEnabledSources
                                 )
                                 _sabreAlerts.value = fetched.filter { current.isSabreSourceEnabled(it.source) }
+                                // Local control-hotspot log (full edition only): every police /
+                                // camera report received is kept on this phone, nothing uploaded.
+                                if (!BuildConfig.LEGAL_ZONES) {
+                                    val now = System.currentTimeMillis()
+                                    val events = fetched.mapNotNull { Hotspots.eventFromAlert(it, now) }
+                                    if (events.isNotEmpty()) hotspotStore.add(events)
+                                }
                             }
                         } catch (e: CancellationException) {
                             throw e

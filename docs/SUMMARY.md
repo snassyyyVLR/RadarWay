@@ -1,11 +1,45 @@
-# RadarWay — summary (v0.25-hotfix-1)
+# RadarWay — summary (v0.26)
 
-**Artifact (0.25-hotfix-1):** two editions, same code base —
-`dist/RadarWay-0.25-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.25-hotfix-1.apk` (the default **full** build) and
-`dist/RadarWay-0.25-hotfix-1-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.25-hotfix-1.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.25-hotfix-1` · versionCode 42 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26):** two editions, same code base —
+`dist/RadarWay-0.26-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26.apk` (the default **full** build) and
+`dist/RadarWay-0.26-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26` · versionCode 43 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26 — predictive control-hotspot heatmap (full) · free-roam snap no longer predicts turns
+
+- **Predictive control-hotspot heatmap (full edition only; Serein logs nothing and shows
+  nothing)**:
+  - *Local log* (`core/Hotspots.kt` `HotspotEvent`, `data/HotspotStore.kt` DataStore
+    `radarway_hotspot_log`, `data/HotspotCodec.kt`): every SABRE police / camera report the app
+    receives is recorded on the phone — position, report time (receipt time if the alert has
+    none), kind, road name, dedupe key. Deduplicated by report id, newest 4 000 kept, never
+    uploaded. `DriveEngine` records from the SABRE fetch loop (`Hotspots.eventFromAlert`).
+  - *Clustering* (`Hotspots.clusters`): greedy leader clusters within 120 m, each with the
+    most frequent road name + flat 7 × 24 (Monday × hour) histogram; `isFrequentAt(slot)` =
+    ≥ 2 reports in the ±1 h window (`FREQUENT_MIN`); `weeklyPeak()` / `busyWindow()` give the
+    "Sa 07–09" windows; `aggregate` sums the whole log.
+  - *Heatmap screen* (`ui/HotspotScreen.kt`, `Overlay.HOTSPOTS`, SIREN tile on the map HUD in
+    the full build): reports logged + first date, a 7 × 24 density grid of the whole log,
+    then the spots nearest-first (road, distance, police/camera counts, own week strip, busiest
+    window); "Clear history" with confirmation.
+  - *Route hint*: the route planner shows `HotspotRouteHintCard` for the selected route's first
+    spot within 50 m that is frequent at the current weekday × hour — "Often controlled ~7–9 ·
+    D 606 · In 2.4 km along this route".
+  - *Time-aware risk* (`RiskModel.routeRiskPer100Km(..., hotspots, slot)`,
+    `routeHotspotHits`, `HOTSPOT_POINTS = 12`): every frequent hotspot within 250 m of the
+    route adds risk at departure time, so LOWEST_RISK prefers roads not under control now;
+    `DriveEngine.riskPointsOn` also returns the active hotspot positions, so the lowest-risk
+    re-routing excludes them too. Empty log / legal edition = unchanged scoring.
+- **Free-roam bogus "turn prediction" fixed (both editions)**: the free-roam snap-to-road picked
+  the nearest OSM way regardless of direction and then replaced the cursor/map heading with that
+  road's bearing — at town intersections the crossing street could win (GPS lag/noise) and the
+  arrow + bearing-up map swung 90° onto the side street; on a straight at speed a crossing or
+  parallel way could do the same. `SnapMath.snapToRoads(..., headingDeg, maxAngleDeg = 45)` now
+  only accepts roads whose travel direction agrees with the driver's heading, and free roam keeps
+  the driver's own heading after snapping (the road only supplies a heading when none is known).
+  Tests: `SnapMathTest`.
 
 ## v0.25-hotfix-1 — purple control zones, opening hours like fuel prices, no walking snap, instant traffic
 

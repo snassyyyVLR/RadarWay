@@ -7,6 +7,41 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26 — 2026-12-26 (predictive control-hotspot heatmap, full edition · free-roam snap no longer predicts turns)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-arm64-v8a.apk` (16 018 400 B, `AF2276F2…4330C017`) · `-armeabi-v7a.apk` (12 592 784 B, `F90A2D6B…1262341C`) · `-x86_64.apk` (16 604 596 B, `CF743F3E…B60EC21F`) · `-universal.apk` (52 880 286 B, `1D00C5FE…5401C632`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-legal-arm64-v8a.apk` (16 669 987 B, `9D1D7576…E512F621`) · `-legal-armeabi-v7a.apk` (13 244 374 B, `0089F6E1…94750EFB`) · `-legal-x86_64.apk` (17 256 178 B, `EDA704BB…2F2904B3`) · `-legal-universal.apk` (53 531 875 B, `55753CD8…D021F84E`) |
+| Debug APKs | `dist/RadarWay-dev-0.26.apk` (73 909 223 B, `940FADB3…13DEB9C5`) · `dist/RadarWay-legal-dev-0.26.apk` (74 692 978 B, `16971D22…2994E8C0`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26` · versionCode 43 · minSdk 23 · target/compileSdk 36 |
+| Tests | 880 unit tests (74 suites) per edition, 0 failed |
+
+- **Predictive control-hotspot heatmap — full edition only** (Serein logs nothing, shows nothing,
+  zones stay generic):
+  - *Local log*: every SABRE police / camera report received is stored on the phone (position,
+    report time, kind, road, report id) in a DataStore (`radarway_hotspot_log`); deduplicated,
+    newest 4 000 kept, never uploaded.
+  - *Clustering*: reports within 120 m form a spot with a 7 × 24 (weekday × hour) histogram and
+    the most frequent road name; "frequently controlled" = ≥ 2 reports in the ±1 h window.
+  - *Heatmap screen*: own screen (SIREN tile on the map HUD, not in Settings) — reports logged
+    and first date, a 7 × 24 density grid of the whole log, then the spots nearest-first (road,
+    distance, police/camera counts, week strip, busiest window) and "Clear history".
+  - *Route hint*: the route planner shows the first spot on the selected route (≤ 50 m) that is
+    frequently controlled at the current weekday × hour — "Often controlled ~7–9 · D 606 · In
+    2.4 km along this route".
+  - *Time-aware risk*: a frequent hotspot within 250 m of a route adds 12 risk points at
+    departure time, so LOWEST_RISK prefers roads not under control now and its re-routing
+    excludes the active hotspot positions; empty log = unchanged scoring.
+- **Free-roam bogus turn prediction fixed (both editions)**: free-roam snapping picked the
+  nearest OSM way regardless of travel direction and replaced the cursor/map heading with that
+  road's bearing — at town intersections the crossing street could win (GPS lag/noise) and the
+  arrow + bearing-up map swung 90° onto it; a crossing/parallel way could do the same on a
+  straight at speed. Snapping now only accepts roads within 45° of the driver's heading and
+  free roam keeps the driver's own heading after snapping (the road only supplies one when none
+  is known).
+- Not implemented (dropped by the user): average-speed assistant, route-card camera counts.
+
 ## 0.25-hotfix-1 — 2026-12-26 (purple control zones · opening hours like fuel prices · no walking snap · instant traffic)
 
 | | |

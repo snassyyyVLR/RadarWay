@@ -102,6 +102,15 @@ Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
   `core/OpeningHours.kt`, `Place.openingHours` (`PoiIndexQueries.SELECT_COLUMNS` includes `p.tags`).
   Walking mode: no proximity alerts / speed lookup / Driver Score, `SpeedHud(walking = true)` shows
   remaining distance, fixed `WALKING_ZOOM` 17.2.
+- 0.26: control-hotspot heatmap (full edition only): `core/Hotspots.kt` (`HotspotEvent`,
+  `Hotspots.clusters/routeHint/aggregate`, `HotspotCluster` 7×24 histogram + `isFrequentAt` /
+  `weeklyPeak`), `data/HotspotStore.kt` (DataStore `radarway_hotspot_log`) + `data/HotspotCodec.kt`,
+  `DriveEngine` records `Hotspots.eventFromAlert` in the SABRE fetch loop (guarded by
+  `!BuildConfig.LEGAL_ZONES`), `hotspotEvents` / `hotspotClusters` flows, `routeRisk` /
+  `riskPointsOn` pass hotspots + slot (full only); `ui/HotspotScreen.kt` (`HotspotScreen` via
+  `Overlay.HOTSPOTS` + SIREN HUD tile, `HotspotRouteHintCard` in the planner). Free-roam snap:
+  `SnapMath.snapToRoads(point, roads, maxDistanceMeters, headingDeg, maxAngleDeg = 45)` — only
+  roads within 45° of the heading; MainActivity keeps the driver's heading after free-roam snapping.
 
 ## Building from a sibling clone (DSH Windows sandbox)
 

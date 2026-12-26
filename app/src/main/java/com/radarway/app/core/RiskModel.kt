@@ -104,6 +104,9 @@ object RiskModel {
     const val RADAR_POINTS = 8
     const val POLICE_POINTS = 15
 
+    /** Risk points added at departure time per frequently-controlled historical hotspot on the route. */
+    const val HOTSPOT_POINTS = 12
+
     /** Radars and police alerts a route passes (each counted at most once). */
     data class RouteHits(
         val radars: List<Radar> = emptyList(),
@@ -122,17 +125,46 @@ object RiskModel {
      * and each alert (by source/id) is counted at most once for the whole route. Risk points
      * = `radarHits * 8 + policeHits * 15`; result = `points * 10 / max(0.5, lengthKm)`.
      * 0.0 when the geometry is empty or the length is not positive.
+     *
+     * Time-aware (full edition): with [slot] >= 0 and the local control hotspots in [hotspots],
+     * every hotspot within 250 m of the route that is frequently controlled at that weekday ×
+     * hour adds [HOTSPOT_POINTS], so the lowest-risk option prefers roads that are not under
+     * control right now. Empty [hotspots] / slot < 0 leave the score unchanged.
      */
     fun routeRiskPer100Km(
         geometry: List<LatLon>,
         lengthMeters: Double,
         radars: List<Radar>,
         alerts: List<SabreAlert>,
-        corridorMeters: Double = 150.0
+        corridorMeters: Double = 150.0,
+        hotspots: List<HotspotCluster> = emptyList(),
+        slot: Int = -1
     ): Double {
         val hits = routeHits(geometry, lengthMeters, radars, alerts, corridorMeters)
-        if (hits.points == 0) return 0.0
-        return hits.points * 10.0 / max(0.5, lengthMeters / 1000.0)
+        val hotspotHits = routeHotspotHits(geometry, lengthMeters, hotspots, slot, corridorMeters)
+        val points = hits.points + hotspotHits.size * HOTSPOT_POINTS
+        if (points == 0) return 0.0
+        return points * 10.0 / max(0.5, lengthMeters / 1000.0)
+    }
+
+    /**
+     * Local control hotspots a route passes at the departure weekday × hour: clusters within
+     * [corridorMeters] of a route sample that are frequent at [slot] (see [Hotspots]). Empty
+     * when [slot] < 0, the hotspot list is empty, or the geometry / length is unusable.
+     */
+    fun routeHotspotHits(
+        geometry: List<LatLon>,
+        lengthMeters: Double,
+        hotspots: List<HotspotCluster>,
+        slot: Int,
+        corridorMeters: Double = 250.0
+    ): List<HotspotCluster> {
+        if (slot < 0 || hotspots.isEmpty() || geometry.isEmpty()) return emptyList()
+        if (!lengthMeters.isFinite() || lengthMeters <= 0.0) return emptyList()
+        val corridor = if (corridorMeters > 0.0 && corridorMeters.isFinite()) corridorMeters else 0.0
+        if (corridor <= 0.0) return emptyList()
+        val grid = SampleGrid(sampleGeometry(geometry), corridor)
+        return hotspots.filter { it.isFrequentAt(slot) && grid.within(it.latLon, corridor) }
     }
 
     /**
