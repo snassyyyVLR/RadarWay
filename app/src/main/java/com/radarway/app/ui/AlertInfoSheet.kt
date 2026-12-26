@@ -69,6 +69,7 @@ fun AlertInfoSheet(
     onMute: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     val ink = scheme.outline
     val distance = AlertInfoFormat.distanceText(info.distanceMeters)
@@ -108,7 +109,7 @@ fun AlertInfoSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Close",
+                        contentDescription = s.t("Close", "Fermer"),
                         modifier = Modifier.size(20.dp),
                         tint = ink
                     )
@@ -196,7 +197,7 @@ fun AlertInfoSheet(
                         }
                         if (speedLimit != null) {
                             if (sourceLabel != null) Spacer(Modifier.height(6.dp))
-                            RWChip(text = "Limit $speedLimit km/h", emphasised = true)
+                            RWChip(text = s.t("Limit $speedLimit km/h", "Limite $speedLimit km/h"), emphasised = true)
                         }
                     }
                     if (confirmCount != null) {
@@ -216,7 +217,7 @@ fun AlertInfoSheet(
                 ) {
                     if (onConfirm != null) {
                         SheetActionButton(
-                            text = "Still there",
+                            text = s.t("Still there", "Toujours là"),
                             onClick = onConfirm,
                             primary = true,
                             icon = Icons.Filled.ThumbUp,
@@ -225,7 +226,7 @@ fun AlertInfoSheet(
                     }
                     if (onNotHere != null) {
                         SheetActionButton(
-                            text = "Not there",
+                            text = s.t("Not there", "Plus là"),
                             onClick = onNotHere,
                             modifier = Modifier.weight(1f)
                         )
@@ -233,7 +234,7 @@ fun AlertInfoSheet(
                     if (onMute != null) {
                         val solo = onConfirm == null && onNotHere == null
                         SheetActionButton(
-                            text = "Mute",
+                            text = s.t("Mute", "Sourdine"),
                             onClick = onMute,
                             modifier = if (solo) Modifier.weight(1f) else Modifier.width(76.dp)
                         )
@@ -305,6 +306,7 @@ private fun SheetActionButton(
 /** Thumbs-up confirmation plate with the confirmation count; clickable (= confirm) when [onClick] is set. */
 @Composable
 private fun ConfirmationPill(count: Int, onClick: (() -> Unit)?) {
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     val shape = RW.chipCorner
     val ink = scheme.outline
@@ -331,7 +333,7 @@ private fun ConfirmationPill(count: Int, onClick: (() -> Unit)?) {
             ) {
                 Icon(
                     imageVector = Icons.Filled.ThumbUp,
-                    contentDescription = "Confirmations",
+                    contentDescription = s.t("Confirmations", "Confirmations"),
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(Modifier.width(5.dp))

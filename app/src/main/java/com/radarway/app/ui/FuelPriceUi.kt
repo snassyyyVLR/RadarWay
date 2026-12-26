@@ -88,6 +88,7 @@ fun FuelTripDialog(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalUiStrings.current
     val longTrip = option.durationSeconds / 3600.0 >= longTripHours
     val fuels = remember(option) { enabledFuels }
     var loading by remember(option) { mutableStateOf(longTrip && fuels.isNotEmpty()) }
@@ -167,7 +168,7 @@ fun FuelTripDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Fuel prices".uppercase(),
+                        text = s.t("Fuel prices", "Prix des carburants").uppercase(),
                         modifier = Modifier.weight(1f),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 20.sp,
@@ -179,7 +180,7 @@ fun FuelTripDialog(
                     IconButton(onClick = onCancel) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Close",
+                            contentDescription = s.t("Close", "Fermer"),
                             tint = MaterialTheme.colorScheme.outline
                         )
                     }
@@ -207,7 +208,7 @@ fun FuelTripDialog(
                 ) {
                     if (dest != null && destSellsEnabled) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            RWSectionLabel("DESTINATION STATION")
+                            RWSectionLabel(s.t("DESTINATION STATION", "STATION DE DESTINATION"))
                             FuelStationCard(
                                 station = dest,
                                 enabledFuels = fuels,
@@ -217,7 +218,7 @@ fun FuelTripDialog(
                     }
                     if (longTrip && routeCards.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            RWSectionLabel("ALONG THE ROUTE")
+                            RWSectionLabel(s.t("ALONG THE ROUTE", "LE LONG DU TRAJET"))
                             routeCards.forEach { entry ->
                                 FuelStationCard(
                                     station = entry.station,
@@ -229,7 +230,7 @@ fun FuelTripDialog(
                     }
                     if (!loading && failed && routeCards.isEmpty() && !destSellsEnabled) {
                         Text(
-                            text = "Fuel prices unavailable",
+                            text = s.t("Fuel prices unavailable", "Prix des carburants indisponibles"),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -243,12 +244,12 @@ fun FuelTripDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SecondaryPlateButton(
-                        text = "Cancel",
+                        text = s.t("Cancel", "Annuler"),
                         onClick = onCancel,
                         modifier = Modifier.weight(1f)
                     )
                     RWPrimaryButton(
-                        text = "Start",
+                        text = s.t("Start", "Démarrer"),
                         glyph = "NAVIGATE",
                         onClick = onStart,
                         modifier = Modifier.weight(1f),
@@ -272,7 +273,8 @@ private fun FuelStationCard(
     distanceText: String?,
     modifier: Modifier = Modifier
 ) {
-    val place = FuelPrices.stationPlaceText(station).ifBlank { "Fuel station" }
+    val s = LocalUiStrings.current
+    val place = FuelPrices.stationPlaceText(station).ifBlank { s.t("Fuel station", "Station-service") }
     GlassPanel(
         modifier = modifier.fillMaxWidth(),
         corner = RW.panelCorner,

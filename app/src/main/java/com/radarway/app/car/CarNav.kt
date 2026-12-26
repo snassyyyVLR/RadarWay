@@ -4,6 +4,7 @@ import androidx.car.app.navigation.model.LaneDirection as CarLaneShape
 import androidx.car.app.navigation.model.Maneuver
 import com.radarway.app.nav.LaneDirection
 import com.radarway.app.nav.LaneGuidance
+import com.radarway.app.ui.UiText
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.roundToInt
@@ -136,6 +137,9 @@ object CarNav {
         val text = instruction?.trim().orEmpty()
         if (text.isEmpty()) return null
         if (!distanceMeters.isFinite() || distanceMeters < 0.0) return text
-        return "In ${formatDistance(distanceMeters)} · $text"
+        return UiText.t(
+            "In ${formatDistance(distanceMeters)} · $text",
+            "Dans ${formatDistance(distanceMeters)} · $text"
+        )
     }
 }

@@ -41,8 +41,15 @@ data class SabreAlert(
      * Legal edition zone alert: radius in metres of the generic "Zone de contrôle" area around
      * [lat]/[lon]. 0 for every normal (point) alert — the proximity distance is then measured to
      * the point; with a radius it is measured to the zone boundary (0 while inside the zone).
+     * Superseded by [zonePath] when a road section is known.
      */
-    val zoneRadiusMeters: Double = 0.0
+    val zoneRadiusMeters: Double = 0.0,
+    /**
+     * Legal edition zone alert: the road section polyline of the zone (start → end). When it has
+     * at least two points the proximity distance is measured to this section (0 on the road
+     * corridor, i.e. inside the zone).
+     */
+    val zonePath: List<LatLon> = emptyList()
 ) {
     enum class Origin { SABRE, OFFICIAL_CSV, LOCAL_REPORT }
 

@@ -174,6 +174,7 @@ fun NavigationScreen(
     /** Fuel price API client: pre-start fuel popup and fuel-station destination prices. */
     fuelPrices: FuelPriceClient
 ) {
+    val s = LocalUiStrings.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
@@ -225,7 +226,7 @@ fun NavigationScreen(
 
     /** Trip start: the manually chosen address, else the GPS position. */
     val startLatLon: LatLon? = startPlace?.latLon ?: origin
-    val startLabel: String = startPlace?.name ?: "Your location"
+    val startLabel: String = startPlace?.name ?: s.t("Your location", "Votre position")
     val startSubtitle: String? = startPlace?.displayName ?: if (origin != null) {
         String.format(Locale.ROOT, "GPS · %.4f, %.4f", origin.lat, origin.lon)
     } else {
@@ -297,8 +298,9 @@ fun NavigationScreen(
                 ShortcutSlot.WORK -> recentsStore.setWork(place)
             }
         }
-        shortcutNotice = "Saved \"${place.name}\" as " +
-            (if (slot == ShortcutSlot.HOME) "Home" else "Work")
+        val slotEn = if (slot == ShortcutSlot.HOME) "Home" else "Work"
+        val slotFr = if (slot == ShortcutSlot.HOME) "Domicile" else "Travail"
+        shortcutNotice = s.t("Saved \"${place.name}\" as $slotEn", "« ${place.name} » enregistré comme $slotFr")
     }
 
     fun pick(place: Place, rememberAsRecent: Boolean = true) {
@@ -426,7 +428,7 @@ fun NavigationScreen(
                 }
                 if (generation != routeSession.generation) return@launch
                 if (options.isEmpty()) {
-                    error = "No route found to ${dest.name}"
+                    error = s.t("No route found to ${dest.name}", "Aucun itinéraire vers ${dest.name}")
                 } else {
                     plan = RoutePlan(from, stops, modeSnapshot, avoidTolls, options, System.currentTimeMillis())
                     selectedKind = options.first().kind
@@ -434,9 +436,12 @@ fun NavigationScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RouteException) {
-                if (generation == routeSession.generation) error = e.message ?: "Routing failed"
+                if (generation == routeSession.generation) error = e.message ?: s.t("Routing failed", "Échec du calcul d'itinéraire")
             } catch (e: Exception) {
-                if (generation == routeSession.generation) error = "Routing failed: ${e.message ?: "network error"}"
+                if (generation == routeSession.generation) error = s.t(
+                    "Routing failed: ${e.message ?: "network error"}",
+                    "Échec du calcul d'itinéraire : ${e.message ?: "erreur réseau"}"
+                )
             } finally {
                 if (generation == routeSession.generation) planning = false
             }
@@ -483,16 +488,22 @@ fun NavigationScreen(
             val outcome = withTimeoutOrNull(20_000) { placeSearch.search(trimmed, near, 12, corridor) }
             if (outcome == null || outcome.allSourcesFailed) {
                 results = emptyList()
-                searchError = "Search failed — check your connection"
+                searchError = s.t("Search failed — check your connection", "Échec de la recherche — vérifiez votre connexion")
             } else {
                 results = outcome.places
-                if (outcome.places.isEmpty()) searchError = "Nothing found for \"$trimmed\""
+                if (outcome.places.isEmpty()) searchError = s.t(
+                    "Nothing found for \"$trimmed\"",
+                    "Aucun résultat pour « $trimmed »"
+                )
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             results = emptyList()
-            searchError = "Search failed: ${e.message ?: "network error"}"
+            searchError = s.t(
+                "Search failed: ${e.message ?: "network error"}",
+                "Échec de la recherche : ${e.message ?: "erreur réseau"}"
+            )
         } finally {
             searching = false
         }
@@ -559,8 +570,8 @@ fun NavigationScreen(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 SignHeader(
-                    title = "Plan a route",
-                    backContentDescription = "Back",
+                    title = s.t("Plan a route", "Planifier un trajet"),
+                    backContentDescription = s.t("Back", "Retour"),
                     onBack = onBack
                 )
             }
@@ -583,19 +594,19 @@ fun NavigationScreen(
                             ) {
                                 SignTileButton(
                                     icon = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Close search",
+                                    contentDescription = s.t("Close search", "Fermer la recherche"),
                                     onClick = { closeSearch() },
                                     size = 40.dp
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = when (savingShortcut) {
-                                        ShortcutSlot.HOME -> "Set Home address"
-                                        ShortcutSlot.WORK -> "Set Work address"
+                                        ShortcutSlot.HOME -> s.t("Set Home address", "Définir l'adresse du domicile")
+                                        ShortcutSlot.WORK -> s.t("Set Work address", "Définir l'adresse du travail")
                                         null -> when (searchTarget) {
-                                            SearchTarget.FROM -> "Choose departure"
-                                            SearchTarget.TO -> "Choose destination"
-                                            SearchTarget.STOP -> "Add a stop"
+                                            SearchTarget.FROM -> s.t("Choose departure", "Choisir le départ")
+                                            SearchTarget.TO -> s.t("Choose destination", "Choisir la destination")
+                                            SearchTarget.STOP -> s.t("Add a stop", "Ajouter un arrêt")
                                         }
                                     },
                                     fontSize = 24.sp,
@@ -635,9 +646,9 @@ fun NavigationScreen(
                                     placeholder = {
                                         Text(
                                             when (savingShortcut) {
-                                                ShortcutSlot.HOME -> "New Home address"
-                                                ShortcutSlot.WORK -> "New Work address"
-                                                null -> "Address, town or POI"
+                                                ShortcutSlot.HOME -> s.t("New Home address", "Nouvelle adresse du domicile")
+                                                ShortcutSlot.WORK -> s.t("New Work address", "Nouvelle adresse du travail")
+                                                null -> s.t("Address, town or POI", "Adresse, ville ou lieu")
                                             }
                                         )
                                     },
@@ -654,7 +665,7 @@ fun NavigationScreen(
                                                 searchError = null
                                                 shortcutNotice = null
                                             }) {
-                                                Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                                                Icon(Icons.Filled.Close, contentDescription = s.t("Clear search", "Effacer la recherche"))
                                             }
                                         }
                                     },
@@ -668,14 +679,24 @@ fun NavigationScreen(
                             ) {
                                 Text(
                                     text = when {
-                                        searching -> "Searching…"
+                                        searching -> s.t("Searching…", "Recherche…")
                                         searchError != null -> searchError.orEmpty()
                                         shortcutNotice != null -> shortcutNotice.orEmpty()
-                                        results.isNotEmpty() -> "Closest first · ${results.size} results" +
-                                            if (corridorUsed) " · along route" else ""
-                                        query.trim().length == 1 -> "Type at least 2 characters"
-                                        editingShortcut -> "Search for the new address, or pick a recent search"
-                                        else -> "Addresses, towns and POIs near the trip start"
+                                        results.isNotEmpty() -> s.t(
+                                            "Closest first · ${results.size} results" +
+                                                if (corridorUsed) " · along route" else "",
+                                            "Les plus proches d'abord · ${results.size} résultat${if (results.size > 1) "s" else ""}" +
+                                                if (corridorUsed) " · le long du trajet" else ""
+                                        )
+                                        query.trim().length == 1 -> s.t("Type at least 2 characters", "Saisissez au moins 2 caractères")
+                                        editingShortcut -> s.t(
+                                            "Search for the new address, or pick a recent search",
+                                            "Recherchez la nouvelle adresse ou choisissez une recherche récente"
+                                        )
+                                        else -> s.t(
+                                            "Addresses, towns and POIs near the trip start",
+                                            "Adresses, villes et lieux près du départ"
+                                        )
                                     },
                                     modifier = Modifier.weight(1f),
                                     fontSize = 11.sp,
@@ -687,7 +708,7 @@ fun NavigationScreen(
                                 )
                                 if (searchError != null && !searching) {
                                     SignButton(
-                                        text = "Retry",
+                                        text = s.t("Retry", "Réessayer"),
                                         onClick = { searchNonce += 1 },
                                         height = 32.dp,
                                         fontSize = 11,
@@ -700,36 +721,42 @@ fun NavigationScreen(
                                 if (editingShortcut) {
                                     Text(
                                         text = if (savingShortcut == ShortcutSlot.HOME) {
-                                            "Pick the new Home address from the results, or from your recent searches."
+                                            s.t(
+                                                "Pick the new Home address from the results, or from your recent searches.",
+                                                "Choisissez la nouvelle adresse du domicile dans les résultats ou vos recherches récentes."
+                                            )
                                         } else {
-                                            "Pick the new Work address from the results, or from your recent searches."
+                                            s.t(
+                                                "Pick the new Work address from the results, or from your recent searches.",
+                                                "Choisissez la nouvelle adresse du travail dans les résultats ou vos recherches récentes."
+                                            )
                                         },
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 } else {
-                                    RWSectionLabel("SAVED PLACES")
+                                    RWSectionLabel(s.t("SAVED PLACES", "LIEUX ENREGISTRÉS"))
                                     SavedPlaceRow(
-                                        label = "Home",
+                                        label = s.t("Home", "Domicile"),
                                         icon = Icons.Filled.Home,
                                         place = homePlace,
-                                        placeholder = "Not set",
+                                        placeholder = s.t("Not set", "Non défini"),
                                         onUse = { homePlace?.let { pick(it, rememberAsRecent = false) } },
                                         onChange = { editShortcut(ShortcutSlot.HOME) },
                                         onClear = { scope.launch { recentsStore.setHome(null) } }
                                     )
                                     SavedPlaceRow(
-                                        label = "Work",
+                                        label = s.t("Work", "Travail"),
                                         icon = Icons.Filled.Work,
                                         place = workPlace,
-                                        placeholder = "Not set",
+                                        placeholder = s.t("Not set", "Non défini"),
                                         onUse = { workPlace?.let { pick(it, rememberAsRecent = false) } },
                                         onChange = { editShortcut(ShortcutSlot.WORK) },
                                         onClear = { scope.launch { recentsStore.setWork(null) } }
                                     )
                                 }
                                 if (recents.isNotEmpty()) {
-                                    RWSectionLabel("RECENT SEARCHES")
+                                    RWSectionLabel(s.t("RECENT SEARCHES", "RECHERCHES RÉCENTES"))
                                     recents.forEach { place ->
                                         SearchResultRow(
                                             place = place,
@@ -768,7 +795,7 @@ fun NavigationScreen(
                         ) {
                             TripFieldRow(
                                 markerColor = MaterialTheme.colorScheme.primary,
-                                caption = "FROM",
+                                caption = s.t("FROM", "DÉPART"),
                                 title = startLabel,
                                 subtitle = startSubtitle,
                                 titleColor = if (startLatLon == null) {
@@ -783,13 +810,13 @@ fun NavigationScreen(
                             viaStops.forEachIndexed { index, stop ->
                                 TripFieldRow(
                                     markerColor = LevelColors.YELLOW,
-                                    caption = "STOP ${index + 1}",
+                                    caption = s.t("STOP ${index + 1}", "ARRÊT ${index + 1}"),
                                     title = stop.name,
                                     subtitle = stop.displayName,
                                     trailing = {
                                         SignTileButton(
                                             icon = Icons.Filled.Close,
-                                            contentDescription = "Remove stop ${index + 1}",
+                                            contentDescription = s.t("Remove stop ${index + 1}", "Supprimer l'arrêt ${index + 1}"),
                                             onClick = {
                                                 viaStops = viaStops.filterIndexed { i, _ -> i != index }
                                                 onTripEdited()
@@ -803,8 +830,8 @@ fun NavigationScreen(
                             }
                             TripFieldRow(
                                 markerColor = LevelColors.RED,
-                                caption = "TO",
-                                title = destination?.name ?: "Where to?",
+                                caption = s.t("TO", "ARRIVÉE"),
+                                title = destination?.name ?: s.t("Where to?", "Où aller ?"),
                                 subtitle = destination?.displayName,
                                 titleColor = if (destination == null) {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -830,7 +857,7 @@ fun NavigationScreen(
                             ) {
                                 val canAddStop = viaStops.size < MAX_STOPS
                                 SignButton(
-                                    text = if (canAddStop) "Add a stop" else "Stop limit ($MAX_STOPS)",
+                                    text = if (canAddStop) s.t("Add a stop", "Ajouter un arrêt") else s.t("Stop limit ($MAX_STOPS)", "Limite d'arrêts ($MAX_STOPS)"),
                                     onClick = { openSearch(SearchTarget.STOP) },
                                     enabled = canAddStop,
                                     icon = Icons.Filled.Add,
@@ -841,7 +868,7 @@ fun NavigationScreen(
                                 Spacer(Modifier.weight(1f))
                                 if (startPlace != null) {
                                     SignButton(
-                                        text = "Use my location",
+                                        text = s.t("Use my location", "Utiliser ma position"),
                                         onClick = {
                                             startPlace = null
                                             onTripEdited()
@@ -862,7 +889,7 @@ fun NavigationScreen(
                             val work = workPlace
                             val dest = destination
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                RWSectionLabel("SAVED PLACES")
+                                RWSectionLabel(s.t("SAVED PLACES", "LIEUX ENREGISTRÉS"))
                                 Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -870,23 +897,23 @@ fun NavigationScreen(
                                 ) {
                                     if (home != null) {
                                         QuickPlaceChip(
-                                            text = "Home",
+                                            text = s.t("Home", "Domicile"),
                                             icon = Icons.Filled.Home,
                                             subtitle = chipLabel(home.displayName.ifBlank { home.name })
                                         ) { chooseDestination(home) }
                                     } else if (dest != null) {
-                                        QuickPlaceChip(text = "Set Home", icon = Icons.Filled.Home) {
+                                        QuickPlaceChip(text = s.t("Set Home", "Définir le domicile"), icon = Icons.Filled.Home) {
                                             scope.launch { recentsStore.setHome(dest) }
                                         }
                                     }
                                     if (work != null) {
                                         QuickPlaceChip(
-                                            text = "Work",
+                                            text = s.t("Work", "Travail"),
                                             icon = Icons.Filled.Work,
                                             subtitle = chipLabel(work.displayName.ifBlank { work.name })
                                         ) { chooseDestination(work) }
                                     } else if (dest != null) {
-                                        QuickPlaceChip(text = "Set Work", icon = Icons.Filled.Work) {
+                                        QuickPlaceChip(text = s.t("Set Work", "Définir le travail"), icon = Icons.Filled.Work) {
                                             scope.launch { recentsStore.setWork(dest) }
                                         }
                                     }
@@ -916,7 +943,7 @@ fun NavigationScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SignToggleTag(
-                                text = "Avoid tolls",
+                                text = s.t("Avoid tolls", "Éviter les péages"),
                                 selected = settings.avoidTolls,
                                 onClick = {
                                     onSettingsChange(settings.copy(avoidTolls = !settings.avoidTolls))
@@ -927,7 +954,7 @@ fun NavigationScreen(
                             )
                             if (mode == TravelMode.DRIVING) {
                                 SignToggleTag(
-                                    text = "Lowest risk route",
+                                    text = s.t("Lowest risk route", "Itinéraire le moins risqué"),
                                     selected = settings.showRiskRoute,
                                     onClick = {
                                         onSettingsChange(settings.copy(showRiskRoute = !settings.showRiskRoute))
@@ -944,7 +971,7 @@ fun NavigationScreen(
                         val canRoute = startLatLon != null && destination != null && !planning
                         if (hasPlan) {
                             SignButton(
-                                text = "Refresh routes",
+                                text = s.t("Refresh routes", "Rafraîchir l'itinéraire"),
                                 onClick = { launchRouting() },
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = canRoute,
@@ -954,7 +981,7 @@ fun NavigationScreen(
                             )
                         } else {
                             RWPrimaryButton(
-                                text = "Find routes",
+                                text = s.t("Find routes", "Trouver un itinéraire"),
                                 onClick = { launchRouting() },
                                 enabled = canRoute,
                                 glyph = "NAVIGATE"
@@ -974,14 +1001,19 @@ fun NavigationScreen(
                                     Spacer(Modifier.width(12.dp))
                                     Column {
                                         Text(
-                                            text = "Looking for the best routes…",
+                                            text = s.t("Looking for the best routes…", "Recherche des meilleurs itinéraires…"),
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            text = "Fastest · shortest · fuel saving" +
-                                                (if (mode == TravelMode.DRIVING && settings.showRiskRoute) " · lowest risk" else "") +
-                                                (if (mode == TravelMode.DRIVING && settings.avoidTolls) " · without tolls" else ""),
+                                            text = s.t(
+                                                "Fastest · shortest · fuel saving" +
+                                                    (if (mode == TravelMode.DRIVING && settings.showRiskRoute) " · lowest risk" else "") +
+                                                    (if (mode == TravelMode.DRIVING && settings.avoidTolls) " · without tolls" else ""),
+                                                "Le plus rapide · le plus court · économie de carburant" +
+                                                    (if (mode == TravelMode.DRIVING && settings.showRiskRoute) " · le moins risqué" else "") +
+                                                    (if (mode == TravelMode.DRIVING && settings.avoidTolls) " · sans péages" else "")
+                                            ),
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1021,7 +1053,7 @@ fun NavigationScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                RWSectionLabel("ROUTES")
+                                RWSectionLabel(s.t("ROUTES", "ITINÉRAIRES"))
                                 Spacer(Modifier.weight(1f))
                                 val vehicleLabel = if (currentPlan.mode == TravelMode.DRIVING) {
                                     settings.vehicleProfile.summaryLabel()
@@ -1038,9 +1070,13 @@ fun NavigationScreen(
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 val count = currentPlan.options.size
+                                val modeEn = if (currentPlan.mode == TravelMode.WALKING) "walking" else "driving"
+                                val modeFr = if (currentPlan.mode == TravelMode.WALKING) "à pied" else "en voiture"
                                 Text(
-                                    text = "$count option${if (count == 1) "" else "s"} · " +
-                                        if (currentPlan.mode == TravelMode.WALKING) "walking" else "driving",
+                                    text = s.t(
+                                        "$count option${if (count == 1) "" else "s"} · $modeEn",
+                                        "$count option${if (count > 1) "s" else ""} · $modeFr"
+                                    ),
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1084,7 +1120,7 @@ fun NavigationScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        RWSectionLabel("STEPS")
+                                        RWSectionLabel(s.t("STEPS", "ÉTAPES"))
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = "(${option.steps.size})",
@@ -1094,7 +1130,7 @@ fun NavigationScreen(
                                         Spacer(Modifier.weight(1f))
                                         if (option.steps.isNotEmpty()) {
                                             SignButton(
-                                                text = if (showSteps) "Hide steps" else "Show steps",
+                                                text = if (showSteps) s.t("Hide steps", "Masquer les étapes") else s.t("Show steps", "Afficher les étapes"),
                                                 onClick = { showSteps = !showSteps },
                                                 height = 32.dp,
                                                 fontSize = 11,
@@ -1104,7 +1140,10 @@ fun NavigationScreen(
                                     }
                                     if (option.steps.isEmpty()) {
                                         Text(
-                                            text = "No turn-by-turn steps were returned for this route.",
+                                            text = s.t(
+                                                "No turn-by-turn steps were returned for this route.",
+                                                "Aucune étape détaillée pour cet itinéraire."
+                                            ),
                                             fontSize = 12.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1123,7 +1162,7 @@ fun NavigationScreen(
                             val option = selected
                             if (currentPlan != null && option != null) {
                                 RWPrimaryButton(
-                                    text = "Start navigation",
+                                    text = s.t("Start navigation", "Démarrer la navigation"),
                                     glyph = "NAVIGATE",
                                     onClick = {
                                         val usesFuel = CarEnergy.fromCode(settings.carEnergy).usesFuelPrices
@@ -1265,6 +1304,7 @@ private fun SavedPlaceRow(
     onChange: () -> Unit,
     onClear: () -> Unit
 ) {
+    val s = LocalUiStrings.current
     val address = place?.let { p ->
         if (p.displayName.isBlank() || p.displayName.equals(p.name, ignoreCase = true)) {
             p.name
@@ -1310,7 +1350,11 @@ private fun SavedPlaceRow(
                 )
             }
             SignButton(
-                text = if (place == null) "Set $label" else "Change $label",
+                text = if (place == null) {
+                    s.t("Set $label", "Définir le ${label.lowercase()}")
+                } else {
+                    s.t("Change $label", "Modifier le ${label.lowercase()}")
+                },
                 onClick = onChange,
                 height = 34.dp,
                 fontSize = 10,
@@ -1320,7 +1364,7 @@ private fun SavedPlaceRow(
                 Spacer(Modifier.width(6.dp))
                 SignTileButton(
                     icon = Icons.Filled.Close,
-                    contentDescription = "Remove $label",
+                    contentDescription = s.t("Remove $label", "Supprimer le ${label.lowercase()}"),
                     onClick = onClear,
                     size = 30.dp
                 )
@@ -1348,6 +1392,7 @@ private fun FieldChevron() {
 
 @Composable
 private fun TravelModePill(mode: TravelMode, onModeChange: (TravelMode) -> Unit) {
+    val s = LocalUiStrings.current
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         corner = RW.panelCorner,
@@ -1358,14 +1403,14 @@ private fun TravelModePill(mode: TravelMode, onModeChange: (TravelMode) -> Unit)
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             ModePillHalf(
-                label = "Drive",
+                label = s.t("Drive", "Voiture"),
                 icon = Icons.Filled.DirectionsCar,
                 selected = mode == TravelMode.DRIVING,
                 onClick = { onModeChange(TravelMode.DRIVING) },
                 modifier = Modifier.weight(1f)
             )
             ModePillHalf(
-                label = "Walk",
+                label = s.t("Walk", "À pied"),
                 icon = Icons.Filled.DirectionsWalk,
                 selected = mode == TravelMode.WALKING,
                 onClick = { onModeChange(TravelMode.WALKING) },
@@ -1419,6 +1464,7 @@ private fun SearchResultRow(
     onSaveHome: (() -> Unit)? = null,
     onSaveWork: (() -> Unit)? = null
 ) {
+    val s = LocalUiStrings.current
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         corner = RW.panelCorner,
@@ -1468,7 +1514,7 @@ private fun SearchResultRow(
                 Spacer(Modifier.width(4.dp))
                 SignTileButton(
                     icon = Icons.Filled.Home,
-                    contentDescription = "Save \"${place.name}\" as Home",
+                    contentDescription = s.t("Save \"${place.name}\" as Home", "Enregistrer « ${place.name} » comme domicile"),
                     onClick = onSaveHome,
                     size = 30.dp
                 )
@@ -1477,7 +1523,7 @@ private fun SearchResultRow(
                 Spacer(Modifier.width(4.dp))
                 SignTileButton(
                     icon = Icons.Filled.Work,
-                    contentDescription = "Save \"${place.name}\" as Work",
+                    contentDescription = s.t("Save \"${place.name}\" as Work", "Enregistrer « ${place.name} » comme travail"),
                     onClick = onSaveWork,
                     size = 30.dp
                 )
@@ -1499,6 +1545,7 @@ private fun RouteOptionCard(
     onClick: () -> Unit,
     fastestDurationSeconds: Double = option.durationSeconds
 ) {
+    val s = LocalUiStrings.current
     val content = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val muted = if (selected) {
         MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
@@ -1530,14 +1577,30 @@ private fun RouteOptionCard(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = option.kind.label.uppercase(),
+                        text = s.t(
+                            option.kind.label,
+                            when (option.kind) {
+                                RouteKind.FASTEST -> "Le plus rapide"
+                                RouteKind.SHORTEST -> "Le plus court"
+                                RouteKind.FUEL_SAVING -> "Économie de carburant"
+                                RouteKind.LOWEST_RISK -> "Le moins risqué"
+                            }
+                        ).uppercase(),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = 0.4.sp,
                         color = content
                     )
                     Text(
-                        text = option.kind.description,
+                        text = s.t(
+                            option.kind.description,
+                            when (option.kind) {
+                                RouteKind.FASTEST -> "Temps de trajet le plus court"
+                                RouteKind.SHORTEST -> "Le moins de kilomètres"
+                                RouteKind.FUEL_SAVING -> "Consommation estimée la plus faible"
+                                RouteKind.LOWEST_RISK -> "Le moins de radars et de signalements de police"
+                            }
+                        ),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = muted
@@ -1555,7 +1618,7 @@ private fun RouteOptionCard(
                     val deltaText = when {
                         deltaMin >= 1 -> "+$deltaMin min"
                         deltaMin <= -1 -> "-${-deltaMin} min"
-                        else -> "similar ETA"
+                        else -> s.t("similar ETA", "ETA similaire")
                     }
                     Text(
                         text = deltaText,
@@ -1581,7 +1644,7 @@ private fun RouteOptionCard(
                 )
                 if (option.kind == RouteKind.LOWEST_RISK) {
                     RWChip(
-                        text = "Risk ${option.riskScore}/100",
+                        text = s.t("Risk ${option.riskScore}/100", "Risque ${option.riskScore}/100"),
                         container = MaterialTheme.colorScheme.tertiaryContainer,
                         content = MaterialTheme.colorScheme.onTertiaryContainer
                     )
@@ -1589,9 +1652,9 @@ private fun RouteOptionCard(
                 if (option.hasTolls && !isWalking) {
                     val estimate = option.tollCostEur
                     val tollText = when {
-                        estimate != null -> "Tolls ≈ ${TollMath.formatEur(estimate)}"
-                        option.tollMeters > 0.0 -> "Tolls · ${formatDistance(option.tollMeters)}"
-                        else -> "Tolls"
+                        estimate != null -> s.t("Tolls ≈ ${TollMath.formatEur(estimate)}", "Péages ≈ ${TollMath.formatEur(estimate)}")
+                        option.tollMeters > 0.0 -> s.t("Tolls · ${formatDistance(option.tollMeters)}", "Péages · ${formatDistance(option.tollMeters)}")
+                        else -> s.t("Tolls", "Péages")
                     }
                     RWChip(
                         text = tollText,
@@ -1613,6 +1676,7 @@ private fun routeIcon(kind: RouteKind): ImageVector = when (kind) {
 
 @Composable
 private fun StepsPanel(steps: List<RouteStep>) {
+    val s = LocalUiStrings.current
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         corner = RW.panelCorner,
@@ -1648,7 +1712,7 @@ private fun StepsPanel(steps: List<RouteStep>) {
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = step.instruction.ifBlank { step.name.ifBlank { "Continue" } },
+                        text = step.instruction.ifBlank { step.name.ifBlank { s.t("Continue", "Continuer") } },
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1666,7 +1730,10 @@ private fun StepsPanel(steps: List<RouteStep>) {
         }
         if (steps.size > MAX_VISIBLE_STEPS) {
             Text(
-                text = "… and ${steps.size - MAX_VISIBLE_STEPS} more steps",
+                text = s.t(
+                    "… and ${steps.size - MAX_VISIBLE_STEPS} more steps",
+                    "… et ${steps.size - MAX_VISIBLE_STEPS} étapes de plus"
+                ),
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)

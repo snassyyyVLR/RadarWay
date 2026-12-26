@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
+import com.radarway.app.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +60,7 @@ fun OnboardingScreen(
     onOpenBatterySettings: () -> Unit,
     onDone: () -> Unit
 ) {
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     val allDone = preciseLocation && notificationsGranted && batteryOptimizationIgnored
 
@@ -96,7 +99,7 @@ fun OnboardingScreen(
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                text = "Welcome to RadarWay",
+                text = s.t("Welcome to RadarWay", "Bienvenue sur RadarWay"),
                 fontSize = 26.sp,
                 lineHeight = 30.sp,
                 fontWeight = FontWeight.Black,
@@ -105,7 +108,7 @@ fun OnboardingScreen(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "A co-pilot that watches out for speed cameras and hazards while you drive.",
+                text = s.t("A co-pilot that watches out for speed cameras and hazards while you drive.", "Un copilote qui surveille les radars et les dangers pendant que vous conduisez."),
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = scheme.onSurfaceVariant
@@ -115,24 +118,26 @@ fun OnboardingScreen(
 
             // --- Permission checklist --------------------------------------------------------
             Spacer(Modifier.height(20.dp))
-            RWSectionLabel(text = "BEFORE YOU DRIVE")
+            RWSectionLabel(text = s.t("BEFORE YOU DRIVE", "AVANT DE CONDUIRE"))
             Spacer(Modifier.height(8.dp))
 
             PermissionCard(
                 ok = preciseLocation,
                 glyph = "RECENTER",
-                title = "Precise location",
-                body = "RadarWay needs your position to show the map, watch for cameras and track " +
-                    "your route. Choose 'Precise location' so speed and heading work.",
+                title = s.t("Precise location", "Localisation précise"),
+                body = s.t(
+                    "${stringResource(R.string.app_name)} needs your position to show the map, watch for cameras and track your route. Choose 'Precise location' so speed and heading work.",
+                    "${stringResource(R.string.app_name)} a besoin de votre position pour afficher la carte, surveiller les radars et suivre votre itinéraire. Choisissez « Localisation précise » pour que la vitesse et le cap fonctionnent."
+                ),
                 warning = if (locationGranted && !preciseLocation) {
-                    "Approximate only — tap to grant precise location"
+                    s.t("Approximate only — tap to grant precise location", "Approximative uniquement — touchez pour accorder la localisation précise")
                 } else {
                     null
                 },
                 actionLabel = when {
                     preciseLocation -> null
-                    locationGranted -> "Allow precise location"
-                    else -> "Allow location"
+                    locationGranted -> s.t("Allow precise location", "Autoriser la localisation précise")
+                    else -> s.t("Allow location", "Autoriser la localisation")
                 },
                 onAction = onRequestLocation
             )
@@ -140,47 +145,51 @@ fun OnboardingScreen(
             PermissionCard(
                 ok = notificationsGranted,
                 glyph = "BELL",
-                title = "Notifications",
-                body = "Shows the current instruction and speed in a persistent notification and " +
-                    "keeps navigation running while you use another app.",
-                actionLabel = if (notificationsGranted) null else "Allow notifications",
+                title = s.t("Notifications", "Notifications"),
+                body = s.t(
+                    "Shows the current instruction and speed in a persistent notification and keeps navigation running while you use another app.",
+                    "Affiche l'instruction en cours et la vitesse dans une notification persistante et maintient la navigation active lorsque vous utilisez une autre application."
+                ),
+                actionLabel = if (notificationsGranted) null else s.t("Allow notifications", "Autoriser les notifications"),
                 onAction = onRequestNotifications
             )
             Spacer(Modifier.height(12.dp))
             PermissionCard(
                 ok = batteryOptimizationIgnored,
                 glyph = "GAUGE",
-                title = "Battery optimisation",
-                body = "Prevents Android from stopping navigation and alerts when the screen is " +
-                    "off. Choose 'No restrictions' / 'Unrestricted' for RadarWay.",
-                actionLabel = if (batteryOptimizationIgnored) null else "Open battery settings",
+                title = s.t("Battery optimisation", "Optimisation de la batterie"),
+                body = s.t(
+                    "Prevents Android from stopping navigation and alerts when the screen is off. Choose 'No restrictions' / 'Unrestricted' for RadarWay.",
+                    "Empêche Android d'arrêter la navigation et les alertes lorsque l'écran est éteint. Choisissez « Aucune restriction » / « Sans restriction » pour RadarWay."
+                ),
+                actionLabel = if (batteryOptimizationIgnored) null else s.t("Open battery settings", "Ouvrir les paramètres de batterie"),
                 onAction = onOpenBatterySettings
             )
 
             // --- What you get ----------------------------------------------------------------
             Spacer(Modifier.height(20.dp))
-            RWSectionLabel(text = "WHAT YOU GET")
+            RWSectionLabel(text = s.t("WHAT YOU GET", "CE QUE VOUS OBTENEZ"))
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                RWChip(text = "SABRE alerts", glyph = "SIREN")
-                RWChip(text = "OSM speed limits", glyph = "GAUGE")
-                RWChip(text = "Valhalla routing", glyph = "ROUTE")
+                RWChip(text = s.t("SABRE alerts", "Alertes SABRE"), glyph = "SIREN")
+                RWChip(text = s.t("OSM speed limits", "Limites de vitesse OSM"), glyph = "GAUGE")
+                RWChip(text = s.t("Valhalla routing", "Itinéraires Valhalla"), glyph = "ROUTE")
             }
 
             // --- Footer ----------------------------------------------------------------------
             Spacer(Modifier.height(22.dp))
             RWPrimaryButton(
-                text = if (allDone) "Start driving" else "Continue anyway",
+                text = if (allDone) s.t("Start driving", "Démarrer la conduite") else s.t("Continue anyway", "Continuer quand même"),
                 onClick = onDone,
                 glyph = "NAVIGATE"
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "You can change permissions later in Android Settings.",
+                text = s.t("You can change permissions later in Android Settings.", "Vous pourrez modifier les autorisations plus tard dans les paramètres Android."),
                 modifier = Modifier.fillMaxWidth(),
                 fontSize = 11.sp,
                 color = scheme.onSurfaceVariant,
@@ -356,6 +365,7 @@ private fun SkipPlate(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     val shape = RW.panelCorner
     val ink = scheme.outline
@@ -384,7 +394,7 @@ private fun SkipPlate(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Skip".uppercase(),
+                    text = s.t("Skip", "Passer").uppercase(),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 0.6.sp,

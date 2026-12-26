@@ -77,6 +77,7 @@ fun NowPlayingBanner(
             delay(1_000L)
         }
     }
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     val ink = scheme.outline
     val positionMs = if (item.isPlaying) item.positionAt(nowElapsed) else item.positionMs.coerceAtLeast(0L)
@@ -104,7 +105,7 @@ fun NowPlayingBanner(
                 if (art != null && !art.isRecycled) {
                     Image(
                         bitmap = art.asImageBitmap(),
-                        contentDescription = "Album cover",
+                        contentDescription = s.t("Album cover", "Pochette d'album"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -131,7 +132,7 @@ fun NowPlayingBanner(
                     )
                     Icon(
                         imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = "Hide the player",
+                        contentDescription = s.t("Hide the player", "Masquer le lecteur"),
                         tint = ink,
                         modifier = Modifier
                             .size(26.dp)
@@ -141,7 +142,7 @@ fun NowPlayingBanner(
                     )
                 }
                 Text(
-                    text = item.artist.ifBlank { "Unknown artist" },
+                    text = item.artist.ifBlank { s.t("Unknown artist", "Artiste inconnu") },
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurfaceVariant,
@@ -192,14 +193,14 @@ fun NowPlayingBanner(
                 if (item.actions.previous) {
                     TransportButton(
                         icon = Icons.Filled.SkipPrevious,
-                        contentDescription = "Previous track",
+                        contentDescription = s.t("Previous track", "Piste précédente"),
                         onClick = onPrevious
                     )
                 }
                 if (item.actions.playPause) {
                     TransportButton(
                         icon = if (item.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (item.isPlaying) "Pause" else "Play",
+                        contentDescription = if (item.isPlaying) s.t("Pause", "Pause") else s.t("Play", "Lecture"),
                         onClick = onPlayPause,
                         primary = true
                     )
@@ -207,7 +208,7 @@ fun NowPlayingBanner(
                 if (item.actions.next) {
                     TransportButton(
                         icon = Icons.Filled.SkipNext,
-                        contentDescription = "Next track",
+                        contentDescription = s.t("Next track", "Piste suivante"),
                         onClick = onNext
                     )
                 }
@@ -268,6 +269,7 @@ fun NowPlayingHandle(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     val ink = scheme.outline
     val shape = RW.chipCorner
@@ -288,7 +290,7 @@ fun NowPlayingHandle(
             ) {
                 Icon(
                     imageVector = Icons.Filled.MusicNote,
-                    contentDescription = "Show the Now Playing player",
+                    contentDescription = s.t("Show the Now Playing player", "Afficher le lecteur"),
                     tint = scheme.primary,
                     modifier = Modifier.size(17.dp)
                 )

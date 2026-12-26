@@ -64,7 +64,9 @@ import kotlinx.coroutines.launch
  */
 private data class ReportGroup(
     val title: String,
+    val titleFr: String,
     val subtitle: String,
+    val subtitleFr: String,
     val categories: Set<AlertCategory>,
     val accentCategory: AlertCategory,
     val iconType: AlertType
@@ -73,14 +75,18 @@ private data class ReportGroup(
 private val REPORT_GROUPS = listOf(
     ReportGroup(
         title = "Police",
+        titleFr = "Police",
         subtitle = "Police visible · Police hiding",
+        subtitleFr = "Police visible · Police cachée",
         categories = setOf(AlertCategory.POLICE),
         accentCategory = AlertCategory.POLICE,
         iconType = AlertType.POLICE_VISIBLE
     ),
     ReportGroup(
         title = "Accidents & hazards",
+        titleFr = "Accidents et dangers",
         subtitle = "Accidents, potholes, weather, traffic…",
+        subtitleFr = "Accidents, nids-de-poule, météo, trafic…",
         categories = setOf(
             AlertCategory.ACCIDENT,
             AlertCategory.ROAD_HAZARD,
@@ -93,7 +99,9 @@ private val REPORT_GROUPS = listOf(
     ),
     ReportGroup(
         title = "Cameras",
+        titleFr = "Radars",
         subtitle = "Fixed speed camera · Mobile speed camera",
+        subtitleFr = "Radar fixe · Radar mobile",
         categories = setOf(AlertCategory.CAMERA),
         accentCategory = AlertCategory.CAMERA,
         iconType = AlertType.FIXED_CAMERA
@@ -114,6 +122,7 @@ fun ReportScreen(
     onSendReport: (AlertType, Boolean, Boolean) -> Boolean,
     onBack: () -> Unit
 ) {
+    val s = LocalUiStrings.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -143,11 +152,11 @@ fun ReportScreen(
         } else {
             scope.launch {
                 val reason = when {
-                    !connected -> "No SABRE plugin connected"
-                    location == null -> "Waiting for GPS fix"
-                    else -> "Report refused by the plugin"
+                    !connected -> s.t("No SABRE plugin connected", "Aucun plugin SABRE connecté")
+                    location == null -> s.t("Waiting for GPS fix", "En attente du signal GPS")
+                    else -> s.t("Report refused by the plugin", "Signalement refusé par le plugin")
                 }
-                snackbarHostState.showSnackbar("$reason — ${type.label} not sent")
+                snackbarHostState.showSnackbar(s.t("$reason — ${type.label} not sent", "$reason — ${type.label} non envoyé"))
             }
         }
     }
@@ -166,12 +175,12 @@ fun ReportScreen(
                 ) {
                     SignHeaderTile(
                         icon = Icons.Filled.Close,
-                        contentDescription = "Close",
+                        contentDescription = s.t("Close", "Fermer"),
                         onClick = onBack
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = "Quick report",
+                        text = s.t("Quick report", "Signalement rapide"),
                         fontSize = 30.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = (-0.5).sp,
@@ -183,7 +192,7 @@ fun ReportScreen(
                     if (sentCount > 0) {
                         Spacer(Modifier.width(10.dp))
                         RWChip(
-                            text = "$sentCount sent",
+                            text = s.t("$sentCount sent", "$sentCount envoyé" + if (sentCount > 1) "s" else ""),
                             container = MaterialTheme.colorScheme.primaryContainer,
                             content = MaterialTheme.colorScheme.onPrimaryContainer,
                             emphasised = true
@@ -219,8 +228,8 @@ fun ReportScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = when {
-                                    !connected -> "No SABRE plugin connected — reports will be refused"
-                                    location == null -> "Connected to ${activePlugin?.name} · waiting for GPS"
+                                    !connected -> s.t("No SABRE plugin connected — reports will be refused", "Aucun plugin SABRE connecté — les signalements seront refusés")
+                                    location == null -> s.t("Connected to ${activePlugin?.name} · waiting for GPS", "Connecté à ${activePlugin?.name} · en attente du GPS")
                                     else -> "${activePlugin?.name} · " +
                                         String.format(Locale.ROOT, "%.5f, %.5f", location.lat, location.lon)
                                 },
@@ -238,12 +247,12 @@ fun ReportScreen(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ToggleTag(
-                            label = "Opposite way",
+                            label = s.t("Opposite way", "Sens opposé"),
                             selected = opposite,
                             onClick = { opposite = !opposite }
                         )
                         ToggleTag(
-                            label = "Test (dry run)",
+                            label = s.t("Test (dry run)", "Test (à blanc)"),
                             selected = testMode,
                             onClick = { testMode = !testMode },
                             selectedContainer = MaterialTheme.colorScheme.tertiaryContainer,
@@ -257,7 +266,7 @@ fun ReportScreen(
                     // Landing view: three category cards only.
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         RWSectionLabel(
-                            text = "WHAT DO YOU WANT TO REPORT?",
+                            text = s.t("WHAT DO YOU WANT TO REPORT?", "QUE VOULEZ-VOUS SIGNALER ?"),
                             modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp)
                         )
                     }
@@ -281,7 +290,7 @@ fun ReportScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SignButton(
-                                text = "Categories",
+                                text = s.t("Categories", "Catégories"),
                                 onClick = { expandedGroup = null },
                                 icon = Icons.AutoMirrored.Filled.ArrowBack,
                                 height = 34.dp,
@@ -290,7 +299,7 @@ fun ReportScreen(
                             )
                             Spacer(Modifier.weight(1f))
                             RWSectionLabel(
-                                text = group.title.uppercase(),
+                                text = s.t(group.title, group.titleFr).uppercase(),
                                 modifier = Modifier.padding(end = 4.dp)
                             )
                         }
@@ -316,6 +325,7 @@ private fun CategoryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalUiStrings.current
     val accent = categoryAccent(group.accentCategory)
     GlassPanel(
         modifier = modifier.fillMaxWidth().height(80.dp),
@@ -337,7 +347,7 @@ private fun CategoryCard(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = group.title.uppercase(),
+                    text = s.t(group.title, group.titleFr).uppercase(),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 0.4.sp,
@@ -347,7 +357,7 @@ private fun CategoryCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = group.subtitle,
+                    text = s.t(group.subtitle, group.subtitleFr),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

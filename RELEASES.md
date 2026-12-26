@@ -7,6 +7,35 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.24 — 2026-12-26 (French UI · Serein legal edition: road-section zones, no rings, one chime · traffic colours)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.24-arm64-v8a.apk` (16 002 011 B, `95DF5899…886C9C01`) · `-armeabi-v7a.apk` (12 576 403 B, `8694574D…0C58F1C1`) · `-x86_64.apk` (16 588 211 B, `E1530F3B…82C064AA`) · `-universal.apk` (52 863 896 B, `F2913C11…53B9D864`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.24-legal-arm64-v8a.apk` (16 652 253 B, `92D5D01F…FA31BAC9`) · `-legal-armeabi-v7a.apk` (13 226 638 B, `23999372…03B8BBCF`) · `-legal-x86_64.apk` (17 238 450 B, `DA340960…25DEAAE7`) · `-legal-universal.apk` (53 514 128 B, `A191E1F2…9F2C7D61`) |
+| Debug APKs | `dist/RadarWay-dev-0.24.apk` (73 827 287 B, `0D38D257…AB06563B`) · `dist/RadarWay-legal-dev-0.24.apk` (74 610 489 B, `EBAB97C3…85107D7C`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.24` · versionCode 40 · minSdk 23 · target/compileSdk 36 |
+| Tests | 846 unit tests (68 suites) per edition, 0 failed |
+
+- **French UI**: Settings › Interface language (System / English / Français; System follows the
+  device locale). English/French string pairs at every call site (`UiStrings`/`LocalUiStrings`,
+  `UiText` for engine/services/car) across the HUD, Settings, route planner, Report screen,
+  onboarding, sheets/dialogs, Android Auto screens, engine messages and notifications.
+- **Legal edition is now "Serein"** (app label; no "radar" in any legal-build app-name string).
+- **Zones are road sections**: generated from the 3 309 official radars + OSM roads
+  (`tools/zones/build_control_zones.py` → 2 672 zones / 2.3 MB `control-zones-fr.json` in the
+  legal APK only; 3 248 radars covered, 98.2 %, sections ≈ 3 km fixed / ≈ 10 km average-speed,
+  merged along the same road axis, no circle centred on a camera point). SABRE camera reports
+  become a straight section along their heading. Drawn as an amber road band; proximity = distance
+  to the section (25 m road corridor); radars without a road section have no zone.
+- **No proximity rings** in the legal edition (not drawn, switch hidden).
+- **One neutral chime at zone entry** in the legal edition: nothing while approaching, one chime
+  when entering the section, no repeats/ramp inside, silent until the next zone.
+- **Traffic density colours** on the map (both editions, Settings › Map, off by default): shared
+  TomTom flow sheet from `https://traffic.snassyyy.eu` (manifest polled every 2 min, 5.7 MB gzip
+  sheet fetched only when updated), segments within 30 km of the driver (max 1 500) coloured
+  green / orange / red / dark red.
+
 ## 0.23 — 2026-12-25 (France-legal edition "RadarWay Legal" alongside the full build)
 
 | | |

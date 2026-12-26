@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.radarway.app.R
 import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
@@ -166,6 +168,7 @@ fun SettingsScreen(
     onSetCurrentDriver: (String?) -> Unit = {},
     onOpenLeaderboard: () -> Unit = {}
 ) {
+    val s = LocalUiStrings.current
     val alertsByCategory = remember { reportableByCategory() }
     val expanded = remember {
         mutableStateMapOf(
@@ -175,6 +178,7 @@ fun SettingsScreen(
             "fuel" to false,
             "myCar" to false,
             "vehicle" to false,
+            "language" to false,
             "nav" to false,
             "music" to false,
             "location" to false,
@@ -206,7 +210,7 @@ fun SettingsScreen(
                     BackPlateButton(onClick = onBack)
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = "Settings",
+                        text = s.t("Settings", "Réglages"),
                         fontSize = 30.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = (-0.5).sp,
@@ -223,8 +227,8 @@ fun SettingsScreen(
                 // Each category is one collapsible sign plate: header row + expanded body.
                 item(key = "alerts") {
                     SettingsCategoryCard(
-                        title = "Alerts & beeps",
-                        subtitle = "Beeper, levels, test beep",
+                        title = s.t("Alerts & beeps", "Alertes et bips"),
+                        subtitle = s.t("Beeper, levels, test beep", "Bip, niveaux, test de bip"),
                         glyph = "BELL",
                         expanded = expanded["alerts"] == true,
                         onToggle = { toggle("alerts") },
@@ -238,8 +242,8 @@ fun SettingsScreen(
 
                 item(key = "driving") {
                     SettingsCategoryCard(
-                        title = "Driving aids",
-                        subtitle = "Speed limits, overspeed alert",
+                        title = s.t("Driving aids", "Aides à la conduite"),
+                        subtitle = s.t("Speed limits, overspeed alert", "Limites de vitesse, alerte d'excès"),
                         glyph = "GAUGE",
                         expanded = expanded["driving"] == true,
                         onToggle = { toggle("driving") },
@@ -252,8 +256,8 @@ fun SettingsScreen(
 
                 item(key = "drivingScore") {
                     SettingsCategoryCard(
-                        title = "Driving Score",
-                        subtitle = "Profiles, trip grades, comparison",
+                        title = s.t("Driving Score", "Score de conduite"),
+                        subtitle = s.t("Profiles, trip grades, comparison", "Profils, notes de trajet, comparaison"),
                         glyph = "TROPHY",
                         expanded = expanded["drivingScore"] == true,
                         onToggle = { toggle("drivingScore") },
@@ -277,8 +281,8 @@ fun SettingsScreen(
 
                 item(key = "fuel") {
                     SettingsCategoryCard(
-                        title = "Fuel prices",
-                        subtitle = "Fuel types, map prices, long trips",
+                        title = s.t("Fuel prices", "Prix des carburants"),
+                        subtitle = s.t("Fuel types, map prices, long trips", "Types de carburant, prix sur la carte, longs trajets"),
                         glyph = "FUEL",
                         expanded = expanded["fuel"] == true,
                         onToggle = { toggle("fuel") },
@@ -291,8 +295,8 @@ fun SettingsScreen(
 
                 item(key = "myCar") {
                     SettingsCategoryCard(
-                        title = "My Car",
-                        subtitle = "Primary fuel",
+                        title = s.t("My Car", "Ma voiture"),
+                        subtitle = s.t("Primary fuel", "Carburant principal"),
                         glyph = "CAR",
                         expanded = expanded["myCar"] == true,
                         onToggle = { toggle("myCar") },
@@ -305,8 +309,8 @@ fun SettingsScreen(
 
                 item(key = "vehicle") {
                     SettingsCategoryCard(
-                        title = "Vehicle",
-                        subtitle = "Truck & bus routing profile",
+                        title = s.t("Vehicle", "Véhicule"),
+                        subtitle = s.t("Truck & bus routing profile", "Profil d'itinéraire camion et bus"),
                         glyph = "TRUCK",
                         expanded = expanded["vehicle"] == true,
                         onToggle = { toggle("vehicle") },
@@ -319,8 +323,8 @@ fun SettingsScreen(
 
                 item(key = "nav") {
                     SettingsCategoryCard(
-                        title = "Navigation",
-                        subtitle = "Tolls, risk route, language, voice",
+                        title = s.t("Navigation", "Navigation"),
+                        subtitle = s.t("Tolls, risk route, language, voice", "Péages, itinéraire à risque, langue, voix"),
                         glyph = "ROUTE",
                         expanded = expanded["nav"] == true,
                         onToggle = { toggle("nav") },
@@ -335,8 +339,8 @@ fun SettingsScreen(
 
                 item(key = "music") {
                     SettingsCategoryCard(
-                        title = "Music",
-                        subtitle = "Now Playing banner & controls",
+                        title = s.t("Music", "Musique"),
+                        subtitle = s.t("Now Playing banner & controls", "Bandeau et commandes de lecture"),
                         glyph = "SOUND",
                         expanded = expanded["music"] == true,
                         onToggle = { toggle("music") },
@@ -349,11 +353,11 @@ fun SettingsScreen(
 
                 item(key = "location") {
                     SettingsCategoryCard(
-                        title = "Location",
+                        title = s.t("Location", "Localisation"),
                         subtitle = if (fusedLocationAvailable) {
-                            "Google Play Services location available"
+                            s.t("Google Play Services location available", "Localisation Google Play Services disponible")
                         } else {
-                            "Platform GPS (no Play Services on this device)"
+                            s.t("Platform GPS (no Play Services on this device)", "GPS de la plateforme (pas de Play Services sur cet appareil)")
                         },
                         glyph = "RECENTER",
                         expanded = expanded["location"] == true,
@@ -367,8 +371,8 @@ fun SettingsScreen(
 
                 item(key = "map") {
                     SettingsCategoryCard(
-                        title = "Map & display",
-                        subtitle = "Theme, follow, rings, buildings, radars",
+                        title = s.t("Map & display", "Carte et affichage"),
+                        subtitle = s.t("Theme, follow, rings, buildings, radars", "Thème, suivi, anneaux, bâtiments, radars"),
                         glyph = "MAP",
                         expanded = expanded["map"] == true,
                         onToggle = { toggle("map") },
@@ -381,7 +385,7 @@ fun SettingsScreen(
 
                 item(key = "sabre") {
                     SettingsCategoryCard(
-                        title = "SABRE plugins",
+                        title = s.t("SABRE plugins", "Plugins SABRE"),
                         subtitle = sabreSubtitle(sabreStatus, plugins.size),
                         glyph = "SIREN",
                         expanded = expanded["sabre"] == true,
@@ -398,8 +402,11 @@ fun SettingsScreen(
 
                 item(key = "perAlert") {
                     SettingsCategoryCard(
-                        title = "Per-alert behaviour",
-                        subtitle = "Beep switch and sound for each of the ${alertsByCategory.sumOf { it.second.size }} alert types",
+                        title = s.t("Per-alert behaviour", "Comportement par alerte"),
+                        subtitle = s.t(
+                            "Beep switch and sound for each of the ${alertsByCategory.sumOf { it.second.size }} alert types",
+                            "Bip et son pour chacun des ${alertsByCategory.sumOf { it.second.size }} types d'alerte"
+                        ),
                         glyph = "SLIDERS",
                         expanded = expanded["perAlert"] == true,
                         onToggle = { toggle("perAlert") },
@@ -420,10 +427,32 @@ fun SettingsScreen(
                     }
                 }
 
+                item(key = "language") {
+                    SettingsCategoryCard(
+                        title = s.t("Interface language", "Langue de l'interface"),
+                        subtitle = s.t("English / Français", "Anglais / Français"),
+                        glyph = "SLIDERS",
+                        expanded = expanded["language"] == true,
+                        onToggle = { toggle("language") },
+                        container = MaterialTheme.colorScheme.secondaryContainer,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    ) {
+                        Section(title = s.t("Language", "Langue")) {
+                            UiLanguage.entries.forEach { language ->
+                                RadioOptionRow(
+                                    label = language.label,
+                                    selected = UiLanguage.fromCode(settings.uiLanguage) == language,
+                                    onClick = { onSetting(settings.copy(uiLanguage = language.code)) }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 item(key = "about") {
                     SettingsCategoryCard(
-                        title = "About & licences",
-                        subtitle = "Version $appVersion, radar dataset, attributions",
+                        title = s.t("About & licences", "À propos et licences"),
+                        subtitle = s.t("Version $appVersion, radar dataset, attributions", "Version $appVersion, jeu de données radars, attributions"),
                         glyph = "INFO",
                         expanded = expanded["about"] == true,
                         onToggle = { toggle("about") },
@@ -465,6 +494,7 @@ private fun SettingsCategoryCard(
     tint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val s = LocalUiStrings.current
     val ink = MaterialTheme.colorScheme.outline
     GlassPanel(modifier = Modifier.fillMaxWidth(), corner = RW.cardCorner) {
         Row(
@@ -500,7 +530,7 @@ private fun SettingsCategoryCard(
             )
             Icon(
                 imageVector = Icons.Filled.KeyboardArrowDown,
-                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                contentDescription = if (expanded) s.t("Collapse $title", "Réduire $title") else s.t("Expand $title", "Développer $title"),
                 modifier = Modifier.size(22.dp).rotate(chevronRotation),
                 tint = ink.copy(alpha = 0.55f)
             )
@@ -567,25 +597,26 @@ private fun AboutSection(
     onDownloadPoiIndex: () -> Unit = {},
     onDeletePoiIndex: () -> Unit = {}
 ) {
+    val s = LocalUiStrings.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SectionCaption("Version")
+            SectionCaption(s.t("Version", "Version"))
             Text(
-                text = "RadarWay $appVersion",
+                text = "${stringResource(R.string.app_name)} $appVersion",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Black,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SectionCaption("Updates")
+            SectionCaption(s.t("Updates", "Mises à jour"))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 PlateActionButton(
-                    text = if (updateChecking) "Checking…" else "Check for updates",
+                    text = if (updateChecking) s.t("Checking…", "Vérification…") else s.t("Check for updates", "Rechercher des mises à jour"),
                     glyph = null,
                     filled = true,
                     enabled = !updateChecking,
@@ -618,24 +649,24 @@ private fun AboutSection(
                             )
                             Text(
                                 text = if (fraction >= 0f) {
-                                    "Downloading v${updateInfo.version}… ${(fraction * 100).roundToInt()}%"
+                                    s.t("Downloading v${updateInfo.version}… ${(fraction * 100).roundToInt()}%", "Téléchargement de v${updateInfo.version}… ${(fraction * 100).roundToInt()}%")
                                 } else {
-                                    "Downloading v${updateInfo.version}…"
+                                    s.t("Downloading v${updateInfo.version}…", "Téléchargement de v${updateInfo.version}…")
                                 },
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         ready != null -> PlateActionButton(
-                            text = "Install v${ready.version}",
+                            text = s.t("Install v${ready.version}", "Installer v${ready.version}"),
                             glyph = "CHECK",
                             filled = true,
                             onClick = onInstallUpdate,
                             height = 40.dp
                         )
                         else -> PlateActionButton(
-                            text = if (failed != null) "Retry download v${updateInfo.version}"
-                            else "Download & install v${updateInfo.version}",
+                            text = if (failed != null) s.t("Retry download v${updateInfo.version}", "Réessayer le téléchargement de v${updateInfo.version}")
+                            else s.t("Download & install v${updateInfo.version}", "Télécharger et installer v${updateInfo.version}"),
                             glyph = null,
                             filled = true,
                             onClick = onDownloadUpdate,
@@ -644,7 +675,7 @@ private fun AboutSection(
                     }
                     if (failed != null && downloading == null) {
                         Text(
-                            text = "Download failed: ${failed.message}",
+                            text = s.t("Download failed: ${failed.message}", "Échec du téléchargement : ${failed.message}"),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -654,7 +685,7 @@ private fun AboutSection(
             SignTextField(
                 value = updateToken.orEmpty(),
                 onValueChange = { onUpdateTokenChange(it) },
-                label = "Update token override (optional)",
+                label = s.t("Update token override (optional)", "Jeton de mise à jour personnalisé (facultatif)"),
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = "github_pat_…",
                 visualTransformation = PasswordVisualTransformation(),
@@ -665,24 +696,34 @@ private fun AboutSection(
                 )
             )
             Text(
-                text = "A read-only token for the release repository is built into the app, so " +
-                    "updates are found automatically. Fill this only to override that token " +
-                    "(e.g. after a rotation) without installing a new build. Stored on this " +
-                    "phone only, sent only to api.github.com.",
+                text = s.t(
+                    "A read-only token for the release repository is built into the app, so " +
+                        "updates are found automatically. Fill this only to override that token " +
+                        "(e.g. after a rotation) without installing a new build. Stored on this " +
+                        "phone only, sent only to api.github.com.",
+                    "Un jeton en lecture seule pour le dépôt des versions est intégré à l'application, " +
+                        "les mises à jour sont donc trouvées automatiquement. Remplissez ce champ " +
+                        "uniquement pour remplacer ce jeton (par ex. après une rotation) sans " +
+                        "installer une nouvelle version. Stocké uniquement sur ce téléphone, envoyé " +
+                        "uniquement à api.github.com."
+                ),
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SectionCaption("Offline places index")
-            SwitchRow("Use the offline index", offlinePoiIndexEnabled, onOfflinePoiIndexEnabledChange)
+            SectionCaption(s.t("Offline places index", "Index des lieux hors ligne"))
+            SwitchRow(s.t("Use the offline index", "Utiliser l'index hors ligne"), offlinePoiIndexEnabled, onOfflinePoiIndexEnabledChange)
             Text(
                 text = if (poiIndexStatus.available) {
-                    "Installed · data ${poiIndexStatus.dataDate ?: "date unknown"} · " +
-                        "${poiIndexStatus.poiCount} places"
+                    val date = poiIndexStatus.dataDate ?: s.t("date unknown", "date inconnue")
+                    s.t(
+                        "Installed · data $date · ${poiIndexStatus.poiCount} places",
+                        "Installé · données du $date · ${poiIndexStatus.poiCount} lieux"
+                    )
                 } else {
-                    "Not installed — category searches use the online fallback"
+                    s.t("Not installed — category searches use the online fallback", "Non installé — la recherche par catégorie utilise le service en ligne")
                 },
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -700,16 +741,16 @@ private fun AboutSection(
                     )
                     Text(
                         text = if (fraction >= 0f) {
-                            "Downloading the index… ${(fraction * 100).roundToInt()}%"
+                            s.t("Downloading the index… ${(fraction * 100).roundToInt()}%", "Téléchargement de l'index… ${(fraction * 100).roundToInt()}%")
                         } else {
-                            "Downloading the index…"
+                            s.t("Downloading the index…", "Téléchargement de l'index…")
                         },
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 poiIndexDownload is PoiIndexDownloadState.Installing -> Text(
-                    text = "Installing the index…",
+                    text = s.t("Installing the index…", "Installation de l'index…"),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -719,7 +760,7 @@ private fun AboutSection(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     PlateActionButton(
-                        text = if (poiIndexStatus.available) "Update index" else "Download index",
+                        text = if (poiIndexStatus.available) s.t("Update index", "Mettre à jour l'index") else s.t("Download index", "Télécharger l'index"),
                         glyph = null,
                         filled = true,
                         onClick = onDownloadPoiIndex,
@@ -727,7 +768,7 @@ private fun AboutSection(
                     )
                     if (poiIndexStatus.available) {
                         PlateActionButton(
-                            text = "Delete index",
+                            text = s.t("Delete index", "Supprimer l'index"),
                             glyph = null,
                             filled = false,
                             onClick = onDeletePoiIndex,
@@ -738,15 +779,20 @@ private fun AboutSection(
             }
             if (poiFailed != null && poiDownloading == null) {
                 Text(
-                    text = "Index download failed: ${poiFailed.message}",
+                    text = s.t("Index download failed: ${poiFailed.message}", "Échec du téléchargement de l'index : ${poiFailed.message}"),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.error
                 )
             }
             Text(
-                text = "Category searches (\"station service\", \"pharmacie\"…) are answered from " +
-                    "this local OpenStreetMap extract without a network call; place names and " +
-                    "addresses still use the online geocoder.",
+                text = s.t(
+                    "Category searches (\"station service\", \"pharmacie\"…) are answered from " +
+                        "this local OpenStreetMap extract without a network call; place names and " +
+                        "addresses still use the online geocoder.",
+                    "Les recherches par catégorie (« station service », « pharmacie »…) sont " +
+                        "traitées depuis cet extrait local OpenStreetMap sans appel réseau ; les noms " +
+                        "de lieux et les adresses utilisent toujours le géocodeur en ligne."
+                ),
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -754,22 +800,22 @@ private fun AboutSection(
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = datasetLabel.ifBlank { "No radar dataset" },
+                text = datasetLabel.ifBlank { s.t("No radar dataset", "Aucun jeu de données radars") },
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Last updated: $datasetLastUpdate",
+                text = s.t("Last updated: $datasetLastUpdate", "Dernière mise à jour : $datasetLastUpdate"),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SectionCaption("Attributions & licences")
+            SectionCaption(s.t("Attributions & licences", "Attributions et licences"))
             for (line in ATTRIBUTION_LINES) {
                 Text(
-                    text = line,
+                    text = s.t(line.first, line.second),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -781,12 +827,18 @@ private fun AboutSection(
 
 /** Legal credits — kept off the map/navigation UI and shown here instead. */
 private val ATTRIBUTION_LINES = listOf(
-    "Map data © OpenStreetMap contributors (ODbL)",
-    "Vector tiles: OpenFreeMap / OpenMapTiles © OpenStreetMap contributors",
-    "Radar dataset: Ministère de l'Intérieur / data.gouv.fr — Licence Ouverte 2.0",
-    "Icons: Lucide (ISC licence) · Material Symbols (Apache-2.0)",
-    "Routing: Valhalla · Search: Photon (komoot), Nominatim · OSM data",
-    "Crowd alerts via SABRE plugins (e.g. WzSabre, Waze source)"
+    "Map data © OpenStreetMap contributors (ODbL)" to
+        "Données cartographiques © OpenStreetMap contributors (ODbL)",
+    "Vector tiles: OpenFreeMap / OpenMapTiles © OpenStreetMap contributors" to
+        "Tuiles vectorielles : OpenFreeMap / OpenMapTiles © OpenStreetMap contributors",
+    "Radar dataset: Ministère de l'Intérieur / data.gouv.fr — Licence Ouverte 2.0" to
+        "Jeu de données radars : Ministère de l'Intérieur / data.gouv.fr — Licence Ouverte 2.0",
+    "Icons: Lucide (ISC licence) · Material Symbols (Apache-2.0)" to
+        "Icônes : Lucide (licence ISC) · Material Symbols (Apache-2.0)",
+    "Routing: Valhalla · Search: Photon (komoot), Nominatim · OSM data" to
+        "Itinéraires : Valhalla · Recherche : Photon (komoot), Nominatim · données OSM",
+    "Crowd alerts via SABRE plugins (e.g. WzSabre, Waze source)" to
+        "Alertes communautaires via les plugins SABRE (ex. WzSabre, source Waze)"
 )
 
 @Composable
@@ -795,18 +847,19 @@ private fun BeeperSection(
     onSetting: (AppSettings) -> Unit,
     onTestBeep: (AlertSound) -> Unit
 ) {
-    Section(title = "Beeper") {
-        SwitchRow("Proximity beeping", settings.beepEnabled) { onSetting(settings.copy(beepEnabled = it)) }
-        SwitchRow("Vibrate", settings.vibrationEnabled) { onSetting(settings.copy(vibrationEnabled = it)) }
+    val s = LocalUiStrings.current
+    Section(title = s.t("Beeper", "Bip")) {
+        SwitchRow(s.t("Proximity beeping", "Bip de proximité"), settings.beepEnabled) { onSetting(settings.copy(beepEnabled = it)) }
+        SwitchRow(s.t("Vibrate", "Vibration"), settings.vibrationEnabled) { onSetting(settings.copy(vibrationEnabled = it)) }
         PlateActionButton(
-            text = "Test beep",
+            text = s.t("Test beep", "Tester le bip"),
             glyph = "BELL",
             filled = false,
             onClick = { onTestBeep(AlertSound.CLASSIC_BEEP) },
             height = 38.dp
         )
         StepperRow(
-            label = "Beep distance",
+            label = s.t("Beep distance", "Distance du bip"),
             valueText = "${settings.beepDistanceMeters} m",
             canDecrement = settings.beepDistanceMeters > MIN_BEEP_DISTANCE_M,
             canIncrement = settings.beepDistanceMeters < MAX_BEEP_DISTANCE_M,
@@ -820,7 +873,7 @@ private fun BeeperSection(
             }
         )
         StepperRow(
-            label = "Repeat interval",
+            label = s.t("Repeat interval", "Intervalle de répétition"),
             valueText = "${settings.beepRepeatSeconds} s",
             canDecrement = settings.beepRepeatSeconds > MIN_BEEP_REPEAT_S,
             canIncrement = settings.beepRepeatSeconds < MAX_BEEP_REPEAT_S,
@@ -838,6 +891,7 @@ private fun BeeperSection(
 
 @Composable
 private fun ProximitySection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+    val s = LocalUiStrings.current
     val redMin = MIN_RED_M
     val redMax = (settings.orangeDistanceMeters - 1).coerceAtLeast(redMin)
     val orangeMin = settings.redDistanceMeters + 1
@@ -847,36 +901,40 @@ private fun ProximitySection(settings: AppSettings, onSetting: (AppSettings) -> 
     val greenMin = settings.yellowDistanceMeters + 1
     val greenMax = MAX_GREEN_M.coerceAtLeast(greenMin)
 
-    Section(title = "Proximity levels") {
+    Section(title = s.t("Proximity levels", "Niveaux de proximité")) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DistanceField(
-                "Red (m)", ProximityLevel.RED, settings.redDistanceMeters, redMin, redMax,
+                s.t("Red (m)", "Rouge (m)"), ProximityLevel.RED, settings.redDistanceMeters, redMin, redMax,
                 onCommit = { onSetting(settings.copy(redDistanceMeters = it)) },
                 modifier = Modifier.weight(1f)
             )
             DistanceField(
-                "Orange (m)", ProximityLevel.ORANGE, settings.orangeDistanceMeters, orangeMin, orangeMax,
+                s.t("Orange (m)", "Orange (m)"), ProximityLevel.ORANGE, settings.orangeDistanceMeters, orangeMin, orangeMax,
                 onCommit = { onSetting(settings.copy(orangeDistanceMeters = it)) },
                 modifier = Modifier.weight(1f)
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DistanceField(
-                "Yellow (m)", ProximityLevel.YELLOW, settings.yellowDistanceMeters, yellowMin, yellowMax,
+                s.t("Yellow (m)", "Jaune (m)"), ProximityLevel.YELLOW, settings.yellowDistanceMeters, yellowMin, yellowMax,
                 onCommit = { onSetting(settings.copy(yellowDistanceMeters = it)) },
                 modifier = Modifier.weight(1f)
             )
             DistanceField(
-                "Green (m)", ProximityLevel.GREEN, settings.greenDistanceMeters, greenMin, greenMax,
+                s.t("Green (m)", "Vert (m)"), ProximityLevel.GREEN, settings.greenDistanceMeters, greenMin, greenMax,
                 onCommit = { onSetting(settings.copy(greenDistanceMeters = it)) },
                 modifier = Modifier.weight(1f)
             )
         }
         HintText(
-            "An alert is RED at ≤ ${settings.redDistanceMeters} m, ORANGE at ≤ ${settings.orangeDistanceMeters} m, " +
-                "YELLOW at ≤ ${settings.yellowDistanceMeters} m, GREEN at ≤ ${settings.greenDistanceMeters} m."
+            s.t(
+                "An alert is RED at ≤ ${settings.redDistanceMeters} m, ORANGE at ≤ ${settings.orangeDistanceMeters} m, " +
+                    "YELLOW at ≤ ${settings.yellowDistanceMeters} m, GREEN at ≤ ${settings.greenDistanceMeters} m.",
+                "Une alerte est ROUGE à ≤ ${settings.redDistanceMeters} m, ORANGE à ≤ ${settings.orangeDistanceMeters} m, " +
+                    "JAUNE à ≤ ${settings.yellowDistanceMeters} m, VERTE à ≤ ${settings.greenDistanceMeters} m."
+            )
         )
-        HintText("Red must stay below orange, orange below yellow and yellow below green.")
+        HintText(s.t("Red must stay below orange, orange below yellow and yellow below green.", "Le rouge doit rester inférieur à l'orange, l'orange au jaune et le jaune au vert."))
     }
 }
 
@@ -892,15 +950,16 @@ private fun SabreSection(
     onRefreshPlugins: () -> Unit,
     onConnectPlugin: () -> Unit
 ) {
-    Section(title = "SABRE") {
-        SwitchRow("SABRE integration", settings.sabreEnabled) { onSetting(settings.copy(sabreEnabled = it)) }
+    val s = LocalUiStrings.current
+    Section(title = s.t("SABRE", "SABRE")) {
+        SwitchRow(s.t("SABRE integration", "Intégration SABRE"), settings.sabreEnabled) { onSetting(settings.copy(sabreEnabled = it)) }
         SabreStatusLine(sabreStatus)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PlateActionButton(
-                text = "Refresh plugins",
+                text = s.t("Refresh plugins", "Actualiser les plugins"),
                 glyph = "REFRESH",
                 filled = false,
                 onClick = onRefreshPlugins,
@@ -908,7 +967,7 @@ private fun SabreSection(
                 height = 42.dp
             )
             PlateActionButton(
-                text = "Start / connect",
+                text = s.t("Start / connect", "Démarrer / connecter"),
                 glyph = "SIREN",
                 filled = true,
                 onClick = onConnectPlugin,
@@ -916,8 +975,8 @@ private fun SabreSection(
                 height = 42.dp
             )
         }
-        SectionCaption("Plugin")
-        RadioOptionRow("None", selected = settings.sabrePluginPackage == null, onClick = { onSelectPlugin(null) })
+        SectionCaption(s.t("Plugin", "Plugin"))
+        RadioOptionRow(s.t("None", "Aucun"), selected = settings.sabrePluginPackage == null, onClick = { onSelectPlugin(null) })
         plugins.forEach { plugin ->
             val version = plugin.versionName?.takeIf { it.isNotBlank() }
             val subtitle = if (version != null) "${plugin.packageName} · $version" else plugin.packageName
@@ -929,10 +988,10 @@ private fun SabreSection(
             )
         }
         if (plugins.isEmpty()) {
-            HintText("No SABRE plugins found on this device.")
+            HintText(s.t("No SABRE plugins found on this device.", "Aucun plugin SABRE trouvé sur cet appareil."))
         }
         if (activePlugin != null && activePlugin.supportedSources.isNotEmpty()) {
-            SectionCaption("Alert sources (${activePlugin.name})")
+            SectionCaption(s.t("Alert sources (${activePlugin.name})", "Sources d'alerte (${activePlugin.name})"))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -954,7 +1013,7 @@ private fun SabreSection(
             }
         }
         StepperRow(
-            label = "Fetch every",
+            label = s.t("Fetch every", "Interroger toutes les"),
             valueText = "${settings.fetchIntervalSeconds} s",
             canDecrement = settings.fetchIntervalSeconds > MIN_FETCH_INTERVAL_S,
             canIncrement = settings.fetchIntervalSeconds < MAX_FETCH_INTERVAL_S,
@@ -981,18 +1040,23 @@ private fun LocationSection(
     onSetting: (AppSettings) -> Unit,
     fusedAvailable: Boolean
 ) {
-    Section(title = "Location") {
+    val s = LocalUiStrings.current
+    Section(title = s.t("Location", "Localisation")) {
         SwitchRow(
-            title = "Google Play Services location (fused)",
+            title = s.t("Google Play Services location (fused)", "Localisation Google Play Services (fusionnée)"),
             checked = settings.useFusedLocation && fusedAvailable,
             onCheckedChange = { onSetting(settings.copy(useFusedLocation = it)) }
         )
         HintText(
             if (fusedAvailable) {
-                "Uses GPS, Wi-Fi and motion sensors together: smoother fixes at walking pace. " +
-                    "Turn off to use only the system GPS."
+                s.t(
+                    "Uses GPS, Wi-Fi and motion sensors together: smoother fixes at walking pace. " +
+                        "Turn off to use only the system GPS.",
+                    "Combine GPS, Wi-Fi et capteurs de mouvement : position plus fluide à allure piétonne. " +
+                        "Désactivez pour n'utiliser que le GPS du système."
+                )
             } else {
-                "Google Play Services is not installed on this device: the system GPS is used."
+                s.t("Google Play Services is not installed on this device: the system GPS is used.", "Google Play Services n'est pas installé sur cet appareil : le GPS du système est utilisé.")
             }
         )
     }
@@ -1000,41 +1064,48 @@ private fun LocationSection(
 
 @Composable
 private fun MapSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
-    Section(title = "Map") {
+    val s = LocalUiStrings.current
+    Section(title = s.t("Map", "Carte")) {
         StepperRow(
-            label = "Day / night theme",
+            label = s.t("Day / night theme", "Thème jour / nuit"),
             valueText = settings.themeMode.label,
             canDecrement = true,
             canIncrement = true,
             onDecrement = { onSetting(settings.copy(themeMode = settings.themeMode.previous())) },
             onIncrement = { onSetting(settings.copy(themeMode = settings.themeMode.next())) }
         )
-        SwitchRow("Keep screen on while the app is open", settings.keepScreenOn) {
+        SwitchRow(s.t("Keep screen on while the app is open", "Garder l'écran allumé pendant que l'application est ouverte"), settings.keepScreenOn) {
             onSetting(settings.copy(keepScreenOn = it))
         }
-        SwitchRow("Dim screen at night", settings.nightDimmingEnabled) {
+        SwitchRow(s.t("Dim screen at night", "Atténuer l'écran la nuit"), settings.nightDimmingEnabled) {
             onSetting(settings.copy(nightDimmingEnabled = it))
         }
-        SwitchRow("Follow driver", settings.followDriver) { onSetting(settings.copy(followDriver = it)) }
-        SwitchRow("Rotate map with heading (Waze-style)", settings.rotateMapWithHeading) {
+        SwitchRow(s.t("Follow driver", "Suivre le conducteur"), settings.followDriver) { onSetting(settings.copy(followDriver = it)) }
+        SwitchRow(s.t("Rotate map with heading (Waze-style)", "Faire pivoter la carte selon le cap (style Waze)"), settings.rotateMapWithHeading) {
             onSetting(settings.copy(rotateMapWithHeading = it))
         }
-        SwitchRow("Show proximity rings", settings.showProximityRings) {
-            onSetting(settings.copy(showProximityRings = it))
+        // Legal edition: no proximity rings around the driver, so no switch either.
+        if (!com.radarway.app.BuildConfig.LEGAL_ZONES) {
+            SwitchRow(s.t("Show proximity rings", "Afficher les anneaux de proximité"), settings.showProximityRings) {
+                onSetting(settings.copy(showProximityRings = it))
+            }
         }
-        SwitchRow("Always use 2D buildings", settings.buildings2d) {
+        SwitchRow(s.t("Always use 2D buildings", "Toujours utiliser des bâtiments 2D"), settings.buildings2d) {
             onSetting(settings.copy(buildings2d = it))
         }
-        SwitchRow("Snap to road (driving)", settings.snapToRoad) {
+        SwitchRow(s.t("Traffic colours on the map", "Couleurs de trafic sur la carte"), settings.trafficColoursOnMap) {
+            onSetting(settings.copy(trafficColoursOnMap = it))
+        }
+        SwitchRow(s.t("Snap to road (driving)", "Accrocher à la route (conduite)"), settings.snapToRoad) {
             onSetting(settings.copy(snapToRoad = it))
         }
-        SwitchRow("Show risk counter", settings.showRiskCounter) {
+        SwitchRow(s.t("Show risk counter", "Afficher le compteur de risque"), settings.showRiskCounter) {
             onSetting(settings.copy(showRiskCounter = it))
         }
-        SwitchRow("Show official radars", settings.showOfficialRadars) {
+        SwitchRow(s.t("Show official radars", "Afficher les radars officiels"), settings.showOfficialRadars) {
             onSetting(settings.copy(showOfficialRadars = it))
         }
-        SwitchRow("Show SABRE alerts", settings.showSabreAlerts) {
+        SwitchRow(s.t("Show SABRE alerts", "Afficher les alertes SABRE"), settings.showSabreAlerts) {
             onSetting(settings.copy(showSabreAlerts = it))
         }
     }
@@ -1043,18 +1114,19 @@ private fun MapSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) 
 /** Speed-limit lookup, camera beeping rule and the overspeed screen flash. */
 @Composable
 private fun DrivingSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
-    Section(title = "Driving aids") {
-        SwitchRow("Speed-limit lookup (OpenStreetMap)", settings.speedLimitLookupEnabled) {
+    val s = LocalUiStrings.current
+    Section(title = s.t("Driving aids", "Aides à la conduite")) {
+        SwitchRow(s.t("Speed-limit lookup (OpenStreetMap)", "Recherche de la limite de vitesse (OpenStreetMap)"), settings.speedLimitLookupEnabled) {
             onSetting(settings.copy(speedLimitLookupEnabled = it))
         }
-        SwitchRow("Beep radars & police only near the speed limit", settings.cameraBeepOnlyWhenSpeeding) {
+        SwitchRow(s.t("Beep radars & police only near the speed limit", "Bip pour radars et police uniquement près de la limite de vitesse"), settings.cameraBeepOnlyWhenSpeeding) {
             onSetting(settings.copy(cameraBeepOnlyWhenSpeeding = it))
         }
-        SwitchRow("Overspeed: max brightness + screen flash", settings.overspeedFlashEnabled) {
+        SwitchRow(s.t("Overspeed: max brightness + screen flash", "Excès de vitesse : luminosité max + flash d'écran"), settings.overspeedFlashEnabled) {
             onSetting(settings.copy(overspeedFlashEnabled = it))
         }
         StepperRow(
-            label = "Overspeed flashes",
+            label = s.t("Overspeed flashes", "Flashs d'excès de vitesse"),
             valueText = "${settings.overspeedFlashCount}×",
             canDecrement = settings.overspeedFlashCount > MIN_FLASH_COUNT,
             canIncrement = settings.overspeedFlashCount < MAX_FLASH_COUNT,
@@ -1066,7 +1138,7 @@ private fun DrivingSection(settings: AppSettings, onSetting: (AppSettings) -> Un
             }
         )
         StepperRow(
-            label = "Overspeed tolerance",
+            label = s.t("Overspeed tolerance", "Tolérance d'excès de vitesse"),
             valueText = "${settings.overspeedToleranceKmh} km/h",
             canDecrement = settings.overspeedToleranceKmh > MIN_TOLERANCE_KMH,
             canIncrement = settings.overspeedToleranceKmh < MAX_TOLERANCE_KMH,
@@ -1084,7 +1156,8 @@ private fun DrivingSection(settings: AppSettings, onSetting: (AppSettings) -> Un
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FuelPriceSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
-    Section(title = "Fuel types") {
+    val s = LocalUiStrings.current
+    Section(title = s.t("Fuel types", "Types de carburant")) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1106,14 +1179,14 @@ private fun FuelPriceSection(settings: AppSettings, onSetting: (AppSettings) -> 
             }
         }
     }
-    Section(title = "Map") {
-        SwitchRow("Prices on the map", settings.fuelPriceOnMap) {
+    Section(title = s.t("Map", "Carte")) {
+        SwitchRow(s.t("Prices on the map", "Prix sur la carte"), settings.fuelPriceOnMap) {
             onSetting(settings.copy(fuelPriceOnMap = it))
         }
     }
-    Section(title = "Long trips") {
+    Section(title = s.t("Long trips", "Longs trajets")) {
         StepperRow(
-            label = "Along-route stations from",
+            label = s.t("Along-route stations from", "Stations sur le trajet à partir de"),
             valueText = "${settings.fuelLongTripHours} h",
             canDecrement = settings.fuelLongTripHours > FUEL_LONG_TRIP_MIN_HOURS,
             canIncrement = settings.fuelLongTripHours < FUEL_LONG_TRIP_MAX_HOURS,
@@ -1140,8 +1213,9 @@ private fun FuelPriceSection(settings: AppSettings, onSetting: (AppSettings) -> 
 /** Car energy: its primary fuel is listed first in the pre-trip fuel popup. */
 @Composable
 private fun MyCarSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+    val s = LocalUiStrings.current
     val selected = CarEnergy.fromCode(settings.carEnergy)
-    Section(title = "Energy") {
+    Section(title = s.t("Energy", "Énergie")) {
         CarEnergy.entries.forEach { energy ->
             RadioOptionRow(
                 label = energy.label,
@@ -1158,8 +1232,9 @@ private fun MyCarSection(settings: AppSettings, onSetting: (AppSettings) -> Unit
  */
 @Composable
 private fun VehicleSection(settings: AppSettings, onSetting: (AppSettings) -> Unit) {
+    val s = LocalUiStrings.current
     val current = VehicleType.fromCode(settings.vehicleType)
-    Section(title = "Vehicle type") {
+    Section(title = s.t("Vehicle type", "Type de véhicule")) {
         VehicleType.entries.forEach { type ->
             RadioOptionRow(
                 label = type.label,
@@ -1189,9 +1264,9 @@ private fun VehicleSection(settings: AppSettings, onSetting: (AppSettings) -> Un
         }
     }
     if (current == VehicleType.VAN || current == VehicleType.TRUCK) {
-        Section(title = "Dimensions") {
+        Section(title = s.t("Dimensions", "Dimensions")) {
             VehicleDimensionRow(
-                label = "Height",
+                label = s.t("Height", "Hauteur"),
                 value = settings.vehicleHeightM,
                 step = VehicleProfile.HEIGHT_STEP_M,
                 min = VehicleProfile.MIN_HEIGHT_M,
@@ -1200,7 +1275,7 @@ private fun VehicleSection(settings: AppSettings, onSetting: (AppSettings) -> Un
                 onValueChange = { onSetting(settings.copy(vehicleHeightM = it)) }
             )
             VehicleDimensionRow(
-                label = "Width",
+                label = s.t("Width", "Largeur"),
                 value = settings.vehicleWidthM,
                 step = VehicleProfile.WIDTH_STEP_M,
                 min = VehicleProfile.MIN_WIDTH_M,
@@ -1209,7 +1284,7 @@ private fun VehicleSection(settings: AppSettings, onSetting: (AppSettings) -> Un
                 onValueChange = { onSetting(settings.copy(vehicleWidthM = it)) }
             )
             VehicleDimensionRow(
-                label = "Length",
+                label = s.t("Length", "Longueur"),
                 value = settings.vehicleLengthM,
                 step = VehicleProfile.LENGTH_STEP_M,
                 min = VehicleProfile.MIN_LENGTH_M,
@@ -1218,7 +1293,7 @@ private fun VehicleSection(settings: AppSettings, onSetting: (AppSettings) -> Un
                 onValueChange = { onSetting(settings.copy(vehicleLengthM = it)) }
             )
             VehicleDimensionRow(
-                label = "Weight",
+                label = s.t("Weight", "Poids"),
                 value = settings.vehicleWeightT,
                 step = VehicleProfile.WEIGHT_STEP_T,
                 min = VehicleProfile.MIN_WEIGHT_T,
@@ -1227,7 +1302,7 @@ private fun VehicleSection(settings: AppSettings, onSetting: (AppSettings) -> Un
                 onValueChange = { onSetting(settings.copy(vehicleWeightT = it)) }
             )
             VehicleDimensionRow(
-                label = "Axle load",
+                label = s.t("Axle load", "Charge par essieu"),
                 value = settings.vehicleAxleLoadT,
                 step = VehicleProfile.AXLE_LOAD_STEP_T,
                 min = VehicleProfile.MIN_AXLE_LOAD_T,
@@ -1236,7 +1311,7 @@ private fun VehicleSection(settings: AppSettings, onSetting: (AppSettings) -> Un
                 onValueChange = { onSetting(settings.copy(vehicleAxleLoadT = it)) }
             )
             StepperRow(
-                label = "Axles",
+                label = s.t("Axles", "Essieux"),
                 valueText = "${settings.vehicleAxleCount}",
                 canDecrement = settings.vehicleAxleCount > VehicleProfile.MIN_AXLE_COUNT,
                 canIncrement = settings.vehicleAxleCount < VehicleProfile.MAX_AXLE_COUNT,
@@ -1258,8 +1333,8 @@ private fun VehicleSection(settings: AppSettings, onSetting: (AppSettings) -> Un
                 }
             )
         }
-        Section(title = "Load") {
-            SwitchRow("Hazmat", settings.vehicleHazmat) {
+        Section(title = s.t("Load", "Chargement")) {
+            SwitchRow(s.t("Hazmat", "Matières dangereuses"), settings.vehicleHazmat) {
                 onSetting(settings.copy(vehicleHazmat = it))
             }
         }
@@ -1303,21 +1378,22 @@ private fun NavigationSection(
     onSelectVoice: (String?) -> Unit = {},
     onTestVoice: () -> Unit = {}
 ) {
-    Section(title = "Navigation") {
-        SwitchRow("Avoid tolls", settings.avoidTolls) { onSetting(settings.copy(avoidTolls = it)) }
-        SwitchRow("Avoid road closures", settings.avoidRoadClosures) {
+    val s = LocalUiStrings.current
+    Section(title = s.t("Navigation", "Navigation")) {
+        SwitchRow(s.t("Avoid tolls", "Éviter les péages"), settings.avoidTolls) { onSetting(settings.copy(avoidTolls = it)) }
+        SwitchRow(s.t("Avoid road closures", "Éviter les routes fermées"), settings.avoidRoadClosures) {
             onSetting(settings.copy(avoidRoadClosures = it))
         }
-        HintText("Routes around reported road closures that sit on your path, and re-routes automatically while navigating when a closure is detected on the active route.")
-        SwitchRow("Traffic-aware routing", settings.trafficAwareRouting) {
+        HintText(s.t("Routes around reported road closures that sit on your path, and re-routes automatically while navigating when a closure is detected on the active route.", "Contourne les routes fermées signalées qui se trouvent sur votre trajet et recalcule automatiquement l'itinéraire pendant la navigation lorsqu'une fermeture est détectée sur la route active."))
+        SwitchRow(s.t("Traffic-aware routing", "Itinéraires selon le trafic"), settings.trafficAwareRouting) {
             onSetting(settings.copy(trafficAwareRouting = it))
         }
-        HintText("Sends the departure time with every route request so ETA and route choice follow the time of day — live / predicted traffic is used whenever the routing data has it. Off = plain free-flow estimates.")
-        SwitchRow("Lowest police/radar risk route", settings.showRiskRoute) {
+        HintText(s.t("Sends the departure time with every route request so ETA and route choice follow the time of day — live / predicted traffic is used whenever the routing data has it. Off = plain free-flow estimates.", "Envoie l'heure de départ avec chaque demande d'itinéraire pour que l'heure d'arrivée et le choix de l'itinéraire suivent l'heure de la journée — le trafic en direct ou prédit est utilisé dès que les données de routage le proposent. Désactivé = estimations en trafic fluide."))
+        SwitchRow(s.t("Lowest police/radar risk route", "Itinéraire le moins risqué"), settings.showRiskRoute) {
             onSetting(settings.copy(showRiskRoute = it))
         }
         StepperRow(
-            label = "Directions language",
+            label = s.t("Directions language", "Langue des indications"),
             valueText = settings.directionsLanguage.label,
             canDecrement = true,
             canIncrement = true,
@@ -1328,8 +1404,8 @@ private fun NavigationSection(
                 onSetting(settings.copy(directionsLanguage = settings.directionsLanguage.next()))
             }
         )
-        HintText("Routing instructions (banner, steps, voice) are fetched in this language. The app UI stays English for now.")
-        SwitchRow("Voice guidance (TTS)", settings.voiceGuidanceEnabled) {
+        HintText(s.t("Routing instructions (banner, steps, voice) are fetched in this language. The app UI stays English for now.", "Les indications d'itinéraire (bandeau, étapes, voix) sont récupérées dans cette langue. L'interface de l'application reste en anglais pour l'instant."))
+        SwitchRow(s.t("Voice guidance (TTS)", "Guidage vocal (TTS)"), settings.voiceGuidanceEnabled) {
             onSetting(settings.copy(voiceGuidanceEnabled = it))
         }
         if (settings.voiceGuidanceEnabled) {
@@ -1340,13 +1416,13 @@ private fun NavigationSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Voice",
+                        text = s.t("Voice", "Voix"),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = selectedVoice ?: "Automatic (highest-quality ${settings.directionsLanguage.label} voice)",
+                        text = selectedVoice ?: s.t("Automatic (highest-quality ${settings.directionsLanguage.label} voice)", "Automatique (meilleure voix ${settings.directionsLanguage.label})"),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1355,7 +1431,7 @@ private fun NavigationSection(
                 }
                 Box {
                     PlateActionButton(
-                        text = if (voiceOptions.isEmpty()) "No voices" else "Choose",
+                        text = if (voiceOptions.isEmpty()) s.t("No voices", "Aucune voix") else s.t("Choose", "Choisir"),
                         glyph = null,
                         filled = false,
                         enabled = voiceOptions.isNotEmpty(),
@@ -1364,7 +1440,7 @@ private fun NavigationSection(
                     )
                     DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
                         DropdownMenuItem(
-                            text = { Text("Automatic (best voice)") },
+                            text = { Text(s.t("Automatic (best voice)", "Automatique (meilleure voix)")) },
                             onClick = { voiceMenuOpen = false; onSelectVoice(null) }
                         )
                         for (id in voiceOptions) {
@@ -1377,22 +1453,22 @@ private fun NavigationSection(
                 }
             }
             PlateActionButton(
-                text = "Test voice",
+                text = s.t("Test voice", "Tester la voix"),
                 glyph = "SOUND",
                 filled = false,
                 onClick = onTestVoice,
                 height = 38.dp
             )
-            HintText("Announces the manoeuvre about 450 m before it, again at 150 m, and at the turn. Uses the installed voice with the highest quality in the directions language (network voices win when they sound better; offline ones when equal).")
+            HintText(s.t("Announces the manoeuvre about 450 m before it, again at 150 m, and at the turn. Uses the installed voice with the highest quality in the directions language (network voices win when they sound better; offline ones when equal).", "Annonce la manœuvre environ 450 m avant, à nouveau à 150 m et au virage. Utilise la voix installée de meilleure qualité dans la langue des indications (les voix réseau l'emportent quand elles sonnent mieux ; les hors ligne à qualité égale)."))
         }
-        SwitchRow("Voice alerts (cameras & police)", settings.alertVoiceEnabled) {
+        SwitchRow(s.t("Voice alerts (cameras & police)", "Alertes vocales (radars et police)"), settings.alertVoiceEnabled) {
             onSetting(settings.copy(alertVoiceEnabled = it))
         }
         if (settings.alertVoiceEnabled) {
-            SwitchRow("Also announce outside navigation", settings.alertVoiceOutsideNavigation) {
+            SwitchRow(s.t("Also announce outside navigation", "Annoncer aussi hors navigation"), settings.alertVoiceOutsideNavigation) {
                 onSetting(settings.copy(alertVoiceOutsideNavigation = it))
             }
-            HintText("Spoken once per alert, when it enters the Yellow proximity ring (Yellow distance in Alerts & beeps — currently ${settings.yellowDistanceMeters} m), with the speed limit of the camera's section when known.")
+            HintText(s.t("Spoken once per alert, when it enters the Yellow proximity ring (Yellow distance in Alerts & beeps — currently ${settings.yellowDistanceMeters} m), with the speed limit of the camera's section when known.", "Annoncée une fois par alerte, lorsqu'elle entre dans l'anneau de proximité jaune (distance jaune dans Alertes et bips — actuellement ${settings.yellowDistanceMeters} m), avec la limite de vitesse de la section du radar lorsqu'elle est connue."))
         }
     }
 }
@@ -1413,11 +1489,12 @@ private fun MusicSection(
     notificationAccessGranted: Boolean,
     onOpenNotificationAccess: () -> Unit
 ) {
-    Section(title = "Now Playing") {
-        SwitchRow("Show the Now Playing banner", settings.nowPlayingBanner) {
+    val s = LocalUiStrings.current
+    Section(title = s.t("Now Playing", "Lecture en cours")) {
+        SwitchRow(s.t("Show the Now Playing banner", "Afficher le bandeau de lecture en cours"), settings.nowPlayingBanner) {
             onSetting(settings.copy(nowPlayingBanner = it))
         }
-        HintText("When the track changes, a small banner shows the title and artist with play/pause, previous and next buttons. It reads Android's media session, so it works with any music app (YouTube Music, YT Music Morphe, Spotify…).")
+        HintText(s.t("When the track changes, a small banner shows the title and artist with play/pause, previous and next buttons. It reads Android's media session, so it works with any music app (YouTube Music, YT Music Morphe, Spotify…).", "Lorsque la piste change, un petit bandeau affiche le titre et l'artiste avec les boutons lecture/pause, précédent et suivant. Il lit la session multimédia d'Android et fonctionne donc avec toute application de musique (YouTube Music, YT Music Morphe, Spotify…)."))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1425,9 +1502,9 @@ private fun MusicSection(
         ) {
             Text(
                 text = if (notificationAccessGranted) {
-                    "Notification access: granted"
+                    s.t("Notification access: granted", "Accès aux notifications : accordé")
                 } else {
-                    "Notification access: required"
+                    s.t("Notification access: required", "Accès aux notifications : requis")
                 },
                 fontSize = 12.sp,
                 color = if (notificationAccessGranted) {
@@ -1438,7 +1515,7 @@ private fun MusicSection(
                 modifier = Modifier.weight(1f)
             )
             PlateActionButton(
-                text = if (notificationAccessGranted) "Change" else "Allow",
+                text = if (notificationAccessGranted) s.t("Change", "Modifier") else s.t("Allow", "Autoriser"),
                 glyph = null,
                 filled = !notificationAccessGranted,
                 onClick = onOpenNotificationAccess,
@@ -1446,7 +1523,7 @@ private fun MusicSection(
             )
         }
         if (!notificationAccessGranted) {
-            HintText("Android only lets an app see which track is playing once it is enabled under Notification access. Tap Allow and switch RadarWay on in the list.")
+            HintText(s.t("Android only lets an app see which track is playing once it is enabled under Notification access. Tap Allow and switch RadarWay on in the list.", "Android ne permet à une application de voir la piste en cours de lecture qu'une fois activée dans Accès aux notifications. Touchez Autoriser et activez RadarWay dans la liste."))
         }
     }
 }
@@ -1467,13 +1544,16 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 
 /** One-line SABRE status for the collapsed "SABRE plugins" header. */
 private fun sabreSubtitle(status: SabreStatus, pluginCount: Int): String = when (status) {
-    is SabreStatus.Ready -> "Connected · ${status.plugin.name}"
-    is SabreStatus.Handshaking -> "Connecting…"
-    is SabreStatus.Error -> "Not connected — open to see the error"
+    is SabreStatus.Ready -> UiText.t("Connected · ${status.plugin.name}", "Connecté · ${status.plugin.name}")
+    is SabreStatus.Handshaking -> UiText.t("Connecting…", "Connexion…")
+    is SabreStatus.Error -> UiText.t("Not connected — open to see the error", "Non connecté — ouvrir pour voir l'erreur")
     SabreStatus.Idle -> if (pluginCount > 0) {
-        "$pluginCount plugin${if (pluginCount == 1) "" else "s"} installed"
+        UiText.t(
+            "$pluginCount plugin${if (pluginCount == 1) "" else "s"} installed",
+            "$pluginCount plugin${if (pluginCount == 1) "" else "s"} installé${if (pluginCount == 1) "" else "s"}"
+        )
     } else {
-        "No plugin connected"
+        UiText.t("No plugin connected", "Aucun plugin connecté")
     }
 }
 
@@ -1566,6 +1646,7 @@ private fun StepperRow(
     onDecrement: () -> Unit,
     onIncrement: () -> Unit
 ) {
+    val s = LocalUiStrings.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1579,7 +1660,7 @@ private fun StepperRow(
         )
         StepPlateButton(
             icon = Icons.Filled.Remove,
-            contentDescription = "Decrease $label",
+            contentDescription = s.t("Decrease $label", "Diminuer $label"),
             enabled = canDecrement,
             onClick = onDecrement
         )
@@ -1593,7 +1674,7 @@ private fun StepperRow(
         Spacer(Modifier.width(8.dp))
         StepPlateButton(
             icon = Icons.Filled.Add,
-            contentDescription = "Increase $label",
+            contentDescription = s.t("Increase $label", "Augmenter $label"),
             enabled = canIncrement,
             onClick = onIncrement
         )
@@ -1747,6 +1828,7 @@ private fun PlateActionButton(
 /** Square ink-outlined back plate tile used in the Settings header. */
 @Composable
 private fun BackPlateButton(onClick: () -> Unit) {
+    val s = LocalUiStrings.current
     val shape = RoundedCornerShape(8.dp)
     val ink = MaterialTheme.colorScheme.outline
     Box(modifier = Modifier.size(40.dp), propagateMinConstraints = true) {
@@ -1769,7 +1851,7 @@ private fun BackPlateButton(onClick: () -> Unit) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = s.t("Back", "Retour"),
                     modifier = Modifier.size(20.dp),
                     tint = ink
                 )
@@ -1950,6 +2032,7 @@ private fun AlertBehaviorRow(
     onSetting: (AppSettings) -> Unit,
     onTestBeep: (AlertSound) -> Unit
 ) {
+    val s = LocalUiStrings.current
     var soundMenuOpen by remember { mutableStateOf(false) }
 
     Row(
@@ -1998,7 +2081,7 @@ private fun AlertBehaviorRow(
                             )
                             Icon(
                                 imageVector = Icons.Filled.ArrowDropDown,
-                                contentDescription = "Choose sound for ${type.label}",
+                                contentDescription = s.t("Choose sound for ${type.label}", "Choisir le son pour ${type.label}"),
                                 modifier = Modifier.size(18.dp),
                                 tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
                             )
@@ -2030,7 +2113,7 @@ private fun AlertBehaviorRow(
                 // Test button sits beside the picker (never on top of it).
                 SmallGlyphButton(
                     glyph = "SOUND",
-                    contentDescription = "Test sound for ${type.label}",
+                    contentDescription = s.t("Test sound for ${type.label}", "Tester le son pour ${type.label}"),
                     onClick = { onTestBeep(settings.soundFor(type)) },
                     size = 30.dp
                 )
@@ -2095,12 +2178,13 @@ private fun RadioOptionRow(
 
 @Composable
 private fun SabreStatusLine(sabreStatus: SabreStatus) {
+    val s = LocalUiStrings.current
     val (text, color) = when (sabreStatus) {
-        SabreStatus.Idle -> "Not connected" to MaterialTheme.colorScheme.onSurfaceVariant
-        is SabreStatus.Handshaking -> "Connecting…" to LevelColors.YELLOW
+        SabreStatus.Idle -> s.t("Not connected", "Non connecté") to MaterialTheme.colorScheme.onSurfaceVariant
+        is SabreStatus.Handshaking -> s.t("Connecting…", "Connexion…") to LevelColors.YELLOW
         is SabreStatus.Ready ->
-            "Connected: ${sabreStatus.plugin.name} (${sabreStatus.plugin.packageName})" to LevelColors.GREEN
-        is SabreStatus.Error -> "Error: ${sabreStatus.message}" to MaterialTheme.colorScheme.error
+            s.t("Connected: ${sabreStatus.plugin.name} (${sabreStatus.plugin.packageName})", "Connecté : ${sabreStatus.plugin.name} (${sabreStatus.plugin.packageName})") to LevelColors.GREEN
+        is SabreStatus.Error -> s.t("Error: ${sabreStatus.message}", "Erreur : ${sabreStatus.message}") to MaterialTheme.colorScheme.error
     }
     Row(
         modifier = Modifier.fillMaxWidth(),

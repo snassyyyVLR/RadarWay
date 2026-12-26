@@ -77,6 +77,19 @@ Emulator: `.toolchain\android-sdk\platform-tools\adb.exe` (device `52086a99`).
   (`RadarWay-<v>-<abi>.apk` / `RadarWay-<v>-legal-<abi>.apk`, `RadarWay-dev-<v>.apk` /
   `RadarWay-legal-dev-<v>.apk`); unit tests run per flavour: `testFullDebugUnitTest
   testLegalDebugUnitTest`.
+- 0.24: French UI via `ui/UiStrings.kt` (`LocalUiStrings` + `s.t("en","fr")`, `UiText.t` for
+  engine/services; `AppSettings.uiLanguage` = system/en/fr, Settings › Interface language).
+  Legal edition = "Serein" (app_name resValue) with road-section zones: generated asset
+  `app/src/legal/assets/data/control-zones-fr.json` from `tools/zones/build_control_zones.py`
+  (official CSV radars + OSM roads via Overpass); `ControlZone(points, halfLengthMeters)`,
+  `SabreAlert.zonePath`, proximity = distance to the section − 25 m corridor, map = `rw-traffic`
+  style LineString `rw-zones-line` band, no rings (`showRings` refuses in legal), one chime per
+  zone entry (`BeeperPolicy` zoneInside set). Traffic colours: `data/TrafficClient.kt`
+  (`https://traffic.snassyyy.eu/manifest.json` + `sheet.json.gz`), `core/Traffic.kt`
+  (`TrafficSheet` parse/buckets/near), `MapMarkers.buildTrafficFeatureCollection` (`color`
+  hex per feature → `Expression.toColor(Expression.get("color"))`), `rw-traffic` layer under
+  everything else, engine loop (manifest poll 2 min, sheet only when generated_at changed,
+  segments ≤ 30 km of driver, cap 1500), Settings › Map toggle `trafficColoursOnMap`.
 - `docs/SUMMARY.md` is the running changelog / state of the prototype: update it with every build.
 
 ## Building from a sibling clone (DSH Windows sandbox)

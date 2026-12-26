@@ -11,6 +11,9 @@ import com.radarway.app.core.LatLon
 import com.radarway.app.core.ProximityLevel
 import com.radarway.app.core.Radar
 import com.radarway.app.core.RadarKind
+import com.radarway.app.core.TrafficLevel
+import com.radarway.app.core.TrafficSegment
+import com.radarway.app.core.TrafficSheet
 import com.radarway.app.core.SabreAlert
 import com.radarway.app.core.dedupeKey
 import org.json.JSONArray
@@ -126,35 +129,66 @@ fun buildAlertFeatureCollection(
 }
 
 /**
- * GeoJSON `FeatureCollection` of the legal edition's generic "Zone de contrôle" areas: one closed
- * polygon ring per alert whose `type == AlertType.ZONE_CONTROL` and `zoneRadiusMeters > 0`,
- * a circle of [points] vertices around the alert centre. Properties: `kind` (`zone`), `id`
- * (alert [dedupeKey]), `label` (the alert type label, "Zone de contrôle"), `radius` (metres).
- * Alerts of any other type (or with a non-positive radius) are ignored.
+ * GeoJSON `FeatureCollection` of the legal edition's generic "Zone de contrôle" road sections:
+ * one LineString feature per alert whose `type == AlertType.ZONE_CONTROL` and whose `zonePath`
+ * holds at least two points (the road section of the zone — never a disc around a camera).
+ * Properties: `kind` (`zone`), `id` (alert [dedupeKey]), `label` (the alert type label,
+ * "Zone de contrôle"). Alerts of any other type (or without a section) are ignored.
  */
-fun buildZoneFeatureCollection(alerts: List<SabreAlert>, points: Int = 48): String {
-    val vertexCount = points.coerceAtLeast(3)
+fun buildZoneFeatureCollection(alerts: List<SabreAlert>): String {
     val features = JSONArray()
     for (alert in alerts) {
         if (alert.type != AlertType.ZONE_CONTROL) continue
-        val radius = alert.zoneRadiusMeters
-        if (!radius.isFinite() || radius <= 0.0) continue
-        if (!alert.lat.isFinite() || !alert.lon.isFinite()) continue
-        val center = alert.latLon
-        val ring = JSONArray()
-        for (i in 0..vertexCount) {
-            val bearing = 360.0 * i / vertexCount
-            val point = Geo.destination(center, bearing, radius)
-            ring.put(JSONArray().put(point.lon).put(point.lat))
+        val path = alert.zonePath
+        if (path.size < 2) continue
+        val coords = JSONArray()
+        for (p in path) {
+            if (!p.lat.isFinite() || !p.lon.isFinite()) continue
+            coords.put(JSONArray().put(p.lon).put(p.lat))
         }
+        if (coords.length() < 2) continue
         val geometry = JSONObject()
-            .put("type", "Polygon")
-            .put("coordinates", JSONArray().put(ring))
+            .put("type", "LineString")
+            .put("coordinates", coords)
         val properties = JSONObject()
             .put("kind", MapMarkers.KIND_ZONE)
             .put("id", alert.dedupeKey())
             .put("label", alert.type.label)
-            .put("radius", radius)
+        features.put(feature(geometry, properties))
+    }
+    return featureCollection(features)
+}
+
+/**
+ * GeoJSON `FeatureCollection` of the traffic-coloured road segments (shared TomTom flow sheet):
+ * one LineString feature per [TrafficSegment]; property `level` = "free" / "slow" / "jam" /
+ * "closed" (the `rw-traffic` line layer colours by it). Segments with fewer than two valid
+ * points are skipped.
+ */
+fun buildTrafficFeatureCollection(segments: List<TrafficSegment>): String {
+    val features = JSONArray()
+    for (segment in segments) {
+        val coords = JSONArray()
+        for (p in segment.points) {
+            if (!p.lat.isFinite() || !p.lon.isFinite()) continue
+            coords.put(JSONArray().put(p.lon).put(p.lat))
+        }
+        if (coords.length() < 2) continue
+        val geometry = JSONObject()
+            .put("type", "LineString")
+            .put("coordinates", coords)
+        val properties = JSONObject()
+            .put("kind", "traffic")
+            .put("level", TrafficSheet.levelCode(segment.level))
+            .put(
+                "color",
+                when (segment.level) {
+                    TrafficLevel.FREE -> "#2E9E5B"
+                    TrafficLevel.SLOW -> "#F2A03D"
+                    TrafficLevel.JAM -> "#E53935"
+                    TrafficLevel.CLOSED -> "#8E1B1B"
+                }
+            )
         features.put(feature(geometry, properties))
     }
     return featureCollection(features)

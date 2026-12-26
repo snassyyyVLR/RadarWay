@@ -5,9 +5,9 @@ import android.content.Context
 /** Snapshot of what the persistent notification should show right now. */
 data class DriveNotificationContent(
     /** e.g. "Turn left onto Rue X" or "RadarWay — watching for alerts". */
-    val title: String = "RadarWay active",
+    val title: String = "",
     /** e.g. "in 200 m · 48 km/h" or "8.6 km · ETA 18:46". */
-    val text: String = "Watching your route for alerts",
+    val text: String = "",
     /** Optional third line, e.g. speed / limit line. */
     val subText: String? = null
 )

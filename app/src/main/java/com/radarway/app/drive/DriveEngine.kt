@@ -13,6 +13,7 @@ import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertRelevance
 import com.radarway.app.core.AlertShadowing
 import com.radarway.app.core.CarEnergy
+import com.radarway.app.core.ControlZone
 import com.radarway.app.core.ControlZones
 import com.radarway.app.core.DirectionMath
 import com.radarway.app.core.DriverProfile
@@ -39,6 +40,8 @@ import com.radarway.app.core.RiskModel
 import com.radarway.app.core.RiskSnapshot
 import com.radarway.app.core.RoadLine
 import com.radarway.app.core.SabreAlert
+import com.radarway.app.core.TrafficSegment
+import com.radarway.app.core.TrafficSheet
 import com.radarway.app.core.SpeedFilter
 import com.radarway.app.core.ThemeMode
 import com.radarway.app.core.dedupeKey
@@ -52,6 +55,7 @@ import com.radarway.app.data.RadarRepository
 import com.radarway.app.data.SettingsStore
 import com.radarway.app.data.SpeedLimit
 import com.radarway.app.data.SpeedLimitProvider
+import com.radarway.app.data.TrafficClient
 import com.radarway.app.data.UpdateChecker
 import com.radarway.app.data.UpdateDownloadState
 import com.radarway.app.data.UpdateDownloader
@@ -92,6 +96,7 @@ import com.radarway.app.sabre.InstalledPlugin
 import com.radarway.app.sabre.PluginInfo
 import com.radarway.app.sabre.SabreHost
 import com.radarway.app.sabre.SabreStatus
+import com.radarway.app.ui.UiText
 import com.radarway.app.service.DriveNotificationContent
 import com.radarway.app.service.DriveService
 import java.io.File
@@ -160,6 +165,8 @@ class DriveEngine(context: Context) {
     private val alertVoiceAnnouncer = AlertVoiceAnnouncer()
     private val updateChecker = UpdateChecker()
     private val repository = RadarRepository(appContext)
+    /** Shared TomTom traffic flow sheet client (Settings › Map › traffic colours). */
+    private val trafficClient = TrafficClient()
 
     // --- Driver Score (opt-in, local only) ------------------------------------------------------
     private val driverScoreStore = DriverScoreStore(appContext)
@@ -168,12 +175,26 @@ class DriveEngine(context: Context) {
     /** The scored trip currently running, or null. Main-thread only (scope = Main.immediate). */
     private var activeTrip: ActiveTrip? = null
 
+    /**
+     * Legal edition: the generated road-section zones of the official radars (asset
+     * `data/control-zones-fr.json`, id "zone:<radar number>"), empty in the full build or until
+     * the asset is loaded.
+     */
+    private var zoneIndex: Map<String, ControlZone> = emptyMap()
+
     private val versionName: String = try {
         @Suppress("DEPRECATION")
         val info = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
         info.versionName ?: "?"
     } catch (_: Throwable) {
         "?"
+    }
+
+    /** Display name of this edition ("RadarWay" in the full build, "Trajet" in the legal build). */
+    private val appLabel: String = try {
+        appContext.packageManager.getApplicationLabel(appContext.applicationInfo).toString()
+    } catch (_: Throwable) {
+        "RadarWay"
     }
 
     // --- Exposed state ---------------------------------------------------------------------------
@@ -621,7 +642,7 @@ class DriveEngine(context: Context) {
         val option = nav.plan.options.firstOrNull { it.kind.name == kindName } ?: return
         if (option.kind == nav.option.kind) return
         startNavigation(nav.plan, option)
-        _navMessage.value = "Route switched · ${option.kind.label}"
+        _navMessage.value = UiText.t("Route switched", "Itinéraire modifié") + " · ${option.kind.label}"
     }
 
     fun stopNavigation() {
@@ -671,7 +692,7 @@ class DriveEngine(context: Context) {
 
     fun muteAlert(alert: SabreAlert) {
         _mutedKeys.update { it + alert.dedupeKey() }
-        _navMessage.value = "Muted this ${alert.type.label} — it unmutes once passed"
+        _navMessage.value = UiText.t("Muted this", "Sourdine") + " — ${alert.type.label}"
     }
 
     fun clearNavMessage() {
@@ -1065,6 +1086,62 @@ class DriveEngine(context: Context) {
             }
         }
 
+        // Traffic colours on the map (Settings › Map): shared TomTom flow sheet. The tiny manifest
+        // is polled periodically; the sheet itself (several MB) is only downloaded when its
+        // generated_at changed, then the segments within [TRAFFIC_RADIUS_M] of the driver (nearest
+        // first, at most [TRAFFIC_MAX_SEGMENTS]) are drawn. Nothing happens while the switch is off.
+        scope.launch {
+            var manifestAt = -1L
+            var allSegments: List<TrafficSegment> = emptyList()
+            var drawnCenter: LatLon? = null
+            var lastSheetFetchMs = 0L
+            var drewAnything = false
+            while (isActive) {
+                try {
+                    val current = settingsStore.settings.value
+                    val loc = provider.location.value
+                    if (!current.trafficColoursOnMap) {
+                        if (drewAnything) {
+                            drewAnything = false
+                            allSegments = emptyList()
+                            drawnCenter = null
+                            manifestAt = -1L
+                            mapController?.showTraffic(emptyList())
+                        }
+                    } else if (loc != null) {
+                        val here = LatLon(loc.lat, loc.lon)
+                        val now = System.currentTimeMillis()
+                        if (now - lastSheetFetchMs >= TRAFFIC_POLL_MS) {
+                            lastSheetFetchMs = now
+                            val generated = trafficClient.manifestGeneratedAt()
+                            if (generated != null && generated != manifestAt) {
+                                val sheet = trafficClient.sheet()
+                                if (sheet.isNotEmpty()) {
+                                    allSegments = sheet
+                                    manifestAt = generated
+                                    drawnCenter = null
+                                }
+                            }
+                        }
+                        val moved = drawnCenter == null ||
+                            Geo.distanceMeters(drawnCenter!!, here) >= TRAFFIC_REFILTER_METERS
+                        if (allSegments.isNotEmpty() && moved) {
+                            drawnCenter = here
+                            val near = TrafficSheet.near(
+                                allSegments, here, TRAFFIC_RADIUS_M, TRAFFIC_MAX_SEGMENTS
+                            )
+                            mapController?.showTraffic(near)
+                            drewAnything = true
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
+                delay(TRAFFIC_TICK_MS)
+            }
+        }
+
         // Merged alert list (official CSV radars + SABRE plugin alerts), kept as a snapshot.
         scope.launch {
             try {
@@ -1074,12 +1151,12 @@ class DriveEngine(context: Context) {
                         // reports) becomes ONE generic "Zone de contrôle" area — no camera point, no
                         // camera kind, no speed limit. Police alerts and other hazards stay as-is.
                         val officialZones = if (currentSettings.showOfficialRadars) {
-                            ControlZones.fromRadars(radarList)
+                            radarList.mapNotNull { ControlZones.zoneForRadar(it, zoneIndex) }
                         } else {
                             emptyList()
                         }
                         val sabreZones = if (currentSettings.showSabreAlerts) {
-                            ControlZones.fromCameraAlerts(sabreList, existing = officialZones)
+                            sabreList.mapNotNull { ControlZones.fromCameraAlert(it) }
                         } else {
                             emptyList()
                         }
@@ -1129,6 +1206,29 @@ class DriveEngine(context: Context) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
+            }
+        }
+
+        // Legal edition: the road-section zones of the official radars (generated from OSM roads
+        // by tools/zones/build_control_zones.py, shipped in the legal flavour's assets only).
+        if (BuildConfig.LEGAL_ZONES) {
+            scope.launch {
+                try {
+                    val zones = withContext(Dispatchers.IO) {
+                        val text = try {
+                            appContext.assets.open("data/control-zones-fr.json")
+                                .bufferedReader(Charsets.UTF_8)
+                                .use { it.readText() }
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        ControlZones.parseZones(text)
+                    }
+                    zoneIndex = zones.associateBy { it.id }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
             }
         }
 
@@ -1580,7 +1680,7 @@ class DriveEngine(context: Context) {
                                 )
                             } else {
                                 DriveNotificationContent(
-                                    title = "RadarWay — watching for alerts",
+                                    title = "$appLabel — watching for alerts",
                                     text = if (states.isNotEmpty()) {
                                         "${states.sumOf { it.groupCount }} alert${if (states.sumOf { it.groupCount } == 1) "" else "s"} nearby"
                                     } else {
@@ -1646,7 +1746,7 @@ class DriveEngine(context: Context) {
                                 )
                                 for (cue in cues) ttsSpeaker.speak(cue.text)
                             }
-                            _navMessage.value = "Arrived at destination"
+                            _navMessage.value = UiText.t("Arrived at destination", "Destination atteinte")
                             // Driver Score: arrival ends (and saves) the trip.
                             finalizeTrip()
                             // ETA calibration: learn from the completed trip — the real elapsed
@@ -1680,7 +1780,7 @@ class DriveEngine(context: Context) {
                             if (offRouteTicks >= 4 && now - lastRerouteMs > 12_000L) {
                                 offRouteTicks = 0
                                 lastRerouteMs = now
-                                _navMessage.value = "Off route — rerouting…"
+                                _navMessage.value = UiText.t("Off route — rerouting…", "Hors itinéraire — recalcul…")
                                 if (rrSettings.voiceGuidanceEnabled) {
                                     try {
                                         ttsSpeaker.speak(reroutingText(rrSettings.directionsLanguage.tag))
@@ -1695,7 +1795,7 @@ class DriveEngine(context: Context) {
                                     }
                                     val ok = rerouteActive(nav, loc, excludeLocations = closures, clearOf = closures)
                                     if (ok) {
-                                        _navMessage.value = "Route recalculated"
+                                        _navMessage.value = UiText.t("Route recalculated", "Itinéraire recalculé")
                                         if (rrSettings.voiceGuidanceEnabled) {
                                             try {
                                                 ttsSpeaker.speak(recalculatedText(rrSettings.directionsLanguage.tag))
@@ -1703,12 +1803,12 @@ class DriveEngine(context: Context) {
                                             }
                                         }
                                     } else {
-                                        _navMessage.value = "Reroute failed"
+                                        _navMessage.value = UiText.t("Reroute failed", "Échec du recalcul")
                                     }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    _navMessage.value = "Reroute failed: ${e.message ?: "network error"}"
+                                    _navMessage.value = UiText.t("Reroute failed", "Échec du recalcul") + ": ${e.message ?: UiText.t("network error", "erreur réseau")}"
                                 }
                             }
                             // Road closure on the active route: re-route around it automatically
@@ -1736,7 +1836,7 @@ class DriveEngine(context: Context) {
                                             lastClosureRerouteMs = now
                                             lastClosureRerouteKeys = signature
                                             lastClosureAttemptAt = driverNow
-                                            _navMessage.value = "Road closure ahead — rerouting…"
+                                            _navMessage.value = UiText.t("Road closure ahead — rerouting…", "Fermeture de route devant — recalcul…")
                                             if (rrSettings.voiceGuidanceEnabled) {
                                                 try {
                                                     ttsSpeaker.speak(reroutingText(rrSettings.directionsLanguage.tag))
@@ -1751,7 +1851,7 @@ class DriveEngine(context: Context) {
                                                     clearOf = points
                                                 )
                                                 if (ok) {
-                                                    _navMessage.value = "Road closure ahead — route recalculated"
+                                                    _navMessage.value = UiText.t("Road closure ahead — route recalculated", "Fermeture de route devant — itinéraire recalculé")
                                                     if (rrSettings.voiceGuidanceEnabled) {
                                                         try {
                                                             ttsSpeaker.speak(recalculatedText(rrSettings.directionsLanguage.tag))
@@ -1759,12 +1859,12 @@ class DriveEngine(context: Context) {
                                                         }
                                                     }
                                                 } else {
-                                                    _navMessage.value = "Road closure ahead — reroute failed"
+                                                    _navMessage.value = UiText.t("Road closure ahead — reroute failed", "Fermeture de route devant — échec du recalcul")
                                                 }
                                             } catch (e: CancellationException) {
                                                 throw e
                                             } catch (e: Exception) {
-                                                _navMessage.value = "Road closure reroute failed: ${e.message ?: "network error"}"
+                                                _navMessage.value = UiText.t("Road closure reroute failed", "Échec du recalcul (fermeture)") + ": ${e.message ?: UiText.t("network error", "erreur réseau")}"
                                             }
                                         }
                                     }
@@ -1964,6 +2064,13 @@ private const val FUEL_MAP_MOVE_METERS: Double = 2_500.0
 private const val FUEL_MAP_MIN_INTERVAL_MS: Long = 45_000L
 private const val FUEL_MAP_POLL_MS: Long = 10_000L
 private const val FUEL_MAP_RADIUS_KM: Double = 10.0
+
+/** Traffic colours on the map: poll cadence, refilter distance, drawn radius and segment cap. */
+private const val TRAFFIC_TICK_MS: Long = 20_000L
+private const val TRAFFIC_POLL_MS: Long = 120_000L
+private const val TRAFFIC_REFILTER_METERS: Double = 5_000.0
+private const val TRAFFIC_RADIUS_M: Double = 30_000.0
+private const val TRAFFIC_MAX_SEGMENTS: Int = 1_500
 
 private const val FETCH_RADIUS_M: Double = 15_000.0
 

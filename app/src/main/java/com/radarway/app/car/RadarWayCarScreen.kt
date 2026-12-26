@@ -4,6 +4,7 @@ import android.util.Log
 import android.view.Surface
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
+import com.radarway.app.R
 import androidx.car.app.Screen
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
@@ -35,6 +36,7 @@ import com.radarway.app.nav.RouteMath
 import com.radarway.app.nav.RoutePlan
 import com.radarway.app.nav.RouteQuery
 import com.radarway.app.nav.TravelMode
+import com.radarway.app.ui.UiText
 import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -271,8 +273,14 @@ class RadarWayCarScreen(
         }.build()
 
         if (eng == null || nav == null) {
-            val info = MessageInfo.Builder("RadarWay")
-                .setText(if (planning) "Planning the route…" else "Say or search a destination")
+            val info = MessageInfo.Builder(carContext.getString(R.string.app_name))
+                .setText(
+                    if (planning) {
+                        UiText.t("Planning the route…", "Calcul de l'itinéraire…")
+                    } else {
+                        UiText.t("Say or search a destination", "Dites ou recherchez une destination")
+                    }
+                )
                 .build()
             return NavigationTemplate.Builder()
                 .setNavigationInfo(info)
@@ -280,7 +288,9 @@ class RadarWayCarScreen(
                 .build()
         }
         if (hud == null) {
-            val info = MessageInfo.Builder("RadarWay").setText("Starting navigation…").build()
+            val info = MessageInfo.Builder(carContext.getString(R.string.app_name))
+                .setText(UiText.t("Starting navigation…", "Démarrage de la navigation…"))
+                .build()
             return NavigationTemplate.Builder()
                 .setNavigationInfo(info)
                 .setActionStrip(strip)
@@ -346,17 +356,17 @@ class RadarWayCarScreen(
     // -- actions -------------------------------------------------------------------------------
 
     private fun stopAction(): Action = Action.Builder()
-        .setTitle("Stop")
+        .setTitle(UiText.t("Stop", "Arrêter"))
         .setOnClickListener { engine?.stopNavigation() }
         .build()
 
     private fun searchAction(): Action = Action.Builder()
-        .setTitle("Search")
+        .setTitle(UiText.t("Search", "Rechercher"))
         .setOnClickListener { openSearch() }
         .build()
 
     private fun muteAction(eng: DriveEngine): Action = Action.Builder()
-        .setTitle(if (isMuted(eng)) "Unmute" else "Mute")
+        .setTitle(if (isMuted(eng)) UiText.t("Unmute", "Activer le son") else UiText.t("Mute", "Sourdine"))
         .setOnClickListener {
             val muted = isMuted(eng)
             eng.updateSettings(
@@ -391,7 +401,7 @@ class RadarWayCarScreen(
         val eng = engine ?: return
         val loc = eng.location.value
         if (loc == null) {
-            toast("Waiting for a GPS position")
+            toast(UiText.t("Waiting for a GPS position", "En attente d'une position GPS"))
             return
         }
         planJob?.cancel()
@@ -416,7 +426,7 @@ class RadarWayCarScreen(
                 }
                 val best = options.firstOrNull()
                 if (best == null) {
-                    toast("No route found to ${place.name}")
+                    toast(UiText.t("No route found to ${place.name}", "Aucun itinéraire vers ${place.name}"))
                     return@launch
                 }
                 routeStartIndex = 0
@@ -427,7 +437,7 @@ class RadarWayCarScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                toast(e.message ?: "Routing failed")
+                toast(e.message ?: UiText.t("Routing failed", "Échec du calcul d'itinéraire"))
             } finally {
                 planning = false
                 templateKey = ""

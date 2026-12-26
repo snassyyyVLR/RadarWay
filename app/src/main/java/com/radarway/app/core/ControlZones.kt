@@ -1,155 +1,179 @@
 package com.radarway.app.core
 
+import org.json.JSONObject
+
 /**
- * A generic "Zone de contrôle" of the legal edition: a road area around a camera point that is
- * shown and announced instead of the camera itself (no camera point pin, no camera kind).
- *
- * @property id stable zone id: `zone:<radar.number>` for an official CSV radar,
- * `zone:sabre:<alert.id>` for a SABRE camera report.
- * @property center WGS84 centre of the zone (the camera point).
- * @property radiusMeters radius of the area around [center], in metres.
+ * A generic "Zone de contrôle" of the legal edition: a ROAD SECTION (polyline) around a camera,
+ * normalised from the OSM road geometry — never a circle centred on the camera point, and the
+ * camera position itself is not part of the displayed geometry (the section midpoint is a plain
+ * road point).
  */
 data class ControlZone(
     val id: String,
-    val center: LatLon,
-    val radiusMeters: Double
-)
+    /** Road polyline [start → end]; at least 2 points. */
+    val points: List<LatLon>,
+    /** Target half-length of the section around the camera, in metres (1500 fixed, 5000 section). */
+    val halfLengthMeters: Double
+) {
+    val isEmpty: Boolean get() = points.size < 2
+
+    /** Plain road point used as the alert position: the middle vertex of the section. */
+    val midpoint: LatLon
+        get() = points[points.size / 2]
+}
 
 /**
- * Pure derivation of the legal edition's zones from the official CSV radars and from the SABRE
- * camera reports, plus the zone geometry helpers and the generic zone alert conversion.
+ * Pure zone geometry of the legal edition.
+ *
+ * The zones themselves come from the generated road-section asset
+ * (`assets/data/control-zones-fr.json` for the `legal` flavour: per camera the OSM road polyline
+ * section along its road, merged along the same road axis — see `tools/zones/`). This object
+ * parses that asset, builds a section for a SABRE camera report from its heading, and answers the
+ * distance to the section (0 on the road corridor: inside the zone).
  */
 object ControlZones {
-    /** Radius of a fixed / mobile / red-light camera zone. */
-    const val FIXED_RADIUS_M: Double = 400.0
-
-    /** Radius of an average-speed section zone (the section around the camera point). */
-    const val SECTION_RADIUS_M: Double = 2_000.0
-
-    /** Two zones whose centres are closer than this factor × (r1 + r2) are the same zone. */
-    const val MERGE_FACTOR: Double = 0.6
-
-    /** Id prefix of zones derived from official CSV radars: "zone:" + radar.number. */
-    const val ZONE_ID_PREFIX: String = "zone:"
-
-    /** Id prefix of zones derived from SABRE camera reports: "zone:sabre:" + alert.id. */
-    const val SABRE_ZONE_ID_PREFIX: String = "zone:sabre:"
-
+    /** Half-length of a fixed / mobile / red-light camera zone. */
+    const val FIXED_HALF_M: Double = 1_500.0
+    /** Half-length of an average-speed section camera zone. */
+    const val SECTION_HALF_M: Double = 5_000.0
+    /** Road corridor half-width (metres): the zone is "inside" while the driver is this close to the section. */
+    const val CORRIDOR_M: Double = 25.0
     /** Alert source of the generic zone alerts. */
     const val ZONE_ALERT_SOURCE: String = "zone_control"
+    /** Id prefix of the zones: "zone:" + radar number. */
+    const val ZONE_ID_PREFIX: String = "zone:"
 
     /**
-     * Radius of an official radar: [SECTION_RADIUS_M] for average-speed section cameras
-     * (kind [RadarKind.ETVM] or raw kind mentioning `ETVM` / `section`), [FIXED_RADIUS_M] otherwise.
+     * Parses the generated zone asset (`{"zones":[{"id":"zone:12001","pts":[[lat,lon],...]}]}`)
+     * into zones: `id` non-blank, at least 2 valid points (lat -90..90, lon -180..180), other
+     * fields optional (`half_m`, default [FIXED_HALF_M]). Never throws: null / blank / corrupt
+     * JSON or malformed entries are skipped; duplicate ids keep the first.
      */
-    fun radiusFor(radar: Radar): Double {
-        val isSection = radar.kind == RadarKind.ETVM ||
-            radar.rawKind.contains("etvm", ignoreCase = true) ||
-            radar.rawKind.contains("section", ignoreCase = true)
-        return if (isSection) SECTION_RADIUS_M else FIXED_RADIUS_M
-    }
-
-    /** Radius of a SABRE alert type: [SECTION_RADIUS_M] for [AlertType.SECTION_CONTROL], [FIXED_RADIUS_M] otherwise. */
-    fun radiusFor(type: AlertType): Double =
-        if (type == AlertType.SECTION_CONTROL) SECTION_RADIUS_M else FIXED_RADIUS_M
-
-    /**
-     * One zone per official radar (id "zone:" + radar.number), in input order; a radar whose
-     * centre lies within [MERGE_FACTOR] × (r + existing.r) of an already kept zone is skipped
-     * (same zone). Radars with non-finite coordinates are skipped.
-     */
-    fun fromRadars(radars: List<Radar>): List<ControlZone> {
-        val kept = ArrayList<ControlZone>()
-        for (radar in radars) {
-            if (!radar.lat.isFinite() || !radar.lon.isFinite()) continue
-            val zone = ControlZone(
-                id = ZONE_ID_PREFIX + radar.number,
-                center = radar.latLon,
-                radiusMeters = radiusFor(radar)
-            )
-            if (kept.none { overlaps(zone, it) }) kept += zone
+    fun parseZones(json: String?): List<ControlZone> {
+        if (json.isNullOrBlank()) return emptyList()
+        val root = try {
+            JSONObject(json)
+        } catch (_: Exception) {
+            return emptyList()
         }
-        return kept
-    }
-
-    /**
-     * One zone per camera-category, non-hidden SABRE alert (ids "zone:sabre:" + alert.id),
-     * skipping overlaps with [existing] and with the zones kept earlier in the call (same merge
-     * rule). Alerts of other categories, hidden alerts and alerts with non-finite coordinates
-     * are ignored.
-     */
-    fun fromCameraAlerts(
-        alerts: List<SabreAlert>,
-        existing: List<ControlZone> = emptyList()
-    ): List<ControlZone> {
-        val kept = ArrayList<ControlZone>()
-        for (alert in alerts) {
-            if (alert.type.category != AlertCategory.CAMERA) continue
-            if (alert.hidden) continue
-            if (!alert.lat.isFinite() || !alert.lon.isFinite()) continue
-            val zone = ControlZone(
-                id = SABRE_ZONE_ID_PREFIX + alert.id,
-                center = alert.latLon,
-                radiusMeters = radiusFor(alert.type)
-            )
-            if (existing.none { overlaps(zone, it) } && kept.none { overlaps(zone, it) }) {
-                kept += zone
+        val array = root.optJSONArray("zones") ?: return emptyList()
+        val out = ArrayList<ControlZone>(array.length())
+        val seen = HashSet<String>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id").trim()
+            if (id.isEmpty() || !seen.add(id)) continue
+            val pts = obj.optJSONArray("pts") ?: continue
+            val points = ArrayList<LatLon>(pts.length())
+            for (j in 0 until pts.length()) {
+                val pair = pts.optJSONArray(j) ?: continue
+                val lat = pair.optDouble(0, Double.NaN)
+                val lon = pair.optDouble(1, Double.NaN)
+                if (lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) {
+                    points += LatLon(lat, lon)
+                }
             }
+            if (points.size < 2) continue
+            val half = obj.optDouble("half_m", FIXED_HALF_M).let { if (it.isFinite() && it > 0.0) it else FIXED_HALF_M }
+            out += ControlZone(id = id, points = points, halfLengthMeters = half)
         }
-        return kept
+        return out
+    }
+
+    /** The zone of an official radar from the parsed asset index (null when it has no road section). */
+    fun zoneForRadar(radar: Radar, byId: Map<String, ControlZone>): ControlZone? =
+        byId["$ZONE_ID_PREFIX${radar.number}"]
+
+    /**
+     * Zone of a SABRE camera report: a straight road section along the report's [headingDeg]
+     * (bearings 0–360 clockwise from north) — half-length [FIXED_HALF_M], or [SECTION_HALF_M]
+     * for a SECTION_CONTROL report. Null when the heading is unknown (no geometry, no zone).
+     */
+    fun fromCameraAlert(alert: SabreAlert): ControlZone? {
+        if (alert.category != AlertCategory.CAMERA) return null
+        val heading = alert.headingDeg?.takeIf { it.isFinite() } ?: return null
+        val center = alert.latLon
+        if (!center.lat.isFinite() || !center.lon.isFinite()) return null
+        val half = if (alert.type == AlertType.SECTION_CONTROL) SECTION_HALF_M else FIXED_HALF_M
+        val start = Geo.destination(center, heading + 180.0, half)
+        val end = Geo.destination(center, heading, half)
+        return ControlZone(
+            id = "zone:sabre:${alert.id}",
+            points = listOf(start, center, end),
+            halfLengthMeters = half
+        )
     }
 
     /**
-     * Distance in metres from [driver] to the zone boundary: 0 while inside the zone, else
-     * (distance to the centre − radius), never negative. Non-finite inputs →
-     * [Double.POSITIVE_INFINITY].
+     * Distance in metres from [driver] to the polyline [points] (closest point on any segment).
+     * POSITIVE_INFINITY for fewer than 2 points or non-finite inputs. Planar approximation in a
+     * local equirectangular frame around the driver's latitude (consistent with [Geo.distanceMeters]).
+     */
+    fun distanceToPath(driver: LatLon, points: List<LatLon>): Double {
+        if (points.size < 2 || !driver.lat.isFinite() || !driver.lon.isFinite()) {
+            return Double.POSITIVE_INFINITY
+        }
+        val metersPerDegLat = 111_194.9
+        val metersPerDegLon = metersPerDegLat * Math.cos(Math.toRadians(driver.lat))
+        var best = Double.POSITIVE_INFINITY
+        for (i in 0 until points.size - 1) {
+            val a = points[i]
+            val b = points[i + 1]
+            val bx = (b.lon - a.lon) * metersPerDegLon
+            val by = (b.lat - a.lat) * metersPerDegLat
+            val px = (driver.lon - a.lon) * metersPerDegLon
+            val py = (driver.lat - a.lat) * metersPerDegLat
+            val lenSq = bx * bx + by * by
+            val t = if (lenSq > 0.0) ((px * bx + py * by) / lenSq).coerceIn(0.0, 1.0) else 0.0
+            val dx = px - bx * t
+            val dy = py - by * t
+            val d = kotlin.math.sqrt(dx * dx + dy * dy)
+            if (d < best) best = d
+        }
+        return best
+    }
+
+    /**
+     * Distance from [driver] to the zone: 0 while inside the road corridor of the section
+     * (within [CORRIDOR_M] of the polyline), otherwise the distance to the section minus the
+     * corridor. POSITIVE_INFINITY for an empty zone / non-finite driver.
      */
     fun distanceTo(driver: LatLon, zone: ControlZone): Double {
-        if (!isFinite(driver) || !isFinite(zone)) return Double.POSITIVE_INFINITY
-        val distance = Geo.distanceMeters(driver, zone.center)
-        if (!distance.isFinite()) return Double.POSITIVE_INFINITY
-        return (distance - zone.radiusMeters).coerceAtLeast(0.0)
+        val raw = distanceToPath(driver, zone.points)
+        if (!raw.isFinite()) return Double.POSITIVE_INFINITY
+        return (raw - CORRIDOR_M).coerceAtLeast(0.0)
     }
 
-    /** True when [driver] is inside the zone (distance to the centre ≤ radius). */
-    fun contains(driver: LatLon, zone: ControlZone): Boolean {
-        if (!isFinite(driver) || !isFinite(zone)) return false
-        return Geo.distanceMeters(driver, zone.center) <= zone.radiusMeters
-    }
+    /** True when [driver] is inside the zone (on the road corridor of the section). */
+    fun contains(driver: LatLon, zone: ControlZone): Boolean = distanceTo(driver, zone) <= 0.0
 
     /**
-     * The single generic zone alert for [zone]: source = [ZONE_ALERT_SOURCE], id = zone.id,
-     * type = [AlertType.ZONE_CONTROL], rawType = "ZONE_CONTROL", lat/lon = the centre,
-     * headingDeg = null, streetName = "", reportTs = 0, confirmTs = null, speedLimitKmh = null,
-     * zoneRadiusMeters = zone.radiusMeters, origin = [SabreAlert.Origin.OFFICIAL_CSV],
-     * hidden = false. Nothing else (no speed limit, no camera kind) is copied: every zone alert
-     * is identical apart from its position and radius.
+     * The single generic zone alert for [zone]: source = ZONE_ALERT_SOURCE, id = zone.id, type =
+     * AlertType.ZONE_CONTROL, rawType = "ZONE_CONTROL", lat/lon = the section midpoint (a plain
+     * road point, not a camera position), zonePath = the section points, headingDeg = null,
+     * streetName = "", reportTs = 0, confirmTs = null, speedLimitKmh = null, origin =
+     * SabreAlert.Origin.OFFICIAL_CSV, hidden = false. Every zone alert is identical apart from
+     * its road section.
      */
-    fun toAlert(zone: ControlZone): SabreAlert = SabreAlert(
-        source = ZONE_ALERT_SOURCE,
-        id = zone.id,
-        type = AlertType.ZONE_CONTROL,
-        rawType = "ZONE_CONTROL",
-        lat = zone.center.lat,
-        lon = zone.center.lon,
-        headingDeg = null,
-        streetName = "",
-        reportTs = 0L,
-        confirmTs = null,
-        nConfirmations = null,
-        responseAccepted = null,
-        speedLimitKmh = null,
-        origin = SabreAlert.Origin.OFFICIAL_CSV,
-        hidden = false,
-        zoneRadiusMeters = zone.radiusMeters
-    )
-
-    /** Overlap test: centres within [MERGE_FACTOR] × (r1 + r2), boundary included. */
-    private fun overlaps(a: ControlZone, b: ControlZone): Boolean =
-        Geo.distanceMeters(a.center, b.center) <= MERGE_FACTOR * (a.radiusMeters + b.radiusMeters)
-
-    private fun isFinite(point: LatLon): Boolean = point.lat.isFinite() && point.lon.isFinite()
-
-    private fun isFinite(zone: ControlZone): Boolean =
-        isFinite(zone.center) && zone.radiusMeters.isFinite()
+    fun toAlert(zone: ControlZone): SabreAlert {
+        val mid = zone.midpoint
+        return SabreAlert(
+            source = ZONE_ALERT_SOURCE,
+            id = zone.id,
+            type = AlertType.ZONE_CONTROL,
+            rawType = "ZONE_CONTROL",
+            lat = mid.lat,
+            lon = mid.lon,
+            headingDeg = null,
+            streetName = "",
+            reportTs = 0L,
+            confirmTs = null,
+            nConfirmations = null,
+            responseAccepted = null,
+            speedLimitKmh = null,
+            origin = SabreAlert.Origin.OFFICIAL_CSV,
+            hidden = false,
+            zonePath = zone.points
+        )
+    }
 }

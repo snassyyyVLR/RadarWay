@@ -80,6 +80,7 @@ fun SpokenDirectionsPanel(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     var voiceListExpanded by remember { mutableStateOf(false) }
 
@@ -102,7 +103,7 @@ fun SpokenDirectionsPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Spoken directions".uppercase(),
+                    text = s.t("Spoken directions", "Directions vocales").uppercase(),
                     modifier = Modifier.weight(1f),
                     color = scheme.onSurface,
                     fontSize = 20.sp,
@@ -114,7 +115,7 @@ fun SpokenDirectionsPanel(
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Close",
+                        contentDescription = s.t("Close", "Fermer"),
                         tint = scheme.outline
                     )
                 }
@@ -142,7 +143,7 @@ fun SpokenDirectionsPanel(
 
             // "CURRENT VOICE" section label.
             RWSectionLabel(
-                text = "CURRENT VOICE",
+                text = s.t("CURRENT VOICE", "VOIX ACTUELLE"),
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
@@ -150,7 +151,7 @@ fun SpokenDirectionsPanel(
 
             // Current voice plate — taps toggle the inline voice list.
             CurrentVoiceRow(
-                label = voiceName ?: "Automatic (best voice)",
+                label = voiceName ?: s.t("Automatic (best voice)", "Automatique (meilleure voix)"),
                 expanded = voiceListExpanded,
                 onClick = { voiceListExpanded = !voiceListExpanded },
                 modifier = Modifier.padding(horizontal = 16.dp)
@@ -180,6 +181,7 @@ private fun ModeOptionRow(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     val ink = scheme.outline
     val shape = RW.panelCorner
@@ -232,7 +234,7 @@ private fun ModeOptionRow(
             if (selected) {
                 Icon(
                     imageVector = Icons.Filled.Check,
-                    contentDescription = "Selected",
+                    contentDescription = s.t("Selected", "Sélectionné"),
                     tint = content,
                     modifier = Modifier.size(20.dp)
                 )
@@ -249,6 +251,7 @@ private fun CurrentVoiceRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     val ink = scheme.outline
     val shape = RW.panelCorner
@@ -303,7 +306,7 @@ private fun CurrentVoiceRow(
                 )
                 Icon(
                     imageVector = Icons.Filled.ChevronRight,
-                    contentDescription = if (expanded) "Hide voices" else "Show voices",
+                    contentDescription = if (expanded) s.t("Hide voices", "Masquer les voix") else s.t("Show voices", "Afficher les voix"),
                     tint = ink,
                     modifier = Modifier
                         .size(22.dp)
@@ -322,6 +325,7 @@ private fun VoiceListPlate(
     onPick: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     val shape = RW.panelCorner
     Surface(
@@ -337,7 +341,7 @@ private fun VoiceListPlate(
         Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
             if (voiceOptions.isEmpty()) {
                 Text(
-                    text = "No voices available",
+                    text = s.t("No voices available", "Aucune voix disponible"),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -347,7 +351,7 @@ private fun VoiceListPlate(
                 )
             } else {
                 VoiceEntryRow(
-                    label = "Automatic (best voice)",
+                    label = s.t("Automatic (best voice)", "Automatique (meilleure voix)"),
                     selected = voiceName == null,
                     onClick = { onPick(null) }
                 )
@@ -370,6 +374,7 @@ private fun VoiceEntryRow(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val s = LocalUiStrings.current
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
@@ -394,7 +399,7 @@ private fun VoiceEntryRow(
         if (selected) {
             Icon(
                 imageVector = Icons.Filled.Check,
-                contentDescription = "Selected",
+                contentDescription = s.t("Selected", "Sélectionné"),
                 tint = scheme.onPrimaryContainer,
                 modifier = Modifier.size(18.dp)
             )

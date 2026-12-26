@@ -2,7 +2,6 @@ package com.radarway.app.map
 
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
-import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.SabreAlert
 import com.radarway.app.core.dedupeKey
@@ -11,7 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** GeoJSON checks for the legal edition's "Zone de contrôle" areas and their alert-pin exclusion. */
+/** GeoJSON checks for the legal edition's "Zone de contrôle" road sections and their alert-pin exclusion. */
 class ZoneMapMarkersTest {
 
     private val paris = LatLon(48.85, 2.35)
@@ -21,9 +20,9 @@ class ZoneMapMarkersTest {
         type: AlertType,
         lat: Double = paris.lat,
         lon: Double = paris.lon,
-        zoneRadiusMeters: Double = 0.0
+        zonePath: List<LatLon> = emptyList()
     ): SabreAlert = SabreAlert(
-        source = "sabre",
+        source = "zone_control",
         id = id,
         type = type,
         rawType = type.code,
@@ -33,14 +32,16 @@ class ZoneMapMarkersTest {
         streetName = "",
         reportTs = 0L,
         confirmTs = null,
-        zoneRadiusMeters = zoneRadiusMeters
+        zonePath = zonePath
     )
+
+    private val section = listOf(LatLon(48.85, 2.30), LatLon(48.852, 2.35), LatLon(48.854, 2.40))
 
     @Test
     fun alertFeatureCollection_skipsZoneControlButKeepsNormalAlerts() {
         val settings = AppSettings()
-        val police = alert("police-1", AlertType.POLICE_VISIBLE)
-        val zone = alert("zone-1", AlertType.ZONE_CONTROL, zoneRadiusMeters = 400.0)
+        val police = alert("police-1", AlertType.POLICE_VISIBLE).copy(source = "sabre")
+        val zone = alert("zone-1", AlertType.ZONE_CONTROL, zonePath = section)
         val driver = LatLon(48.851, 2.351)
 
         val mixed = JSONObject(
@@ -60,7 +61,7 @@ class ZoneMapMarkersTest {
     }
 
     @Test
-    fun alertFeatureCollection_ignoresAZoneEvenWithoutRadius() {
+    fun alertFeatureCollection_ignoresAZoneWithoutSection() {
         val settings = AppSettings()
         val zone = alert("zone-1", AlertType.ZONE_CONTROL)
         val root = JSONObject(buildAlertFeatureCollection(listOf(zone), null, settings))
@@ -68,11 +69,9 @@ class ZoneMapMarkersTest {
     }
 
     @Test
-    fun zoneCollection_singleZone_isClosedCircleOfRadius() {
-        val points = 48
-        val zone = alert("zone-1", AlertType.ZONE_CONTROL, zoneRadiusMeters = 400.0)
-        val json = buildZoneFeatureCollection(listOf(zone))
-        val root = JSONObject(json)
+    fun zoneCollection_singleZone_isALineStringAlongTheSection() {
+        val zone = alert("zone-1", AlertType.ZONE_CONTROL, zonePath = section)
+        val root = JSONObject(buildZoneFeatureCollection(listOf(zone)))
         assertEquals("FeatureCollection", root.getString("type"))
         val features = root.getJSONArray("features")
         assertEquals(1, features.length())
@@ -80,81 +79,58 @@ class ZoneMapMarkersTest {
         val feature = features.getJSONObject(0)
         assertEquals("Feature", feature.getString("type"))
         val geometry = feature.getJSONObject("geometry")
-        assertEquals("Polygon", geometry.getString("type"))
-        val rings = geometry.getJSONArray("coordinates")
-        assertEquals(1, rings.length())
-        val ring = rings.getJSONArray(0)
-        assertEquals(points + 1, ring.length())
-
-        val first = ring.getJSONArray(0)
-        val last = ring.getJSONArray(ring.length() - 1)
-        assertEquals(first.getDouble(0), last.getDouble(0), 1e-12)
-        assertEquals(first.getDouble(1), last.getDouble(1), 1e-12)
-
-        for (i in 0 until ring.length()) {
-            val vertex = ring.getJSONArray(i)
-            val distance = Geo.distanceMeters(paris, LatLon(vertex.getDouble(1), vertex.getDouble(0)))
-            assertEquals("vertex $i distance", 400.0, distance, 2.0)
+        assertEquals("LineString", geometry.getString("type"))
+        val coords = geometry.getJSONArray("coordinates")
+        assertEquals(section.size, coords.length())
+        for (i in section.indices) {
+            val c = coords.getJSONArray(i)
+            assertEquals(section[i].lon, c.getDouble(0), 1e-9)
+            assertEquals(section[i].lat, c.getDouble(1), 1e-9)
         }
 
         val props = feature.getJSONObject("properties")
         assertEquals("zone", props.getString("kind"))
         assertEquals(zone.dedupeKey(), props.getString("id"))
         assertEquals("Zone de contrôle", props.getString("label"))
-        assertEquals(400.0, props.getDouble("radius"), 1e-9)
         assertEquals(AlertType.ZONE_CONTROL.label, props.getString("label"))
+        // No circle / radius in the displayed section geometry anymore.
+        assertTrue(!props.has("radius"))
     }
 
     @Test
-    fun zoneCollection_customAndMinimumPointCount() {
-        val zone = alert("zone-1", AlertType.ZONE_CONTROL, zoneRadiusMeters = 250.0)
-        val ten = JSONObject(buildZoneFeatureCollection(listOf(zone), points = 10))
-            .getJSONArray("features").getJSONObject(0)
-            .getJSONObject("geometry").getJSONArray("coordinates").getJSONArray(0)
-        assertEquals(11, ten.length())
-
-        val tiny = JSONObject(buildZoneFeatureCollection(listOf(zone), points = 2))
-            .getJSONArray("features").getJSONObject(0)
-            .getJSONObject("geometry").getJSONArray("coordinates").getJSONArray(0)
-        assertEquals(4, tiny.length())
-    }
-
-    @Test
-    fun zoneCollection_ignoresZeroRadiusAndNonZoneTypes() {
+    fun zoneCollection_ignoresZonesWithoutASectionOrNonZoneTypes() {
         val alerts = listOf(
-            alert("zone-zero", AlertType.ZONE_CONTROL, zoneRadiusMeters = 0.0),
-            alert("zone-neg", AlertType.ZONE_CONTROL, zoneRadiusMeters = -50.0),
-            alert("police", AlertType.POLICE_VISIBLE, zoneRadiusMeters = 400.0),
-            alert("fixed", AlertType.FIXED_CAMERA)
+            alert("zone-empty", AlertType.ZONE_CONTROL),
+            alert("zone-one-point", AlertType.ZONE_CONTROL, zonePath = listOf(paris)),
+            alert("police", AlertType.POLICE_VISIBLE, zonePath = section),
+            alert("fixed", AlertType.FIXED_CAMERA, zonePath = section)
         )
         val root = JSONObject(buildZoneFeatureCollection(alerts))
         assertEquals(0, root.getJSONArray("features").length())
     }
 
     @Test
-    fun zoneCollection_ignoresNonFiniteCentreOrRadius() {
-        val alerts = listOf(
-            alert("nan-lat", AlertType.ZONE_CONTROL, lat = Double.NaN, zoneRadiusMeters = 400.0),
-            alert("inf-lon", AlertType.ZONE_CONTROL, lon = Double.POSITIVE_INFINITY, zoneRadiusMeters = 400.0),
-            alert("nan-radius", AlertType.ZONE_CONTROL, zoneRadiusMeters = Double.NaN)
+    fun zoneCollection_skipsNonFiniteSectionPoints() {
+        val zone = alert(
+            "zone-nan", AlertType.ZONE_CONTROL,
+            zonePath = listOf(LatLon(48.85, 2.30), LatLon(Double.NaN, 2.35), LatLon(48.854, 2.40))
         )
-        val root = JSONObject(buildZoneFeatureCollection(alerts))
-        assertEquals(0, root.getJSONArray("features").length())
+        val json = buildZoneFeatureCollection(listOf(zone))
+        val coords = JSONObject(json).getJSONArray("features").getJSONObject(0)
+            .getJSONObject("geometry").getJSONArray("coordinates")
+        assertEquals(2, coords.length())
     }
 
     @Test
-    fun zoneCollection_twoZones_twoFeatures() {
-        val alerts = listOf(
-            alert("zone-a", AlertType.ZONE_CONTROL, lat = 48.85, lon = 2.35, zoneRadiusMeters = 400.0),
-            alert("zone-b", AlertType.ZONE_CONTROL, lat = 48.86, lon = 2.36, zoneRadiusMeters = 800.0),
-            alert("police", AlertType.POLICE_VISIBLE)
+    fun zoneCollection_twoZones_twoLineFeatures() {
+        val a = alert("zone-a", AlertType.ZONE_CONTROL, zonePath = section)
+        val b = alert(
+            "zone-b", AlertType.ZONE_CONTROL,
+            zonePath = listOf(LatLon(48.86, 2.35), LatLon(48.90, 2.36))
         )
-        val features = JSONObject(buildZoneFeatureCollection(alerts)).getJSONArray("features")
+        val features = JSONObject(buildZoneFeatureCollection(listOf(a, b))).getJSONArray("features")
         assertEquals(2, features.length())
-        assertEquals("zone-a", features.getJSONObject(0).getJSONObject("properties").getString("id").split("\u0000").last())
-        assertEquals(400.0, features.getJSONObject(0).getJSONObject("properties").getDouble("radius"), 1e-9)
-        assertEquals("zone-b", features.getJSONObject(1).getJSONObject("properties").getString("id").split("\u0000").last())
-        assertEquals(800.0, features.getJSONObject(1).getJSONObject("properties").getDouble("radius"), 1e-9)
+        assertEquals("LineString", features.getJSONObject(1).getJSONObject("geometry").getString("type"))
     }
 
     @Test
@@ -162,6 +138,5 @@ class ZoneMapMarkersTest {
         val root = JSONObject(buildZoneFeatureCollection(emptyList()))
         assertEquals("FeatureCollection", root.getString("type"))
         assertEquals(0, root.getJSONArray("features").length())
-        assertTrue(root.getJSONArray("features").length() == 0)
     }
 }

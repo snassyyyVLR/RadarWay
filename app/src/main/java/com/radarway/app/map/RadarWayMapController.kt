@@ -54,6 +54,8 @@ class RadarWayMapController {
         const val LAYER_RINGS_LINE = "rw-rings"
         const val LAYER_ZONES_FILL = "rw-zones-fill"
         const val LAYER_ZONES_LINE = "rw-zones-line"
+    const val SOURCE_TRAFFIC = "rw-traffic-src"
+    const val LAYER_TRAFFIC = "rw-traffic"
         const val LAYER_ROUTE_ALT = "rw-route-alt"
         const val LAYER_ROUTE_CASING = "rw-route-casing"
         const val LAYER_ROUTE = "rw-route"
@@ -105,6 +107,7 @@ class RadarWayMapController {
     private var lastDestJson: String? = null
     private var lastAlertsJson: String? = null
     private var lastZonesJson: String? = null
+    private var lastTrafficJson: String? = null
     private var lastRadarsJson: String? = null
     private var lastCursorJson: String? = null
     private var lastLineJson: String? = null
@@ -342,6 +345,7 @@ class RadarWayMapController {
         lastLineJson?.let { setJson(SOURCE_LINE, it) }
         lastFuelJson?.let { setJson(SOURCE_FUEL, it) }
         lastZonesJson?.let { setJson(SOURCE_ZONES, it) }
+        lastTrafficJson?.let { setJson(SOURCE_TRAFFIC, it) }
         lastAlertsJson?.let { setJson(SOURCE_ALERTS, it) }
         lastRadarsJson?.let { setJson(SOURCE_RADARS, it) }
         lastCursorJson?.let { setJson(SOURCE_CURSOR, it) }
@@ -350,7 +354,7 @@ class RadarWayMapController {
     private fun installSources(style: Style) {
         for (id in listOf(
             SOURCE_RINGS, SOURCE_ROUTE_ALT, SOURCE_ROUTE, SOURCE_DEST,
-            SOURCE_MANEUVER, SOURCE_LINE, SOURCE_FUEL, SOURCE_ZONES, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
+            SOURCE_MANEUVER, SOURCE_LINE, SOURCE_FUEL, SOURCE_ZONES, SOURCE_TRAFFIC, SOURCE_ALERTS, SOURCE_RADARS, SOURCE_CURSOR
         )) {
             if (style.getSource(id) != null) continue
             try {
@@ -363,6 +367,17 @@ class RadarWayMapController {
     /** Appends every RadarWay layer on top of the base style (see the class KDoc for the order). */
     private fun installLayers(style: Style) {
         val night = nightApplied
+        // Traffic density colours (shared TomTom flow sheet): below every other RadarWay layer so
+        // the route, zones and alerts stay on top of the coloured roads.
+        addLayer(style, LAYER_TRAFFIC) {
+            LineLayer(LAYER_TRAFFIC, SOURCE_TRAFFIC).withProperties(
+                PropertyFactory.lineColor(Expression.toColor(Expression.get("color"))),
+                PropertyFactory.lineWidth(zoomWidth(10.0, 2.5f, 14.0, 4.5f, 17.0, 6.5f)),
+                PropertyFactory.lineOpacity(if (night) 0.75f else 0.8f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        }
         addLayer(style, LAYER_RINGS_FILL) {
             FillLayer(LAYER_RINGS_FILL, SOURCE_RINGS).withProperties(
                 PropertyFactory.fillColor(Expression.toColor(Expression.get("color"))),
@@ -447,10 +462,14 @@ class RadarWayMapController {
             )
         }
         addLayer(style, LAYER_ZONES_LINE) {
+            // A road-following band along the zone's OSM section (the geometry is a LineString;
+            // the fill layer above draws nothing for lines and stays for compatibility).
             LineLayer(LAYER_ZONES_LINE, SOURCE_ZONES).withProperties(
                 PropertyFactory.lineColor(zoneColor),
-                PropertyFactory.lineWidth(2.0f),
-                PropertyFactory.lineOpacity(1.0f)
+                PropertyFactory.lineWidth(zoomWidth(10.0, 6.0f, 14.0, 10.0f, 17.0, 14.0f)),
+                PropertyFactory.lineOpacity(0.55f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         }
         addLayer(style, LAYER_FUEL) {
@@ -574,6 +593,17 @@ class RadarWayMapController {
         setJson(SOURCE_ZONES, json)
     }
 
+    /**
+     * Renders the traffic-coloured road segments (shared TomTom flow sheet, see
+     * [buildTrafficFeatureCollection]); an empty list clears the layer. Replayed when the style
+     * reloads.
+     */
+    fun showTraffic(segments: List<com.radarway.app.core.TrafficSegment>) {
+        val json = buildTrafficFeatureCollection(segments)
+        lastTrafficJson = json
+        setJson(SOURCE_TRAFFIC, json)
+    }
+
     /** Renders the SABRE alerts with their proximity level rings. */
     fun showAlerts(alerts: List<SabreAlert>, driver: LatLon?, settings: AppSettings) {
         val json = buildAlertFeatureCollection(alerts, driver, settings)
@@ -587,7 +617,8 @@ class RadarWayMapController {
      * than [RING_REBUILD_METERS] or the radii/visibility changed.
      */
     fun showRings(center: LatLon?, settings: AppSettings) {
-        if (center == null || !settings.showProximityRings) {
+        // Legal edition: no proximity rings at all, whatever the stored setting says.
+        if (com.radarway.app.BuildConfig.LEGAL_ZONES || center == null || !settings.showProximityRings) {
             if (lastRingsJson == null) return
             lastRingsJson = null
             lastRingCenter = null

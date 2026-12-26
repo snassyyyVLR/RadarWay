@@ -4,6 +4,7 @@ import com.radarway.app.core.AlertCategory
 import com.radarway.app.core.AlertSound
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
+import com.radarway.app.core.ControlZones
 import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.ProximityLevel
@@ -89,12 +90,16 @@ class ProximityEngine {
             if (!alert.lat.isFinite() || !alert.lon.isFinite()) continue
             val raw = Geo.distanceMeters(driver, alert.latLon)
             if (!raw.isFinite()) continue
-            // Legal-edition zone alert: the distance is measured to the zone boundary (0 while
-            // inside) — never a countdown to a camera point.
-            val distance = if (alert.zoneRadiusMeters > 0.0) {
-                (raw - alert.zoneRadiusMeters).coerceAtLeast(0.0)
-            } else {
-                raw
+            // Legal-edition zone alert: the distance is measured to the road section (0 on the
+            // road corridor, i.e. inside the zone) — never a countdown to a camera point.
+            val distance = when {
+                alert.zonePath.size >= 2 -> {
+                    val toPath = ControlZones.distanceToPath(driver, alert.zonePath)
+                    if (!toPath.isFinite()) continue
+                    (toPath - ControlZones.CORRIDOR_M).coerceAtLeast(0.0)
+                }
+                alert.zoneRadiusMeters > 0.0 -> (raw - alert.zoneRadiusMeters).coerceAtLeast(0.0)
+                else -> raw
             }
             val level = settings.levelFor(distance) ?: continue
             out += ProximityState(
@@ -237,6 +242,9 @@ class BeeperPolicy(private val nowMs: () -> Long = { System.currentTimeMillis() 
 
     private val seen = HashMap<String, Seen>()
 
+    /** Zone alert keys the driver is currently inside (legal edition: one chime per entry). */
+    private val zoneInside = HashSet<String>()
+
     /**
      * Processes one proximity tick. [states] is the output of [ProximityEngine.evaluate] for the
      * same tick (ordered or not). Returns the beeps to play, in the order of [states].
@@ -259,6 +267,7 @@ class BeeperPolicy(private val nowMs: () -> Long = { System.currentTimeMillis() 
         if (!settings.beepEnabled) {
             // Master off: announce nothing and forget everything, so re-enabling re-announces.
             seen.clear()
+            zoneInside.clear()
             return emptyList()
         }
 
@@ -267,6 +276,27 @@ class BeeperPolicy(private val nowMs: () -> Long = { System.currentTimeMillis() 
         for (state in states) {
             val key = state.alertKey
             presentKeys += key
+            // Legal-edition control zone: ONE neutral chime when the driver enters the zone
+            // (distance 0 = inside) — no approaching beeps, no repeats while inside, no urgent
+            // ramp, and no speed gate. Silent again until the next zone entry.
+            if (state.alert.type == AlertType.ZONE_CONTROL) {
+                val inside = state.distanceMeters <= 0.0
+                val wasInside = key in zoneInside
+                if (inside) zoneInside.add(key) else zoneInside.remove(key)
+                if (inside && !wasInside) {
+                    val zoneSound = settings.soundFor(state.alert.type)
+                    if (settings.isBeepEnabledFor(state.alert.type) && zoneSound != AlertSound.SILENT) {
+                        events += BeepEvent(
+                            alertKey = key,
+                            type = state.alert.type,
+                            sound = zoneSound,
+                            level = state.level,
+                            distanceMeters = state.distanceMeters
+                        )
+                    }
+                }
+                continue
+            }
             if (state.distanceMeters > beepDistance) {
                 // Too far to beep: forget the key so that coming back inside re-announces it.
                 seen.remove(key)
@@ -295,13 +325,7 @@ class BeeperPolicy(private val nowMs: () -> Long = { System.currentTimeMillis() 
             val before = seen[key]
             val upgrade = before != null && state.level.rank > before.level.rank
             val firstEntry = before == null
-            // Inside a legal-edition control zone the distance stays 0 for the whole crossing:
-            // repeat at the calm beep interval instead of the urgent 200 ms ramp.
-            val repeatMs = if (state.alert.zoneRadiusMeters > 0.0 && state.distanceMeters <= 0.0) {
-                settings.beepRepeatSeconds.coerceAtLeast(2) * 1_000L
-            } else {
-                repeatIntervalMs(state.distanceMeters, settings)
-            }
+            val repeatMs = repeatIntervalMs(state.distanceMeters, settings)
             val dueForRepeat = before != null && now - before.lastBeepMs >= repeatMs
             val beep = when {
                 firstEntry -> true
@@ -336,6 +360,7 @@ class BeeperPolicy(private val nowMs: () -> Long = { System.currentTimeMillis() 
     /** Drops all memory (e.g. when the driver position is lost or the service is reset). */
     fun reset() {
         seen.clear()
+        zoneInside.clear()
     }
 
     /** Number of alert keys currently remembered (for tests/diagnostics). */

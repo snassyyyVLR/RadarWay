@@ -59,7 +59,7 @@ class CarSurfaceRenderer(
             if (proj != null) drawOverlays(canvas, proj, frame, width, height)
             drawSpeedSign(canvas, frame, width, height)
             drawAttribution(canvas, width, height)
-            if (frame.position == null) drawHint(canvas, width, height, "Waiting for GPS…")
+            if (frame.position == null) drawHint(canvas, width, height, com.radarway.app.ui.UiText.t("Waiting for GPS…", "En attente du GPS…"))
         } catch (t: Throwable) {
             Log.w(TAG, "drawing the car map failed", t)
         } finally {

@@ -219,8 +219,8 @@ class DriveService : Service() {
 
             val builder = NotificationCompat.Builder(context, DriveNotification.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_nav)
-                .setContentTitle(content.title)
-                .setContentText(content.text)
+                .setContentTitle(content.title.ifBlank { context.getString(R.string.app_name) })
+                .setContentText(content.text.ifBlank { com.radarway.app.ui.UiText.t("Watching your route for alerts", "Surveillance des alertes sur votre trajet") })
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)

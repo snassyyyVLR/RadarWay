@@ -270,6 +270,16 @@ data class AppSettings(
      */
     val carEnergy: String = CarEnergy.NOT_SET.code,
     /**
+     * UI language: "system" (follows the device locale), "en" or "fr" (see `ui.UiLanguage`).
+     * Routing instructions and the voice have their own language setting ([directionsLanguage]).
+     */
+    val uiLanguage: String = "system",
+    /**
+     * Traffic colours on the map: roads coloured by traffic density from the shared TomTom flow
+     * sheet (green / orange / red / closed). Off by default (the sheet is a few MB).
+     */
+    val trafficColoursOnMap: Boolean = false,
+    /**
      * Vehicle profile used for routing: a [VehicleType] code (car, van, truck, bus). Van / Truck
      * route with Valhalla's `truck` costing and the dimensions below; Bus with the `bus` costing.
      */

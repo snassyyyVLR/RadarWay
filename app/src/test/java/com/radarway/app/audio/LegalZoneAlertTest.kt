@@ -2,7 +2,6 @@ package com.radarway.app.audio
 
 import com.radarway.app.core.AlertType
 import com.radarway.app.core.AppSettings
-import com.radarway.app.core.Geo
 import com.radarway.app.core.LatLon
 import com.radarway.app.core.ProximityLevel
 import com.radarway.app.core.SabreAlert
@@ -13,16 +12,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Legal edition: a ZONE_CONTROL alert is a generic "Zone de contrôle" area (radius around its
- * centre). The proximity distance is measured to the zone boundary (0 inside), the beeper repeats
- * calmly while inside instead of the urgent 200 ms ramp, and the voice says the generic zone
- * label with no camera word and no speed limit.
+ * Legal edition: a ZONE_CONTROL alert is a generic "Zone de contrôle" ROAD SECTION (zonePath
+ * polyline, no camera point). The proximity distance is measured to the section (0 on the road
+ * corridor, i.e. inside the zone), the beeper chimes ONCE when entering the zone (no approaching
+ * beep, no repeat, no ramp), and the voice says the generic zone label with no camera word and
+ * no speed limit.
  */
 class LegalZoneAlertTest {
 
     private val center = LatLon(48.85, 2.35)
 
-    private fun zoneAlert(radius: Double = 400.0): SabreAlert = SabreAlert(
+    /** East-west road section through [center], ~2.9 km long (±0.02° of longitude). */
+    private val section = listOf(
+        LatLon(48.85, 2.33),
+        LatLon(48.85, 2.35),
+        LatLon(48.85, 2.37)
+    )
+
+    private fun zoneAlert(): SabreAlert = SabreAlert(
         source = "zone_control",
         id = "zone:123",
         type = AlertType.ZONE_CONTROL,
@@ -33,54 +40,66 @@ class LegalZoneAlertTest {
         streetName = "",
         reportTs = 0L,
         confirmTs = null,
-        zoneRadiusMeters = radius
+        zonePath = section
     )
 
+    /** Point due north of [center] by [meters] (section is east-west at lat 48.85). */
+    private fun north(meters: Double): LatLon =
+        com.radarway.app.core.Geo.destination(center, 0.0, meters)
+
     @Test
-    fun evaluate_measuresTheDistanceToTheZoneBoundary_zeroInside() {
+    fun evaluate_measuresTheDistanceToTheRoadSection_zeroInside() {
         val settings = AppSettings()
         val engine = ProximityEngine()
 
-        // 850 m from the centre of a 400 m zone → 450 m to the boundary → ORANGE (≤ 500).
-        val outside = Geo.destination(center, 0.0, 850.0)
-        val s1 = engine.evaluate(outside, listOf(zoneAlert()), settings, 0L).single()
-        assertEquals(450.0, s1.distanceMeters, 1.5)
-        assertEquals(ProximityLevel.ORANGE, s1.level)
+        // On the road inside the section: distance 0 → RED (no countdown to a camera point).
+        val inside = engine.evaluate(center, listOf(zoneAlert()), settings, 0L).single()
+        assertEquals(0.0, inside.distanceMeters, 1e-9)
+        assertEquals(ProximityLevel.RED, inside.level)
 
-        // Inside the zone (300 m from the centre): distance 0 → RED, no countdown to the centre.
-        val inside = Geo.destination(center, 90.0, 300.0)
-        val s2 = engine.evaluate(inside, listOf(zoneAlert()), settings, 0L).single()
-        assertEquals(0.0, s2.distanceMeters, 1e-9)
-        assertEquals(ProximityLevel.RED, s2.level)
+        // 600 m north of the road: 600 − 25 m corridor = 575 m from the zone → YELLOW (≤ 1000).
+        val northStates = engine.evaluate(north(600.0), listOf(zoneAlert()), settings, 0L).single()
+        assertEquals(575.0, northStates.distanceMeters, 2.0)
+        assertEquals(ProximityLevel.YELLOW, northStates.level)
 
-        // A plain point alert keeps the old behaviour (distance to the point).
-        val point = zoneAlert(radius = 0.0).copy(type = AlertType.FIXED_CAMERA)
-        val s3 = engine.evaluate(outside, listOf(point), settings, 0L).single()
-        assertEquals(850.0, s3.distanceMeters, 1.5)
-        assertEquals(ProximityLevel.YELLOW, s3.level)
+        // 2.5 km north: 2 475 m → beyond the green ring (2 000 m), no state.
+        assertTrue(engine.evaluate(north(2_500.0), listOf(zoneAlert()), settings, 0L).isEmpty())
 
-        // 2.8 km from the centre → 2.4 km from the boundary: beyond the green ring, no state.
-        val far = Geo.destination(center, 180.0, 2_800.0)
-        assertTrue(engine.evaluate(far, listOf(zoneAlert()), settings, 0L).isEmpty())
+        // A plain point alert keeps the old behaviour (distance to the point, 600 m → YELLOW).
+        val point = zoneAlert().copy(type = AlertType.FIXED_CAMERA, zonePath = emptyList())
+        val pointStates = engine.evaluate(north(600.0), listOf(point), settings, 0L).single()
+        assertEquals(600.0, pointStates.distanceMeters, 2.0)
+        assertEquals(ProximityLevel.YELLOW, pointStates.level)
     }
 
     @Test
-    fun beeper_insideTheZoneRepeatsCalmly_notUrgently() {
-        val settings = AppSettings() // beepRepeatSeconds 10, beepDistanceMeters 500
+    fun beeper_chimesOnceWhenEnteringTheZone_noRepeatAndNothingWhileApproaching() {
+        val settings = AppSettings()
         var now = 1_000L
         val policy = BeeperPolicy { now }
-        val inside = Geo.destination(center, 0.0, 100.0)
-        val states = ProximityEngine().evaluate(inside, listOf(zoneAlert()), settings, 0L)
-        assertEquals(1, states.size)
+        val engine = ProximityEngine()
 
-        // Entry: one beep.
-        assertEquals(1, policy.onTick(states, settings).size)
-        // 1 s later: a point alert at distance 0 would re-beep every 200 ms; the zone waits the
-        // calm beepRepeatSeconds interval.
+        // Approaching (600 m north of the section): no chime before the zone.
+        val outsideStates = engine.evaluate(north(600.0), listOf(zoneAlert()), settings, 0L)
+        assertEquals(1, outsideStates.size)
+        assertTrue(policy.onTick(outsideStates, settings).isEmpty())
+
+        // Entering the zone (on the road, inside the section): ONE neutral chime.
+        val insideStates = engine.evaluate(center, listOf(zoneAlert()), settings, 0L)
+        assertEquals(1, insideStates.size)
+        assertEquals(0.0, insideStates.single().distanceMeters, 1e-9)
+        assertEquals(1, policy.onTick(insideStates, settings).size)
+
+        // Staying inside for a minute: no repeat, no ramp.
         now += 1_000L
-        assertTrue(policy.onTick(states, settings).isEmpty())
-        now += 9_000L
-        assertEquals(1, policy.onTick(states, settings).size)
+        assertTrue(policy.onTick(insideStates, settings).isEmpty())
+        now += 30_000L
+        assertTrue(policy.onTick(insideStates, settings).isEmpty())
+
+        // Leaving the zone, then entering again: one chime again.
+        assertTrue(policy.onTick(outsideStates, settings).isEmpty())
+        now += 1_000L
+        assertEquals(1, policy.onTick(insideStates, settings).size)
     }
 
     @Test

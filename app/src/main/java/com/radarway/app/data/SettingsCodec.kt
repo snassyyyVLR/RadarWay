@@ -90,6 +90,8 @@ fun AppSettings.toJson(): String {
     obj.put(KEY_FUEL_PRICE_ON_MAP, fuelPriceOnMap)
     obj.put(KEY_FUEL_LONG_TRIP_HOURS, fuelLongTripHours)
     obj.put(KEY_CAR_ENERGY, carEnergy)
+    obj.put(KEY_UI_LANGUAGE, uiLanguage)
+    obj.put(KEY_TRAFFIC_COLOURS_ON_MAP, trafficColoursOnMap)
     obj.put(KEY_VEHICLE_TYPE, vehicleType)
     obj.put(KEY_VEHICLE_HEIGHT, vehicleHeightM)
     obj.put(KEY_VEHICLE_WIDTH, vehicleWidthM)
@@ -170,6 +172,8 @@ fun settingsFromJson(json: String?): AppSettings {
         fuelLongTripHours = obj.int(KEY_FUEL_LONG_TRIP_HOURS, defaults.fuelLongTripHours)
             .coerceIn(FUEL_LONG_TRIP_MIN_HOURS, FUEL_LONG_TRIP_MAX_HOURS),
         carEnergy = CarEnergy.fromCode(obj.nullableText(KEY_CAR_ENERGY)).code,
+        uiLanguage = readUiLanguage(obj),
+        trafficColoursOnMap = obj.bool(KEY_TRAFFIC_COLOURS_ON_MAP, defaults.trafficColoursOnMap),
         vehicleType = VehicleType.fromCode(obj.nullableText(KEY_VEHICLE_TYPE)).code,
         vehicleHeightM = obj.doubleClamped(KEY_VEHICLE_HEIGHT, defaults.vehicleHeightM, VehicleProfile.MIN_HEIGHT_M, VehicleProfile.MAX_HEIGHT_M),
         vehicleWidthM = obj.doubleClamped(KEY_VEHICLE_WIDTH, defaults.vehicleWidthM, VehicleProfile.MIN_WIDTH_M, VehicleProfile.MAX_WIDTH_M),
@@ -258,6 +262,14 @@ private const val KEY_FUEL_TYPES_ENABLED = "fuelTypesEnabled"
 private const val KEY_FUEL_PRICE_ON_MAP = "fuelPriceOnMap"
 private const val KEY_FUEL_LONG_TRIP_HOURS = "fuelLongTripHours"
 private const val KEY_CAR_ENERGY = "carEnergy"
+private const val KEY_UI_LANGUAGE = "uiLanguage"
+private const val KEY_TRAFFIC_COLOURS_ON_MAP = "trafficColoursOnMap"
+
+/** UI language code: "system", "en" or "fr"; anything else falls back to "system". */
+private fun readUiLanguage(obj: JSONObject): String {
+    val raw = obj.nullableText(KEY_UI_LANGUAGE)?.trim()?.lowercase()
+    return if (raw == "en" || raw == "fr" || raw == "system") raw else "system"
+}
 private const val KEY_VEHICLE_TYPE = "vehicleType"
 private const val KEY_VEHICLE_HEIGHT = "vehicleHeightM"
 private const val KEY_VEHICLE_WIDTH = "vehicleWidthM"

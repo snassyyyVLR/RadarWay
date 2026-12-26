@@ -85,17 +85,18 @@ fun DrivingScoreSection(
     onSelectCurrent: (id: String?) -> Unit,
     onOpenLeaderboard: () -> Unit
 ) {
+    val s = LocalUiStrings.current
     var showAdd by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<DriverProfile?>(null) }
     var deleteTarget by remember { mutableStateOf<DriverProfile?>(null) }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        DriverScoreSwitchRow("Driver Score", enabled, onEnabledChange)
+        DriverScoreSwitchRow(s.t("Driver Score", "Score de conduite"), enabled, onEnabledChange)
 
         if (enabled) {
             if (profiles.isEmpty()) {
                 Text(
-                    text = "No drivers yet",
+                    text = s.t("No drivers yet", "Aucun conducteur"),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -114,7 +115,7 @@ fun DrivingScoreSection(
             }
 
             RWPrimaryButton(
-                text = "Add driver",
+                text = s.t("Add driver", "Ajouter un conducteur"),
                 glyph = "PLUS",
                 onClick = { showAdd = true },
                 height = 44.dp
@@ -126,7 +127,7 @@ fun DrivingScoreSection(
             }
 
             RWPrimaryButton(
-                text = "Leaderboard",
+                text = s.t("Leaderboard", "Classement"),
                 glyph = "TROPHY",
                 onClick = onOpenLeaderboard,
                 height = 44.dp
@@ -158,18 +159,18 @@ fun DrivingScoreSection(
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete ${target.name}?", fontWeight = FontWeight.Black) },
-            text = { Text("Its trips are deleted too.", fontSize = 14.sp) },
+            title = { Text(s.t("Delete ${target.name}?", "Supprimer ${target.name} ?"), fontWeight = FontWeight.Black) },
+            text = { Text(s.t("Its trips are deleted too.", "Ses trajets sont également supprimés."), fontSize = 14.sp) },
             confirmButton = {
                 TextButton(onClick = {
                     deleteTarget = null
                     onDeleteProfile(target.id)
                 }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(s.t("Delete", "Supprimer"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+                TextButton(onClick = { deleteTarget = null }) { Text(s.t("Cancel", "Annuler")) }
             }
         )
     }
@@ -183,6 +184,7 @@ fun LeaderboardScreen(
     stats: List<DriverProfileStats>,
     onBack: () -> Unit
 ) {
+    val s = LocalUiStrings.current
     val ranked = DriverScoreStats.ranked(stats, profiles)
     val profileById = profiles.associateBy { it.id }
 
@@ -204,7 +206,7 @@ fun LeaderboardScreen(
                     LeaderboardBackPlate(onClick = onBack)
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = "Leaderboard",
+                        text = s.t("Leaderboard", "Classement"),
                         fontSize = 30.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = (-0.5).sp,
@@ -219,7 +221,7 @@ fun LeaderboardScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No drivers yet",
+                        text = s.t("No drivers yet", "Aucun conducteur"),
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -252,6 +254,7 @@ fun TripReviewDialog(
     onReassign: (String) -> Unit,
     onDiscard: () -> Unit
 ) {
+    val s = LocalUiStrings.current
     var reassignView by remember(trip.id) { mutableStateOf(false) }
     val others = profiles.filter { it.id != trip.profileId }
 
@@ -295,12 +298,12 @@ fun TripReviewDialog(
             },
             confirmButton = {
                 TextButton(onClick = onKeep) {
-                    Text("Keep", fontWeight = FontWeight.Bold)
+                    Text(s.t("Keep", "Garder"), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { reassignView = true }) {
-                    Text("Wasn't me")
+                    Text(s.t("Wasn't me", "Ce n'était pas moi"))
                 }
             }
         )
@@ -311,7 +314,7 @@ fun TripReviewDialog(
                 Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (others.isEmpty()) {
                         Text(
-                            text = "No other drivers",
+                            text = s.t("No other drivers", "Aucun autre conducteur"),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -328,7 +331,7 @@ fun TripReviewDialog(
                                 ProfileDot(profile.colorArgb, size = 13.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = "Assign to ${profile.name}",
+                                    text = s.t("Assign to ${profile.name}", "Attribuer à ${profile.name}"),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -342,12 +345,12 @@ fun TripReviewDialog(
             },
             confirmButton = {
                 TextButton(onClick = onDiscard) {
-                    Text("Discard trip", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(s.t("Discard trip", "Supprimer le trajet"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { reassignView = false }) {
-                    Text("Back")
+                    Text(s.t("Back", "Retour"))
                 }
             }
         )
@@ -402,6 +405,7 @@ private fun ProfileRow(
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val s = LocalUiStrings.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -423,7 +427,7 @@ private fun ProfileRow(
         )
         if (isCurrent) {
             RWChip(
-                text = "CURRENT",
+                text = s.t("CURRENT", "ACTUEL"),
                 container = MaterialTheme.colorScheme.primaryContainer,
                 content = MaterialTheme.colorScheme.onPrimaryContainer,
                 emphasised = true
@@ -432,12 +436,12 @@ private fun ProfileRow(
         }
         RowIconButton(
             icon = Icons.Filled.Edit,
-            contentDescription = "Rename ${profile.name}",
+            contentDescription = s.t("Rename ${profile.name}", "Renommer ${profile.name}"),
             onClick = onRename
         )
         RowIconButton(
             icon = Icons.Filled.Delete,
-            contentDescription = "Delete ${profile.name}",
+            contentDescription = s.t("Delete ${profile.name}", "Supprimer ${profile.name}"),
             onClick = onDelete,
             tint = MaterialTheme.colorScheme.error
         )
@@ -484,6 +488,7 @@ private fun ProfileComparison(
     currentProfileId: String?,
     stats: List<DriverProfileStats>
 ) {
+    val s = LocalUiStrings.current
     var profileAId by remember { mutableStateOf<String?>(null) }
     var profileBId by remember { mutableStateOf<String?>(null) }
     val profileA = profiles.firstOrNull { it.id == profileAId }
@@ -500,7 +505,7 @@ private fun ProfileComparison(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (profileA != null) {
                 ProfileDropdown(
-                    label = "Profile A",
+                    label = s.t("Profile A", "Profil A"),
                     selected = profileA,
                     profiles = profiles,
                     modifier = Modifier.weight(1f),
@@ -514,7 +519,7 @@ private fun ProfileComparison(
             }
             if (profileB != null) {
                 ProfileDropdown(
-                    label = "Profile B",
+                    label = s.t("Profile B", "Profil B"),
                     selected = profileB,
                     profiles = profiles,
                     modifier = Modifier.weight(1f),
@@ -522,9 +527,9 @@ private fun ProfileComparison(
                 )
             }
         }
-        ComparisonRow("All-time", formatAverage(statsA?.allTimeAverage), formatAverage(statsB?.allTimeAverage))
-        ComparisonRow("This week", formatAverage(statsA?.weekAverage), formatAverage(statsB?.weekAverage))
-        ComparisonRow("This month", formatAverage(statsA?.monthAverage), formatAverage(statsB?.monthAverage))
+        ComparisonRow(s.t("All-time", "Depuis le début"), formatAverage(statsA?.allTimeAverage), formatAverage(statsB?.allTimeAverage))
+        ComparisonRow(s.t("This week", "Cette semaine"), formatAverage(statsA?.weekAverage), formatAverage(statsB?.weekAverage))
+        ComparisonRow(s.t("This month", "Ce mois"), formatAverage(statsA?.monthAverage), formatAverage(statsB?.monthAverage))
     }
 }
 
@@ -536,6 +541,7 @@ private fun ProfileDropdown(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalUiStrings.current
     var open by remember { mutableStateOf(false) }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -572,7 +578,7 @@ private fun ProfileDropdown(
                     )
                     Icon(
                         imageVector = Icons.Filled.ArrowDropDown,
-                        contentDescription = "Choose $label",
+                        contentDescription = s.t("Choose $label", "Choisir $label"),
                         modifier = Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
                     )
@@ -637,17 +643,18 @@ private fun AddProfileDialog(
     onDismiss: () -> Unit,
     onAdd: (name: String, colorArgb: Int) -> Unit
 ) {
+    val s = LocalUiStrings.current
     var name by remember { mutableStateOf("") }
     var color by remember { mutableStateOf(DriverProfileColors.PALETTE.first()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add driver", fontWeight = FontWeight.Black) },
+        title = { Text(s.t("Add driver", "Ajouter un conducteur"), fontWeight = FontWeight.Black) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Name") },
+                    label = { Text(s.t("Name", "Nom")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -671,11 +678,11 @@ private fun AddProfileDialog(
                 onClick = { onAdd(name.trim(), color) },
                 enabled = name.isNotBlank()
             ) {
-                Text("Add", fontWeight = FontWeight.Bold)
+                Text(s.t("Add", "Ajouter"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(s.t("Cancel", "Annuler")) }
         }
     )
 }
@@ -719,15 +726,16 @@ private fun RenameProfileDialog(
     onDismiss: () -> Unit,
     onRename: (String) -> Unit
 ) {
+    val s = LocalUiStrings.current
     var name by remember(profile.id) { mutableStateOf(profile.name) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rename driver", fontWeight = FontWeight.Black) },
+        title = { Text(s.t("Rename driver", "Renommer le conducteur"), fontWeight = FontWeight.Black) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Name") },
+                label = { Text(s.t("Name", "Nom")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -737,11 +745,11 @@ private fun RenameProfileDialog(
                 onClick = { onRename(name.trim()) },
                 enabled = name.isNotBlank()
             ) {
-                Text("Save", fontWeight = FontWeight.Bold)
+                Text(s.t("Save", "Enregistrer"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(s.t("Cancel", "Annuler")) }
         }
     )
 }
@@ -752,6 +760,7 @@ private fun RenameProfileDialog(
 
 @Composable
 private fun LeaderboardRow(rank: Int, profile: DriverProfile, stat: DriverProfileStats) {
+    val s = LocalUiStrings.current
     val top = rank == 1
     val container = if (top) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface
     val content = if (top) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface
@@ -764,8 +773,8 @@ private fun LeaderboardRow(rank: Int, profile: DriverProfile, stat: DriverProfil
     }
     val tripsText = when {
         stat.tripCount <= 0 -> "—"
-        stat.tripCount == 1 -> "1 trip"
-        else -> "${stat.tripCount} trips"
+        stat.tripCount == 1 -> s.t("1 trip", "1 trajet")
+        else -> s.t("${stat.tripCount} trips", "${stat.tripCount} trajets")
     }
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
@@ -813,6 +822,7 @@ private fun LeaderboardRow(rank: Int, profile: DriverProfile, stat: DriverProfil
 
 @Composable
 private fun LeaderboardBackPlate(onClick: () -> Unit) {
+    val s = LocalUiStrings.current
     val shape = RoundedCornerShape(8.dp)
     val ink = MaterialTheme.colorScheme.outline
     Box(modifier = Modifier.size(40.dp), propagateMinConstraints = true) {
@@ -835,7 +845,7 @@ private fun LeaderboardBackPlate(onClick: () -> Unit) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = s.t("Back", "Retour"),
                     modifier = Modifier.size(20.dp),
                     tint = ink
                 )
@@ -860,20 +870,20 @@ private fun formatMinutes(movingSeconds: Double): String =
 private fun harshEventSummary(trip: ScoredTrip): String {
     val parts = buildList {
         if (trip.harshAccelerations > 0) {
-            add(countLabel(trip.harshAccelerations, "harsh acceleration", "harsh accelerations"))
+            add(countLabel(trip.harshAccelerations, "harsh acceleration", "harsh accelerations", "accélération brusque", "accélérations brusques"))
         }
         if (trip.harshBrakings > 0) {
-            add(countLabel(trip.harshBrakings, "harsh brake", "harsh brakes"))
+            add(countLabel(trip.harshBrakings, "harsh brake", "harsh brakes", "freinage brusque", "freinages brusques"))
         }
         if (trip.harshCorners > 0) {
-            add(countLabel(trip.harshCorners, "sharp turn", "sharp turns"))
+            add(countLabel(trip.harshCorners, "sharp turn", "sharp turns", "virage brusque", "virages brusques"))
         }
     }
     return parts.joinToString(" · ")
 }
 
-private fun countLabel(count: Int, singular: String, plural: String): String =
-    "$count ${if (count == 1) singular else plural}"
+private fun countLabel(count: Int, singular: String, plural: String, singularFr: String, pluralFr: String): String =
+    UiText.t("$count ${if (count == 1) singular else plural}", "$count ${if (count == 1) singularFr else pluralFr}")
 
 /** Grade ink: S is its own gold top tier, then the green / yellow / orange / red bands. */
 private fun gradeColor(grade: Char): Color = when (grade) {

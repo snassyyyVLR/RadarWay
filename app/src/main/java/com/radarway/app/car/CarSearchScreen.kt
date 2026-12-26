@@ -15,6 +15,7 @@ import com.radarway.app.data.RecentPlacesStore
 import com.radarway.app.drive.DriveEngine
 import com.radarway.app.nav.Place
 import com.radarway.app.nav.PlaceSearch
+import com.radarway.app.ui.UiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -130,14 +131,14 @@ class CarSearchScreen(
         if (items.isEmpty()) {
             list.setNoItemsMessage(
                 when {
-                    trimmed.length < 2 -> "Type or say a destination"
-                    searching -> "Searching…"
-                    else -> "No result for \"$trimmed\""
+                    trimmed.length < 2 -> UiText.t("Type or say a destination", "Saisissez ou dictez une destination")
+                    searching -> UiText.t("Searching…", "Recherche…")
+                    else -> UiText.t("No result for \"$trimmed\"", "Aucun résultat pour « $trimmed »")
                 }
             )
         }
         return SearchTemplate.Builder(callback)
-            .setSearchHint("Search address or place")
+            .setSearchHint(UiText.t("Search address or place", "Rechercher une adresse ou un lieu"))
             .setInitialSearchText(query)
             .setShowKeyboardByDefault(false)
             .setLoading(searching)

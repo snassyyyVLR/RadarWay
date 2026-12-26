@@ -1,12 +1,48 @@
-# RadarWay — summary (v0.23)
+# RadarWay — summary (v0.24)
 
-**Artifact (0.23):** two editions, same code base —
-`dist/RadarWay-0.23-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug `dist/RadarWay-dev-0.23.apk`
-(the default **full** build, unchanged behaviour) and
-`dist/RadarWay-0.23-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.23.apk` (**RadarWay Legal**: `com.radarway.app.legal`, label
-"RadarWay Legal"). versionName `0.23` · versionCode 39 · minSdk 23 · target/compileSdk 36.
-See `RELEASES.md`.
+**Artifact (0.24):** two editions, same code base —
+`dist/RadarWay-0.24-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug `dist/RadarWay-dev-0.24.apk`
+(the default **full** build) and
+`dist/RadarWay-0.24-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.24.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.24` · versionCode 40 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.24 — French UI + legal edition legality fixes + traffic colours
+
+- **French UI language** (`ui/UiStrings.kt`, `AppSettings.uiLanguage`): Settings › Interface
+  language — System (follows the device locale: a French phone is French), English, Français.
+  Every user-visible string of the main UI carries its French translation at the call site
+  (`s.t("Settings", "Réglages")` via `LocalUiStrings`, `UiText.t` for engine/services/car code):
+  map HUD (status chips, hazard banner, proximity panel, speed HUD, nav banner, update dialog),
+  Settings (all categories incl. Fuel prices / My Car / Vehicle / Driving Score), route planner
+  (trip editor, search, route cards incl. FASTEST/SHORTEST/FUEL_SAVING/LOWEST_RISK labels),
+  Report screen, onboarding, sheets and dialogs, Android Auto screens, engine nav messages and
+  notifications. Routing/voice language stays its own setting (`DirectionsLanguage`).
+- **Legal edition ("Serein") — zones are ROAD SECTIONS, not circles**
+  (`core/ControlZones.kt`, `tools/zones/build_control_zones.py` → `app/src/legal/assets/data/control-zones-fr.json`,
+  generated from the official radar points + OSM roads): a section of the camera's OSM road
+  (≈ 3 km for fixed cameras, ≈ 10 km for average-speed sections, merged along the same road
+  axis), drawn as an amber road band on the map (LineString layer), no disc centred on the
+  camera, the displayed geometry contains no camera point. SABRE camera reports become a
+  straight road section along their heading. Proximity is measured to the section (0 on the
+  25 m road corridor); radars without a road section produce no zone.
+- **Legal edition — no proximity rings** (the RED/ORANGE/YELLOW/GREEN rings are not drawn and
+  their Settings switch is hidden; `showRings` also refuses them defensively).
+- **Legal edition — one neutral chime at zone entry**: while approaching a zone nothing beeps;
+  entering it (on the section) plays ONE neutral chime; no repeat and no urgent ramp while
+  inside; silent again until the next zone entry.
+- **Legal edition renamed "Serein"** (no "radar" in the name): app label `app_name` "Serein"
+  (full build stays "RadarWay"), and every legal-build string naming the app (notifications,
+  About, onboarding, Android Auto) uses the app label. Application id `.legal` unchanged.
+- **Traffic density colours on the map** (`data/TrafficClient.kt`, `core/Traffic.kt`,
+  `MapMarkers.buildTrafficFeatureCollection`, `rw-traffic` layer, Settings › Map "Traffic
+  colours on the map", off by default): reads the shared TomTom flow sheet served at
+  `https://traffic.snassyyy.eu` (manifest polled every 2 min; the ~5.7 MB gzip sheet is only
+  downloaded when `generated_at` changed), keeps the segments within 30 km of the driver
+  (nearest first, max 1 500) and colours them green / orange / red / dark red by relative speed
+  and closures. Both editions.
+- 0.23 legal fixes kept: MOBILE_CAMERA off, generic "Zone de contrôle" alert/voice, the
+  flavour-aware updater, both editions built/signed/published.
 
 ## v0.23 — France-legal edition ("RadarWay Legal": zones de contrôle, no camera points) alongside the full build
 

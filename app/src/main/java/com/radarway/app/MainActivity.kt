@@ -55,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -110,6 +111,9 @@ import com.radarway.app.data.UpdateInfo
 import com.radarway.app.data.WeatherKind
 import com.radarway.app.nav.LaneDirection
 import com.radarway.app.ui.DynamicTheme
+import com.radarway.app.ui.LocalUiStrings
+import com.radarway.app.ui.UiStrings
+import com.radarway.app.ui.UiText
 import com.radarway.app.ui.ManeuverType
 import com.radarway.app.data.isoDatePart
 import com.radarway.app.data.radarDatasetLabel
@@ -617,7 +621,9 @@ private fun RadarWayApp(
                             zoom = navigationZoom
                         )
                     }
-                    mapController.showRings(point, current)
+                    // Legal edition: no proximity rings around the driver (no radar-warning
+                    // furniture — the zones are the only speed-check information).
+                    if (!BuildConfig.LEGAL_ZONES) mapController.showRings(point, current)
                     // White turn arrow painted ON the route at the upcoming manoeuvre: a polygon
                     // built from the active route geometry, so it follows the road around the bend
                     // whatever the map rotation/zoom. Read live from the engine (a value captured
@@ -728,7 +734,13 @@ private fun RadarWayApp(
         engine.muteAlert(alert)
     }
 
+    // UI language (Settings › Interface language): resolved once, provided to every composable
+    // through LocalUiStrings and mirrored in UiText.languageCode for engine/service strings.
+    val uiLanguageCode = remember(settings.uiLanguage) { UiText.resolve(settings.uiLanguage) }
+    SideEffect { UiText.languageCode = uiLanguageCode }
+
     RadarWayTheme(darkTheme = nightStyle, dynamicScheme = dynamicScheme) {
+    CompositionLocalProvider(LocalUiStrings provides remember(uiLanguageCode) { UiStrings(uiLanguageCode) }) {
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -777,26 +789,27 @@ private fun RadarWayApp(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val s = LocalUiStrings.current
             val pendingUpdate = updateInfo
             if (pendingUpdate != null && pendingUpdate.version != promptedUpdateVersion) {
                 AlertDialog(
                     onDismissRequest = { promptedUpdateVersion = pendingUpdate.version },
-                    title = { Text("Update available — v${pendingUpdate.version}") },
+                    title = { Text(s.t("Update available — v${pendingUpdate.version}", "Mise à jour disponible — v${pendingUpdate.version}")) },
                     text = {
                         Text(
                             pendingUpdate.notes?.takeIf { it.isNotBlank() }
-                                ?: "A newer RadarWay version is available."
+                                ?: s.t("A newer RadarWay version is available.", "Une nouvelle version de RadarWay est disponible.")
                         )
                     },
                     confirmButton = {
                         TextButton(onClick = {
                             promptedUpdateVersion = pendingUpdate.version
                             engine.downloadUpdate()
-                        }) { Text("Download") }
+                        }) { Text(s.t("Download", "Télécharger")) }
                     },
                     dismissButton = {
                         TextButton(onClick = { promptedUpdateVersion = pendingUpdate.version }) {
-                            Text("Later")
+                            Text(s.t("Later", "Plus tard"))
                         }
                     }
                 )
@@ -868,7 +881,7 @@ private fun RadarWayApp(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoundGlyphButton(
                         glyph = "RECENTER",
-                        contentDescription = "Recenter on driver",
+                        contentDescription = s.t("Recenter on driver", "Recentrer sur le véhicule"),
                         onClick = {
                             val point = engine.location.value?.latLon
                             if (point != null) {
@@ -881,19 +894,19 @@ private fun RadarWayApp(
                     )
                     RoundGlyphButton(
                         glyph = "REPORT",
-                        contentDescription = "Report an alert",
+                        contentDescription = s.t("Report an alert", "Signaler une alerte"),
                         onClick = { overlay = Overlay.REPORT },
                         highlighted = sabreStatus is SabreStatus.Ready
                     )
                     RoundGlyphButton(
                         glyph = "SOUND",
-                        contentDescription = "Spoken directions",
+                        contentDescription = s.t("Spoken directions", "Indications vocales"),
                         onClick = { showVoiceSheet = true },
                         highlighted = settings.voiceMode != VoiceMode.OFF
                     )
                     RoundGlyphButton(
                         glyph = "SETTINGS",
-                        contentDescription = "Settings",
+                        contentDescription = s.t("Settings", "Réglages"),
                         onClick = { overlay = Overlay.SETTINGS }
                     )
                 }
@@ -957,7 +970,7 @@ private fun RadarWayApp(
                     onHere = { onHere(hazard.alert) },
                     onNotHere = { onNotHere(hazard.alert) },
                     onMute = { onMuteAlert(hazard.alert) },
-                    confirmedAgo = alertAgeText(hazard.alert)
+                    confirmedAgo = alertAgeText(hazard.alert, LocalUiStrings.current)
                 )
             }
             if (proximityStates.isNotEmpty() && overlay == Overlay.NONE) {
@@ -997,7 +1010,7 @@ private fun RadarWayApp(
                     datasetLabel = radarDatasetLabel(datasetMeta),
                 datasetLastUpdate = isoDatePart(datasetMeta.updated)
                     .ifEmpty { isoDatePart(datasetMeta.fetchedAt) }
-                    .ifEmpty { "unknown" },
+                    .ifEmpty { LocalUiStrings.current.t("unknown", "inconnu") },
                 onSetting = onSetting,
                 onSelectPlugin = onSelectPlugin,
                 onRefreshPlugins = onRefreshPlugins,
@@ -1154,7 +1167,7 @@ private fun RadarWayApp(
             Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 val fromSabre = tappedAlert.origin == SabreAlert.Origin.SABRE
                 AlertInfoSheet(
-                    info = alertCardInfo(tappedAlert, driver),
+                    info = alertCardInfo(tappedAlert, driver, LocalUiStrings.current),
                     onDismiss = { selectedAlertKey = null },
                     // One less tap while driving: an accepted "here" / "not here" closes the card.
                     onConfirm = if (fromSabre && canRespondTo(tappedAlert)) ({
@@ -1171,6 +1184,7 @@ private fun RadarWayApp(
 
         // ---- Driver Score trip-end popup --------------------------------------------------------
         if (!pip) TripReviewHost(engine)
+    }
     }
     } // RadarWayTheme
 }
@@ -1238,6 +1252,7 @@ private fun StatusChips(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalUiStrings.current
     val sabreColor = when (sabreStatus) {
         is SabreStatus.Ready -> LevelColors.GREEN
         is SabreStatus.Handshaking -> LevelColors.YELLOW
@@ -1245,10 +1260,13 @@ private fun StatusChips(
         SabreStatus.Idle -> Color(0xFF8C8577)
     }
     val sabreText = when (sabreStatus) {
-        is SabreStatus.Ready -> "${sabreStatus.plugin.name} · $alertCount alert${if (alertCount == 1) "" else "s"}"
-        is SabreStatus.Handshaking -> "SABRE connecting…"
+        is SabreStatus.Ready -> s.t(
+            "${sabreStatus.plugin.name} · $alertCount alert${if (alertCount == 1) "" else "s"}",
+            "${sabreStatus.plugin.name} · $alertCount alerte${if (alertCount > 1) "s" else ""}"
+        )
+        is SabreStatus.Handshaking -> s.t("SABRE connecting…", "Connexion SABRE…")
         is SabreStatus.Error -> "SABRE: ${sabreStatus.message}"
-        SabreStatus.Idle -> "SABRE off"
+        SabreStatus.Idle -> s.t("SABRE off", "SABRE désactivé")
     }
     val sabreContent = if (sabreStatus is SabreStatus.Error) {
         MaterialTheme.colorScheme.error
@@ -1258,7 +1276,10 @@ private fun StatusChips(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when {
             !permissionGranted -> StatusChip(
-                text = "Location permission required — tap to grant",
+                text = s.t(
+                    "Location permission required — tap to grant",
+                    "Autorisation de localisation requise — appuyez pour l'accorder"
+                ),
                 dotColor = LevelColors.ORANGE,
                 container = MaterialTheme.colorScheme.errorContainer,
                 content = MaterialTheme.colorScheme.onErrorContainer,
@@ -1266,7 +1287,10 @@ private fun StatusChips(
                 modifier = Modifier.fillMaxWidth()
             )
             approximateOnly -> StatusChip(
-                text = "Approximate location only — tap to enable Precise location",
+                text = s.t(
+                    "Approximate location only — tap to enable Precise location",
+                    "Localisation approximative — appuyez pour activer la localisation précise"
+                ),
                 dotColor = LevelColors.ORANGE,
                 container = MaterialTheme.colorScheme.errorContainer,
                 content = MaterialTheme.colorScheme.onErrorContainer,
@@ -1274,13 +1298,17 @@ private fun StatusChips(
                 modifier = Modifier.fillMaxWidth()
             )
             !hasFix -> StatusChip(
-                text = if (mock) "Mock GPS · waiting for fix" else "Waiting for GPS…",
+                text = if (mock) {
+                    s.t("Mock GPS · waiting for fix", "GPS simulé · en attente du signal")
+                } else {
+                    s.t("Waiting for GPS…", "En attente du GPS…")
+                },
                 dotColor = LevelColors.YELLOW,
                 onClick = onClick,
                 modifier = Modifier.fillMaxWidth()
             )
             mock -> StatusChip(
-                text = "MOCK · $fixCount fixes",
+                text = s.t("MOCK · $fixCount fixes", "SIMULÉ · $fixCount positions"),
                 dotColor = LevelColors.YELLOW,
                 onClick = onClick,
                 modifier = Modifier.fillMaxWidth()
@@ -1300,7 +1328,10 @@ private fun StatusChips(
             )
             if (risk != null) {
                 StatusChip(
-                    text = "Risk ${risk.score} · ${riskWord(risk.level)}",
+                    text = s.t(
+                        "Risk ${risk.score} · ${riskWord(risk.level, s)}",
+                        "Risque ${risk.score} · ${riskWord(risk.level, s)}"
+                    ),
                     dotColor = LevelColors.color(risk.level),
                     onClick = onClick
                 )
@@ -1371,24 +1402,24 @@ private fun StatusChip(
     }
 }
 
-private fun riskWord(level: com.radarway.app.core.ProximityLevel): String = when (level) {
-    com.radarway.app.core.ProximityLevel.GREEN -> "Low"
-    com.radarway.app.core.ProximityLevel.YELLOW -> "Moderate"
-    com.radarway.app.core.ProximityLevel.ORANGE -> "High"
-    com.radarway.app.core.ProximityLevel.RED -> "Very high"
+private fun riskWord(level: com.radarway.app.core.ProximityLevel, s: UiStrings): String = when (level) {
+    com.radarway.app.core.ProximityLevel.GREEN -> s.t("Low", "Faible")
+    com.radarway.app.core.ProximityLevel.YELLOW -> s.t("Moderate", "Modéré")
+    com.radarway.app.core.ProximityLevel.ORANGE -> s.t("High", "Élevé")
+    com.radarway.app.core.ProximityLevel.RED -> s.t("Very high", "Très élevé")
 }
 
 /** "Confirmed 5 min ago" / "Reported 2 h ago" for the alert banner, or null without timestamps. */
-private fun alertAgeText(alert: SabreAlert, nowMs: Long = System.currentTimeMillis()): String? {
+private fun alertAgeText(alert: SabreAlert, s: UiStrings, nowMs: Long = System.currentTimeMillis()): String? {
     val ts = alert.confirmTs ?: alert.reportTs
     if (ts <= 0L) return null
     val ageMin = ((nowMs - ts) / 60_000L).coerceAtLeast(0L)
-    val label = if (alert.confirmTs != null) "Confirmed" else "Reported"
+    val label = if (alert.confirmTs != null) s.t("Confirmed", "Confirmé") else s.t("Reported", "Signalé")
     return when {
-        ageMin < 1 -> "$label just now"
-        ageMin < 60 -> "$label $ageMin min ago"
-        ageMin < 60 * 24 -> "$label ${ageMin / 60} h ago"
-        else -> "$label ${ageMin / (60 * 24)} d ago"
+        ageMin < 1 -> s.t("$label just now", "$label à l'instant")
+        ageMin < 60 -> s.t("$label $ageMin min ago", "$label il y a $ageMin min")
+        ageMin < 60 * 24 -> s.t("$label ${ageMin / 60} h ago", "$label il y a ${ageMin / 60} h")
+        else -> s.t("$label ${ageMin / (60 * 24)} d ago", "$label il y a ${ageMin / (60 * 24)} j")
     }
 }
 
@@ -1408,12 +1439,13 @@ private fun HazardBanner(
     onMute: () -> Unit,
     confirmedAgo: String? = null
 ) {
+    val s = LocalUiStrings.current
     val color = LevelColors.color(state.level)
     val isCamera = state.alert.category == AlertCategory.CAMERA
     val title = when {
-        isCamera && state.alert.origin == SabreAlert.Origin.OFFICIAL_CSV -> "SPEED CAMERA"
-        isCamera -> "CAMERA REPORT"
-        else -> "POLICE"
+        isCamera && state.alert.origin == SabreAlert.Origin.OFFICIAL_CSV -> s.t("SPEED CAMERA", "RADAR FIXE")
+        isCamera -> s.t("CAMERA REPORT", "RADAR SIGNALÉ")
+        else -> s.t("POLICE", "POLICE")
     }
     val tileShape = RoundedCornerShape(8.dp)
     val ink = MaterialTheme.colorScheme.outline
@@ -1470,7 +1502,7 @@ private fun HazardBanner(
                         state.alert.type.label.takeIf { it.isNotBlank() && it != title } +
                             if (state.groupCount > 1) " ×${state.groupCount}" else "",
                         state.alert.streetName.takeIf { it.isNotBlank() }
-                    ).joinToString(" · ").ifEmpty { "Ahead" },
+                    ).joinToString(" · ").ifEmpty { s.t("Ahead", "Devant") },
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1503,7 +1535,7 @@ private fun HazardBanner(
                     border = RW.tagBorder
                 ) {
                     Text(
-                        text = "MUTED",
+                        text = s.t("MUTED", "SOURDINE"),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = 0.8.sp,
@@ -1514,7 +1546,10 @@ private fun HazardBanner(
                 MuteAction(
                     container = MaterialTheme.colorScheme.surfaceContainerHighest,
                     content = MaterialTheme.colorScheme.onSurfaceVariant,
-                    description = "Mute this ${state.alert.type.label} until passed",
+                    description = s.t(
+                        "Mute this ${state.alert.type.label} until passed",
+                        "Mettre ${state.alert.type.label} en sourdine jusqu'au passage"
+                    ),
                     onClick = onMute
                 )
             }
@@ -1522,7 +1557,11 @@ private fun HazardBanner(
         if (response != null) {
             Spacer(Modifier.height(10.dp))
             Text(
-                text = if (response) "You said it's here" else "You said it's not there",
+                text = if (response) {
+                    s.t("You said it's here", "Vous avez répondu : ici")
+                } else {
+                    s.t("You said it's not there", "Vous avez répondu : pas là")
+                },
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
@@ -1535,7 +1574,7 @@ private fun HazardBanner(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AnswerButton(
-                    text = "Here",
+                    text = s.t("Here", "Ici"),
                     glyph = "CHECK",
                     container = MaterialTheme.colorScheme.primary,
                     content = MaterialTheme.colorScheme.onPrimary,
@@ -1544,7 +1583,7 @@ private fun HazardBanner(
                     heightDp = 52
                 )
                 AnswerButton(
-                    text = "Not here",
+                    text = s.t("Not here", "Pas là"),
                     glyph = "CLOSE",
                     container = MaterialTheme.colorScheme.surface,
                     content = MaterialTheme.colorScheme.onSurface,
@@ -1666,6 +1705,7 @@ private fun laneGlyphType(direction: LaneDirection): Int = when (direction) {
  */
 @Composable
 private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
+    val s = LocalUiStrings.current
     val board = MaterialTheme.colorScheme.primary
     val onBoard = MaterialTheme.colorScheme.onPrimary
     val ink = MaterialTheme.colorScheme.outline
@@ -1730,7 +1770,7 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "THEN",
+                    text = s.t("THEN", "PUIS"),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 1.2.sp,
@@ -1798,7 +1838,7 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "· ${formatDistance(hud.remainingMeters)} · ETA $eta",
+                text = s.t("· ${formatDistance(hud.remainingMeters)} · ETA $eta", "· ${formatDistance(hud.remainingMeters)} · arrivée $eta"),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = dim,
@@ -1815,7 +1855,7 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
                     border = BorderStroke(1.5.dp, ink)
                 ) {
                     Text(
-                        text = "OFF ROUTE",
+                        text = s.t("OFF ROUTE", "HORS ITINÉRAIRE"),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = 0.6.sp,
@@ -1841,6 +1881,7 @@ private fun NavBanner(hud: NavHud, message: String?, onStop: () -> Unit) {
 /** "STOP" plate on the navigation board: onPrimary plate, ink outline, hard shadow, uppercase label. */
 @Composable
 private fun NavStopButton(onClick: () -> Unit) {
+    val s = LocalUiStrings.current
     val shape = RoundedCornerShape(8.dp)
     val ink = MaterialTheme.colorScheme.outline
     val fill = MaterialTheme.colorScheme.onPrimary
@@ -1870,7 +1911,7 @@ private fun NavStopButton(onClick: () -> Unit) {
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "STOP",
+                    text = s.t("STOP", "ARRÊTER"),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 0.6.sp,
@@ -1914,6 +1955,7 @@ private fun SpeedHud(
     etaText: String?,
     onSearch: (() -> Unit)?
 ) {
+    val s = LocalUiStrings.current
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         corner = RW.cardCorner,
@@ -1939,7 +1981,7 @@ private fun SpeedHud(
                 }
                 Text(
                     text = when {
-                        limitKmh == null -> "Speed limit unknown"
+                        limitKmh == null -> s.t("Speed limit unknown", "Limite inconnue")
                         limitRoad != null -> limitRoad
                         else -> ""
                     },
@@ -1952,7 +1994,7 @@ private fun SpeedHud(
             }
             if (overspeeding) {
                 Text(
-                    text = "OVER\nLIMIT",
+                    text = s.t("OVER\nLIMIT", "EXCÈS\nDE VITESSE"),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
                     color = LevelColors.RED,
@@ -1974,7 +2016,7 @@ private fun SpeedHud(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "ETA",
+                        text = s.t("ETA", "ARRIVÉE"),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = 1.4.sp,
@@ -1989,6 +2031,7 @@ private fun SpeedHud(
 /** Sign-blue "WHERE TO?" plate on the bottom dock: opens the route planner. */
 @Composable
 private fun DockSearchButton(onClick: () -> Unit) {
+    val s = LocalUiStrings.current
     val shape = RoundedCornerShape(8.dp)
     val ink = MaterialTheme.colorScheme.outline
     Box(modifier = Modifier) {
@@ -2020,7 +2063,7 @@ private fun DockSearchButton(onClick: () -> Unit) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "WHERE TO?",
+                    text = s.t("WHERE TO?", "OÙ ALLER ?"),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 0.6.sp
@@ -2091,6 +2134,7 @@ private fun ProximityPanel(
     onMute: (SabreAlert) -> Unit,
     onOpen: (SabreAlert) -> Unit
 ) {
+    val s = LocalUiStrings.current
     val nearest = states.firstOrNull() ?: return
     val alert = nearest.alert
     val levelColor = LevelColors.color(nearest.level)
@@ -2131,7 +2175,7 @@ private fun ProximityPanel(
                 Text(
                     text = alert.type.label +
                         (if (nearest.groupCount > 1) " ×${nearest.groupCount}" else "") +
-                        (if (muted) " (muted)" else ""),
+                        (if (muted) s.t(" (muted)", " (sourdine)") else ""),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -2143,7 +2187,7 @@ private fun ProximityPanel(
                     }
                 )
                 Text(
-                    text = "Nearby alerts ($total)",
+                    text = s.t("Nearby alerts ($total)", "Alertes à proximité ($total)"),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2163,7 +2207,10 @@ private fun ProximityPanel(
                 MuteAction(
                     container = MaterialTheme.colorScheme.surfaceContainerHighest,
                     content = MaterialTheme.colorScheme.onSurfaceVariant,
-                    description = "Mute this ${alert.type.label} until passed",
+                    description = s.t(
+                        "Mute this ${alert.type.label} until passed",
+                        "Mettre ${alert.type.label} en sourdine jusqu'au passage"
+                    ),
                     onClick = { onMute(alert) }
                 )
             }
@@ -2285,18 +2332,25 @@ private fun UpdateBanner(
     val downloading = state as? UpdateDownloadState.Downloading
     val ready = state as? UpdateDownloadState.Ready
     val failed = state as? UpdateDownloadState.Failed
+    val s = LocalUiStrings.current
     val subtitle = when {
         downloading != null -> {
             val fraction = downloading.fraction
             if (fraction >= 0f) {
-                "Downloading v${info.version}… ${(fraction * 100).roundToInt()}%"
+                s.t(
+                    "Downloading v${info.version}… ${(fraction * 100).roundToInt()}%",
+                    "Téléchargement de la v${info.version}… ${(fraction * 100).roundToInt()} %"
+                )
             } else {
-                "Downloading v${info.version}…"
+                s.t("Downloading v${info.version}…", "Téléchargement de la v${info.version}…")
             }
         }
-        ready != null -> "Downloaded — tap to install v${ready.version}"
-        failed != null -> "Download failed — tap to retry"
-        else -> "Tap to download & install v${info.version}"
+        ready != null -> s.t(
+            "Downloaded — tap to install v${ready.version}",
+            "Téléchargé — appuyez pour installer la v${ready.version}"
+        )
+        failed != null -> s.t("Download failed — tap to retry", "Échec du téléchargement — appuyez pour réessayer")
+        else -> s.t("Tap to download & install v${info.version}", "Appuyez pour télécharger et installer la v${info.version}")
     }
     val onClick: (() -> Unit)? = when {
         downloading != null -> null
@@ -2326,7 +2380,7 @@ private fun UpdateBanner(
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Update available: v${info.version}",
+                    text = s.t("Update available: v${info.version}", "Mise à jour disponible : v${info.version}"),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -2355,7 +2409,7 @@ private fun UpdateBanner(
             }
             Icon(
                 imageVector = Icons.Filled.Close,
-                contentDescription = "Dismiss update notice",
+                contentDescription = s.t("Dismiss update notice", "Ignorer l'avis de mise à jour"),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(20.dp)
@@ -2386,7 +2440,7 @@ private fun ignoringBatteryOptimizations(context: Context): Boolean = try {
  * live distance, street name, report age / reporter, confirmation (thumbs-up) count, source label
  * and the camera speed limit when known.
  */
-private fun alertCardInfo(alert: SabreAlert, driver: DriverLocation?): AlertCardInfo {
+private fun alertCardInfo(alert: SabreAlert, driver: DriverLocation?, s: UiStrings): AlertCardInfo {
     val now = System.currentTimeMillis()
     val distance = driver?.let {
         Geo.distanceMeters(LatLon(it.lat, it.lon), LatLon(alert.lat, alert.lon))
@@ -2404,8 +2458,12 @@ private fun alertCardInfo(alert: SabreAlert, driver: DriverLocation?): AlertCard
         sourceLabel = when (alert.origin) {
             SabreAlert.Origin.SABRE -> if (alert.source.isBlank()) "SABRE" else "${alert.source} · SABRE"
             SabreAlert.Origin.OFFICIAL_CSV ->
-                if (alert.type == AlertType.ZONE_CONTROL) "Official dataset" else "Official radar"
-            SabreAlert.Origin.LOCAL_REPORT -> "Your report"
+                if (alert.type == AlertType.ZONE_CONTROL) {
+                    s.t("Official dataset", "Jeu de données officiel")
+                } else {
+                    s.t("Official radar", "Radar officiel")
+                }
+            SabreAlert.Origin.LOCAL_REPORT -> s.t("Your report", "Votre signalement")
         },
         speedLimitKmh = alert.speedLimitKmh
     )
