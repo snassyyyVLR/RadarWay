@@ -1,11 +1,35 @@
-# RadarWay — summary (v0.26-hotfix-1)
+# RadarWay — summary (v0.26-hotfix-2)
 
-**Artifact (0.26-hotfix-1):** two editions, same code base —
-`dist/RadarWay-0.26-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.26-hotfix-1.apk` (the default **full** build) and
-`dist/RadarWay-0.26-hotfix-1-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.26-hotfix-1.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.26-hotfix-1` · versionCode 44 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26-hotfix-2):** two editions, same code base —
+`dist/RadarWay-0.26-hotfix-2-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26-hotfix-2.apk` (the default **full** build) and
+`dist/RadarWay-0.26-hotfix-2-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26-hotfix-2.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26-hotfix-2` · versionCode 45 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26-hotfix-2 — Android Auto service label/icon declared explicitly (launcher listing is gated by the installer, not the manifest)
+
+Hotfix on 0.26-hotfix-1:
+
+- **Android Auto declaration** — the manifest has carried everything Android Auto needs for a
+  navigation template app since 0.18: exported `CarAppService`
+  (`com.radarway.app.car.RadarWayCarAppService`) with the `androidx.car.app.CarAppService`
+  action + `androidx.car.app.category.NAVIGATION` category, `res/xml/automotive_app_desc.xml`
+  (`<uses name="template"/>`) referenced from `com.google.android.gms.car.application`,
+  `androidx.car.app.minCarApiLevel = 1`, `androidx.car.app.NAVIGATION_TEMPLATES` +
+  `androidx.car.app.ACCESS_SURFACE`, and the `app` + `app-projected` Car App Library
+  dependencies. This hotfix adds the explicit `android:label` and `android:icon` on the
+  service element (the host reads the launcher label/icon from there; it previously fell back
+  to the application's).
+- Why the app still does not show in Android Auto's "Customize launcher": Android Auto hides
+  **sideloaded** navigation-category apps. Two things are needed outside the app:
+  1. Android Auto developer settings → **Unknown sources** on (Version ×10 → ⋮ → Developer
+     settings);
+  2. the package must be recorded as installed by the Play Store — `adb install -r -i
+     com.android.vending <apk>` (or KingInstaller with the "Google installer"/root method on
+     HyperOS / Android 15+, or a root `pm install-create -i com.android.vending` session on
+     Android 17), then force-stop Android Auto so it rescans. An in-app update reinstalls
+     through the system installer and resets that record.
 
 ## v0.26-hotfix-1 — POI search works without SQLite R*Tree (route-corridor + name queries) · smaller Android Auto cursor
 

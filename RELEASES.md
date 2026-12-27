@@ -7,6 +7,29 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26-hotfix-2 — 2026-12-28 (Android Auto: service label/icon; launcher listing needs the Play installer record)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-hotfix-2-arm64-v8a.apk` (16 018 418 B, `5603A35D…8E95A492`) · `-armeabi-v7a.apk` (12 592 805 B, `6F90CDCB…CF2AD6B7`) · `-x86_64.apk` (16 604 621 B, `0ACFEBEE…EADCB17C`) · `-universal.apk` (52 880 308 B, `CAC63BCC…11B6DCD4`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-hotfix-2-legal-arm64-v8a.apk` (16 670 001 B, `3967E38F…3C42CA38`) · `-legal-armeabi-v7a.apk` (13 244 385 B, `7591FE49…CE198E2B`) · `-legal-x86_64.apk` (17 256 199 B, `732D1565…D970B7CA`) · `-legal-universal.apk` (53 531 884 B, `5EB083CF…B1411823`) |
+| Debug APKs | `dist/RadarWay-dev-0.26-hotfix-2.apk` (73 909 222 B, `13DA6EB0…464990AE`) · `dist/RadarWay-legal-dev-0.26-hotfix-2.apk` (74 692 995 B, `E421D7D1…AF55B1FD`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26-hotfix-2` · versionCode 45 · minSdk 23 · target/compileSdk 36 |
+| Tests | 884 unit tests (74 suites) per edition, 0 failed |
+
+- The Android Auto declaration was already complete since 0.18 (exported `CarAppService` with
+  `androidx.car.app.CarAppService` + `androidx.car.app.category.NAVIGATION`,
+  `res/xml/automotive_app_desc.xml` `<uses name="template"/>` via
+  `com.google.android.gms.car.application`, `androidx.car.app.minCarApiLevel = 1`,
+  `NAVIGATION_TEMPLATES` + `ACCESS_SURFACE`, `app`/`app-projected` libraries). This build adds
+  the explicit `android:label` and `android:icon` on the service element so the host reads the
+  launcher label/icon there.
+- Android Auto only lists **sideloaded** navigation apps when "Unknown sources" is on in its
+  developer settings AND the package is recorded as installed by the Play Store: `adb install -r
+  -i com.android.vending <apk>` (or KingInstaller "Google installer"/root on HyperOS /
+  Android 15+, or a root `pm install-create -i com.android.vending` session on Android 17),
+  then force-stop Android Auto so it rescans. An in-app update resets the installer record.
+
 ## 0.26-hotfix-1 — 2026-12-27 (POI search without SQLite R*Tree · smaller Android Auto cursor)
 
 | | |
