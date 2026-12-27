@@ -519,6 +519,28 @@ object PoiIndexQueries {
     }
 
     /**
+     * Fallback of [categoryAlongSql] for SQLite builds without the R*Tree module (the app probe
+     * in `SqlitePoiIndex` sees `no such module: rtree` there): same result set, matching the
+     * `route_boxes` temp table straight against the `pois(lat, lon)` index instead. The box
+     * comparison sits in the JOIN so the `?` placeholders stay in the same textual order as
+     * [categoryAlongSql] (the bind order must be identical).
+     *
+     * Bind order: `categoryCount` category ids, (if [withNameFilter]) the [likePattern] value,
+     * then `limit`.
+     */
+    fun categoryAlongBboxSql(categoryCount: Int, withNameFilter: Boolean): String {
+        val ids = categoryPlaceholders(categoryCount)
+        val name = if (withNameFilter) NAME_FILTER_CLAUSE else ""
+        return "SELECT DISTINCT $SELECT_COLUMNS " +
+            "FROM pois p " +
+            "JOIN route_boxes b ON p.lat >= b.min_lat AND p.lat <= b.max_lat " +
+            "AND p.lon >= b.min_lon AND p.lon <= b.max_lon " +
+            "JOIN poi_categories c ON c.poi_id = p.id " +
+            "WHERE c.category_id IN ($ids)$name " +
+            "LIMIT ?"
+    }
+
+    /**
      * Free-text search on folded name/brand/operator/address (`p.text_norm`) within one bounding
      * box, through `pois_rtree`.
      *
@@ -535,6 +557,18 @@ object PoiIndexQueries {
 
     /** See [SQL_SEARCH_BY_NAME]; always includes the LIKE clause and never a category join. */
     fun searchByNameSql(): String = SQL_SEARCH_BY_NAME
+
+    /**
+     * Fallback of [SQL_SEARCH_BY_NAME] for SQLite builds without the R*Tree module: same result
+     * set, scanning the `pois(lat, lon)` index for the bounding box. Same bind order (6
+     * placeholders: `minLat`, `maxLat`, `minLon`, `maxLon`, the LIKE pattern, `limit`).
+     */
+    const val SQL_SEARCH_BY_NAME_BBOX: String =
+        "SELECT $SELECT_COLUMNS " +
+            "FROM pois p " +
+            "WHERE $RANGE_CLAUSE " +
+            "AND p.text_norm LIKE ? ESCAPE '\\' " +
+            "LIMIT ?"
 
     /**
      * Candidates for [openingHoursNear]: POIs inside one bounding box whose whitelisted `tags`

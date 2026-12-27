@@ -272,6 +272,44 @@ class PoiIndexQueriesTest {
     }
 
     @Test
+    fun categoryAlongBboxSql_isTheRtreeFreeFallbackWithTheSameBindOrder() {
+        val plain = PoiIndexQueries.categoryAlongBboxSql(3, withNameFilter = false)
+        assertEquals(3 + 1, placeholders(plain))
+        assertTrue(plain.contains("route_boxes"))
+        assertFalse(plain.contains("pois_rtree"))
+        assertTrue(plain.contains("FROM pois p"))
+        assertTrue(plain.contains("JOIN route_boxes b ON p.lat >= b.min_lat"))
+        assertTrue(plain.contains("p.lat <= b.max_lat"))
+        assertTrue(plain.contains("p.lon >= b.min_lon"))
+        assertTrue(plain.contains("p.lon <= b.max_lon"))
+        assertTrue(plain.contains("category_id IN (?, ?, ?)"))
+        assertFalse(plain.contains("LIKE"))
+        assertTrue(plain.endsWith("LIMIT ?"))
+        // Same bind order as the rtree variant: no placeholder before the IN list, so the
+        // category ids are always bound first (coords are compared against route_boxes columns).
+        assertEquals(0, placeholders(plain.substringBefore("category_id IN")))
+        assertEquals(0, placeholders(PoiIndexQueries.categoryAlongSql(3, false).substringBefore("category_id IN")))
+
+        val filtered = PoiIndexQueries.categoryAlongBboxSql(3, withNameFilter = true)
+        assertEquals(3 + 1 + 1, placeholders(filtered))
+        assertTrue(filtered.contains("p.text_norm LIKE ? ESCAPE '\\'"))
+        assertFalse(filtered.contains("%"))
+    }
+
+    @Test
+    fun searchByNameBboxSql_isTheRtreeFreeFallback() {
+        val sql = PoiIndexQueries.SQL_SEARCH_BY_NAME_BBOX
+        assertEquals(4 + 1 + 1, placeholders(sql))
+        assertTrue(sql.contains("FROM pois p"))
+        assertFalse(sql.contains("pois_rtree"))
+        assertTrue(sql.contains("p.lat >= ? AND p.lat <= ? AND p.lon >= ? AND p.lon <= ?"))
+        assertTrue(sql.contains("p.text_norm LIKE ? ESCAPE '\\'"))
+        assertFalse(sql.contains("poi_categories"))
+        assertFalse(sql.contains("%"))
+        assertTrue(sql.endsWith("LIMIT ?"))
+    }
+
+    @Test
     fun searchByNameSql_shape() {
         val sql = PoiIndexQueries.searchByNameSql()
         assertEquals(PoiIndexQueries.SQL_SEARCH_BY_NAME, sql)
@@ -293,7 +331,10 @@ class PoiIndexQueriesTest {
             PoiIndexQueries.categoryBboxSql(5, true),
             PoiIndexQueries.categoryAlongSql(2, false),
             PoiIndexQueries.categoryAlongSql(5, true),
-            PoiIndexQueries.searchByNameSql()
+            PoiIndexQueries.categoryAlongBboxSql(2, false),
+            PoiIndexQueries.categoryAlongBboxSql(5, true),
+            PoiIndexQueries.searchByNameSql(),
+            PoiIndexQueries.SQL_SEARCH_BY_NAME_BBOX
         )
         val inList = Regex("IN \\(\\?(, \\?)*\\)")
         for (sql in sqls) {

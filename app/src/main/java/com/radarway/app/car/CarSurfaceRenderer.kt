@@ -134,7 +134,17 @@ class CarSurfaceRenderer(
 
     // -- overlays -----------------------------------------------------------------------------
 
+    /**
+     * Size reference for every overlay element: the SMALLER side of the surface. Head units are
+     * landscape (height = smaller side, as before); on a tall/portrait surface — an Android Auto
+     * surface on a phone screen — scaling by the height alone drew a giant cursor, speed sign and
+     * texts. With the smaller side the overlays keep the same proportion to the map snapshot's
+     * label size whatever the aspect ratio.
+     */
+    private fun unitPx(width: Int, height: Int): Float = minOf(width, height).toFloat()
+
     private fun drawOverlays(canvas: Canvas, proj: CarProjection, frame: CarMapFrame, width: Int, height: Int) {
+        val unit = unitPx(width, height)
         val route = frame.route
         if (route.size >= 2) {
             val path = Path()
@@ -150,12 +160,13 @@ class CarSurfaceRenderer(
         frame.maneuverPoint?.let { point ->
             val p = proj.project(point)
             if (proj.onScreen(p, 40f)) {
-                canvas.drawCircle(p.x, p.y, 14f, markerFill)
-                canvas.drawCircle(p.x, p.y, 14f, maneuverRing)
+                val mr = unit * 0.019f
+                canvas.drawCircle(p.x, p.y, mr, markerFill)
+                canvas.drawCircle(p.x, p.y, mr, maneuverRing)
             }
         }
 
-        val r = height * 0.016f
+        val r = unit * 0.016f
         for (m in frame.markers) {
             val p = proj.project(m.position)
             if (!proj.onScreen(p, r * 2f)) continue
@@ -171,7 +182,7 @@ class CarSurfaceRenderer(
         // Car cursor: an upward-pointing arrow at the anchor (the view is heading-up).
         val ax = proj.anchorX
         val ay = proj.anchorY
-        val c = height * 0.026f
+        val c = unit * 0.022f
         val cursor = Path()
         cursor.moveTo(ax, ay - c)
         cursor.lineTo(ax - c * 0.72f, ay + c * 0.85f)
@@ -184,7 +195,7 @@ class CarSurfaceRenderer(
 
     private fun drawSpeedSign(canvas: Canvas, frame: CarMapFrame, width: Int, height: Int) {
         val kmh = frame.speedLimitKmh ?: return
-        val radius = height * 0.062f
+        val radius = unitPx(width, height) * 0.062f
         val cx = radius + width * 0.03f
         val cy = height - radius - width * 0.03f
         canvas.drawCircle(cx, cy, radius, if (frame.overSpeed) overSpeedFill else signFill)
@@ -195,14 +206,14 @@ class CarSurfaceRenderer(
     }
 
     private fun drawAttribution(canvas: Canvas, width: Int, height: Int) {
-        chromeText.textSize = height * 0.026f
+        chromeText.textSize = unitPx(width, height) * 0.026f
         chromeText.textAlign = Paint.Align.RIGHT
         canvas.drawText("© OpenStreetMap", width - width * 0.02f, height - height * 0.02f, chromeText)
         chromeText.textAlign = Paint.Align.LEFT
     }
 
     private fun drawHint(canvas: Canvas, width: Int, height: Int, text: String) {
-        chromeText.textSize = height * 0.045f
+        chromeText.textSize = unitPx(width, height) * 0.045f
         chromeText.textAlign = Paint.Align.CENTER
         canvas.drawText(text, width / 2f, height * 0.5f, chromeText)
         chromeText.textAlign = Paint.Align.LEFT

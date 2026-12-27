@@ -57,7 +57,9 @@ class PlaceSearchTest {
         private val places: List<Place>,
         private val byFilter: Map<String, List<Place>> = emptyMap(),
         private val available: Boolean = true,
-        private val byName: List<Place> = emptyList()
+        private val byName: List<Place> = emptyList(),
+        /** When set, both category queries throw it (a broken index, e.g. missing SQLite rtree). */
+        private val failWith: Throwable? = null
     ) : PoiIndex {
         val categoryCalls = ArrayList<Triple<List<String>, LatLon, String?>>()
         val alongCalls = ArrayList<Triple<List<String>, List<LatLon>, String?>>()
@@ -71,6 +73,7 @@ class PlaceSearchTest {
             limit: Int
         ): List<Place> {
             categoryCalls += Triple(categoryIds, near, nameFilter)
+            failWith?.let { throw it }
             return byFilter[nameFilter] ?: if (nameFilter == null) places else emptyList()
         }
 
@@ -82,6 +85,7 @@ class PlaceSearchTest {
             limit: Int
         ): List<Place> {
             alongCalls += Triple(categoryIds, corridor, nameFilter)
+            failWith?.let { throw it }
             return byFilter[nameFilter] ?: if (nameFilter == null) places else emptyList()
         }
 
@@ -392,6 +396,55 @@ class PlaceSearchTest {
             assertEquals(listOf("fuel"), index.alongCalls[0].first)
             assertEquals(corridor, index.alongCalls[0].second)
             assertEquals(1, outcome.places.size)
+        }
+    }
+
+    @Test
+    fun failingIndexOnCorridorQuery_fallsBackToPhotonInsteadOfSurfacingTheError() {
+        runBlocking {
+            var photonCalls = 0
+            val photon = PhotonClient(get = {
+                photonCalls++
+                photonFixture
+            })
+            val index = FakeIndex(
+                emptyList(),
+                failWith = IllegalStateException("no such module: rtree (code 1 SQLITE_ERROR)")
+            )
+            val corridor = listOf(LatLon(48.30, 3.20), LatLon(48.36, 3.30))
+
+            val outcome = placeSearch(photon, index = index).search("station service", near = near, corridor = corridor)
+
+            assertEquals(1, index.alongCalls.size)
+            assertEquals(0, index.categoryCalls.size)
+            assertEquals(1, photonCalls)
+            assertTrue(outcome.places.any { it.name == "Sergines" })
+            assertTrue(outcome.anySourceSucceeded)
+            assertFalse(outcome.allSourcesFailed)
+        }
+    }
+
+    @Test
+    fun failingIndexOnCategoryQuery_retriesWithoutNameFilterThenFallsBack() {
+        runBlocking {
+            var photonCalls = 0
+            val photon = PhotonClient(get = {
+                photonCalls++
+                photonEmpty
+            })
+            val index = FakeIndex(
+                emptyList(),
+                failWith = IllegalStateException("no such module: rtree (code 1 SQLITE_ERROR)")
+            )
+            val outcome = placeSearch(photon, index = index).search("boulangerie Marie", near = near)
+
+            assertEquals(1, index.categoryCalls.size)
+            assertTrue(outcome.places.isEmpty())
+            assertTrue(photonCalls >= 1)
+            // The index did not answer and Photon returned nothing: reported as a failure, not
+            // as "nothing found".
+            assertFalse(outcome.anySourceSucceeded)
+            assertTrue(outcome.allSourcesFailed)
         }
     }
 

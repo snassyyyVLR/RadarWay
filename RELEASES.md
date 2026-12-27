@@ -7,6 +7,32 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26-hotfix-1 — 2026-12-27 (POI search without SQLite R*Tree · smaller Android Auto cursor)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-hotfix-1-arm64-v8a.apk` (16 018 415 B, `E2031BF5…FCD2B2B5`) · `-armeabi-v7a.apk` (12 592 809 B, `F0768412…B449BE0E`) · `-x86_64.apk` (16 604 614 B, `AC71A956…9C7A6E03`) · `-universal.apk` (52 880 303 B, `AFC14E08…0EFB5B5C`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-hotfix-1-legal-arm64-v8a.apk` (16 669 999 B, `36095BA0…25D9E3BC`) · `-legal-armeabi-v7a.apk` (13 244 383 B, `31A3ECBA…0C058AD2`) · `-legal-x86_64.apk` (17 256 188 B, `0E70731D…A399DEE5`) · `-legal-universal.apk` (53 531 882 B, `3AB99B8D…D20D5D5E`) |
+| Debug APKs | `dist/RadarWay-dev-0.26-hotfix-1.apk` (73 909 228 B, `83B4790D…30A7A97E`) · `dist/RadarWay-legal-dev-0.26-hotfix-1.apk` (74 692 992 B, `8228502F…C03FC578`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26-hotfix-1` · versionCode 44 · minSdk 23 · target/compileSdk 36 |
+| Tests | 884 unit tests (74 suites) per edition, 0 failed |
+
+- **POI search no longer crashes on phones whose SQLite lacks the R*Tree module**
+  (`no such module: rtree`): the route-corridor category query (`queryCategoryAlong`, any POI
+  search with a route already planned) and `searchByName` still joined `pois_rtree`. New
+  R*Tree-free variants with identical columns, result set and bind order —
+  `PoiIndexQueries.categoryAlongBboxSql` (category index → `pois`, `route_boxes` matched
+  against `pois(lat, lon)`) and `SQL_SEARCH_BY_NAME_BBOX` — are used when the open-time probe
+  found no R*Tree. Validated on the real index databases: same ids as the rtree join, ~40–60 ms.
+- **`PlaceSearch` treats a failing index call as "no answer"** and still falls back to Photon
+  (no raw SQL error in the search field; "Search failed — check your connection" only when
+  nothing answers).
+- **Android Auto cursor/sizes**: the car surface overlays were scaled by the surface height —
+  on a tall/portrait AA surface (phone-screen AA) the cursor, speed sign and texts came out
+  giant next to the snapshot's fixed-size labels. `CarSurfaceRenderer` now scales by the
+  smaller side of the surface (landscape head units unchanged) and the cursor is slightly
+  smaller (0.022 of that unit).
+
 ## 0.26 — 2026-12-26 (predictive control-hotspot heatmap, full edition · free-roam snap no longer predicts turns)
 
 | | |

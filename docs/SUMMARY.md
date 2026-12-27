@@ -1,11 +1,38 @@
-# RadarWay — summary (v0.26)
+# RadarWay — summary (v0.26-hotfix-1)
 
-**Artifact (0.26):** two editions, same code base —
-`dist/RadarWay-0.26-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.26.apk` (the default **full** build) and
-`dist/RadarWay-0.26-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.26.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.26` · versionCode 43 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26-hotfix-1):** two editions, same code base —
+`dist/RadarWay-0.26-hotfix-1-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26-hotfix-1.apk` (the default **full** build) and
+`dist/RadarWay-0.26-hotfix-1-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26-hotfix-1.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26-hotfix-1` · versionCode 44 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26-hotfix-1 — POI search works without SQLite R*Tree (route-corridor + name queries) · smaller Android Auto cursor
+
+Hotfix on 0.26 (bug fixes only):
+
+- **POI search crashed on phones whose SQLite has no R*Tree module** (`no such module: rtree`):
+  `SqlitePoiIndex` probes `pois_rtree` on open and sets `useRTree = false`, but only
+  `queryCategory` and `openingHoursNear` looked at that flag — the route-corridor query
+  (`queryCategoryAlong`, i.e. any POI category search with a route already planned) and
+  `searchByName` still ran SQL joining `pois_rtree`, which SQLite cannot even compile without
+  the module. New R*Tree-free variants with the same columns, result set and bind order:
+  `PoiIndexQueries.categoryAlongBboxSql` (drives from `poi_categories` → `pois`, matching the
+  `route_boxes` temp table against `pois(lat, lon)`) and `SQL_SEARCH_BY_NAME_BBOX`; both are
+  used when `useRTree` is false. Validated against the real index databases: the bbox variant
+  returns the same ids as the rtree join (and answered in ~40–60 ms).
+- **`PlaceSearch` never surfaces an index error**: an index call that throws counts as "no
+  answer" (not as a failure of the search) — the Photon fallback still runs, and when nothing
+  answers the UI reports "Search failed — check your connection" instead of dumping the SQL.
+  Tests: `PlaceSearchTest` (failing index with a corridor query / with a category query),
+  `PoiIndexQueriesTest` (the two R*Tree-free queries, bind order), plus a SQL validation run
+  against the real POI index databases.
+- **Android Auto cursor no longer huge**: the car surface overlays were scaled by the surface
+  HEIGHT; on a tall/portrait Android Auto surface (phone-screen AA) that drew a giant cursor,
+  speed sign and texts next to the snapshot's fixed-size labels. `CarSurfaceRenderer` now
+  scales every overlay (cursor, markers, manoeuvre ring, speed sign, attribution, hint) by the
+  SMALLER side of the surface (landscape head units: unchanged, height is the smaller side)
+  and the cursor is slightly smaller (0.022 instead of 0.026 of that unit).
 
 ## v0.26 — predictive control-hotspot heatmap (full) · free-roam snap no longer predicts turns
 

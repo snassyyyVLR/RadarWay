@@ -84,8 +84,15 @@ class SqlitePoiIndex private constructor(
                 val filter = folder(nameFilter)
                 if (filter != null) args += PoiIndexQueries.likePattern(filter)
                 args += limit.toString()
+                val sql = if (useRTree) {
+                    PoiIndexQueries.categoryAlongSql(ids.size, filter != null)
+                } else {
+                    // SQLite without the R*Tree module cannot even compile a query naming the
+                    // pois_rtree virtual table: join the boxes against pois directly.
+                    PoiIndexQueries.categoryAlongBboxSql(ids.size, filter != null)
+                }
                 val out = ArrayList<Row>()
-                db.rawQuery(PoiIndexQueries.categoryAlongSql(ids.size, filter != null), args.toTypedArray())
+                db.rawQuery(sql, args.toTypedArray())
                     .use { c -> while (c.moveToNext()) out += readRow(c) }
                 db.setTransactionSuccessful()
                 out
@@ -116,7 +123,12 @@ class SqlitePoiIndex private constructor(
             PoiIndexQueries.likePattern(needle), limit.toString()
         )
         val rows = lock.withLock {
-            db.rawQuery(PoiIndexQueries.searchByNameSql(), args).use { c ->
+            val sql = if (useRTree) {
+                PoiIndexQueries.searchByNameSql()
+            } else {
+                PoiIndexQueries.SQL_SEARCH_BY_NAME_BBOX
+            }
+            db.rawQuery(sql, args).use { c ->
                 val out = ArrayList<Row>()
                 while (c.moveToNext()) out += readRow(c)
                 out

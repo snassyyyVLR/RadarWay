@@ -88,7 +88,9 @@ class PlaceSearch(
      * Category query answered by the on-device index: distance filter and ordering happen inside
      * the index; [PlaceRanking.rank] keeps the display ordering consistent with the remote path.
      * A residual name filter that matches nothing is dropped once (the category alone still
-     * answers). When the index yields nothing, one Photon call is tried as a last resort.
+     * answers). An index call that throws (corrupt database, SQLite build without the R*Tree
+     * module, I/O error…) counts as "no places" and the search falls back to Photon instead of
+     * surfacing the SQL error. When nothing answers, one Photon call is tried as a last resort.
      */
     private suspend fun searchIndex(
         text: String,
@@ -103,20 +105,29 @@ class PlaceSearch(
         var queried = false
         var places: List<Place> = when {
             corridor.isNotEmpty() -> {
-                queried = true
-                index.queryCategoryAlong(ids, corridor, POI_CORRIDOR_RADIUS_M.toDouble(), intent.nameFilter, cap)
+                val answer = indexQuery {
+                    index.queryCategoryAlong(ids, corridor, POI_CORRIDOR_RADIUS_M.toDouble(), intent.nameFilter, cap)
+                }
+                queried = !answer.failed
+                answer.places
             }
             center != null -> {
-                queried = true
-                index.queryCategory(ids, center, POI_RADIUS_M.toDouble(), intent.nameFilter, cap)
+                val answer = indexQuery {
+                    index.queryCategory(ids, center, POI_RADIUS_M.toDouble(), intent.nameFilter, cap)
+                }
+                queried = !answer.failed
+                answer.places
             }
             else -> emptyList()
         }
         if (places.isEmpty() && queried && intent.nameFilter != null) {
             places = when {
-                corridor.isNotEmpty() ->
+                corridor.isNotEmpty() -> indexQuery {
                     index.queryCategoryAlong(ids, corridor, POI_CORRIDOR_RADIUS_M.toDouble(), null, cap)
-                center != null -> index.queryCategory(ids, center, POI_RADIUS_M.toDouble(), null, cap)
+                }.places
+                center != null -> indexQuery {
+                    index.queryCategory(ids, center, POI_RADIUS_M.toDouble(), null, cap)
+                }.places
                 else -> emptyList()
             }
         }
@@ -133,6 +144,21 @@ class PlaceSearch(
             anySourceSucceeded = queried || remote.places.isNotEmpty(),
             allSourcesFailed = !queried && remote.attempted && remote.places.isEmpty()
         )
+    }
+
+    /** Outcome of one index call: [failed] true when the index threw instead of answering. */
+    private class IndexAnswer(val places: List<Place>, val failed: Boolean)
+
+    /**
+     * Runs one on-device index call; an exception (SQLite error, corrupt file…) becomes an
+     * empty, failed answer so the remote fallback still runs. Cancellation is rethrown.
+     */
+    private suspend fun indexQuery(block: suspend () -> List<Place>): IndexAnswer = try {
+        IndexAnswer(block(), failed = false)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        IndexAnswer(emptyList(), failed = true)
     }
 
     /**
