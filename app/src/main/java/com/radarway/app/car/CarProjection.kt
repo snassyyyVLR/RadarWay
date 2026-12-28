@@ -70,6 +70,13 @@ data class CarProjection(
             return ln(world * cosLat / mpp) / ln(2.0)
         }
 
+        /** Metres per pixel of a Web-Mercator [zoom] at [latDeg] — the inverse of [zoomFor]. */
+        fun metersPerPixelForZoom(latDeg: Double, zoom: Double): Double {
+            val world = 40075016.686 / 512.0
+            val cosLat = cos(Math.toRadians(latDeg.coerceIn(-85.0, 85.0))).coerceAtLeast(0.02)
+            return world * cosLat / 2.0.pow(zoom)
+        }
+
         /**
          * Scale of the car map for a driving speed: the visible window ahead grows with speed
          * (about 8 seconds of travel plus a margin), clamped to 1.2 – 4.0 m per pixel.

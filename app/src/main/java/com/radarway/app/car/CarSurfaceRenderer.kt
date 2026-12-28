@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import com.radarway.app.core.LatLon
@@ -31,21 +33,37 @@ class CarSurfaceRenderer(
     private val onSnapshotReady: () -> Unit
 ) {
 
+    /** The exactly-specified view of the base map: the snapshot's camera and the overlay projection. */
+    private data class MapView(val center: LatLon, val headingDeg: Double, val zoom: Double) {
+        fun projection(width: Int, height: Int): CarProjection = CarProjection(
+            center = center,
+            headingDeg = headingDeg,
+            metersPerPixel = CarProjection.metersPerPixelForZoom(center.lat, zoom),
+            widthPx = width.toFloat(),
+            heightPx = height.toFloat()
+        )
+    }
+
     @Volatile
     private var snapshot: Bitmap? = null
+    @Volatile
     private var snapshotKey: String = ""
+    @Volatile
     private var inFlightKey: String? = null
     private var styleJson: String? = null
     private var styleFailed = false
 
+    /** MapLibre's MapSnapshotter only accepts being constructed and started on the main thread. */
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     fun draw(surface: Surface, width: Int, height: Int, frame: CarMapFrame) {
         if (width <= 0 || height <= 0 || !surface.isValid) return
         val position = frame.position
-        val mpp = CarProjection.metersPerPixelForSpeed(frame.speedMps)
-        val proj = position?.let {
-            CarProjection(it, frame.headingDeg, mpp, width.toFloat(), height.toFloat())
-        }
-        if (proj != null && position != null) ensureSnapshot(position, proj, width, height)
+        val view = position?.let { quantisedView(it, frame.headingDeg, frame.speedMps) }
+        if (view != null) ensureSnapshot(view, width, height)
+        // The overlays are projected with the SAME quantised centre / heading / zoom the snapshot
+        // is rendered with, so the route, the markers and the cursor sit exactly on the map.
+        val proj = view?.projection(width, height)
 
         val canvas: Canvas = try {
             surface.lockCanvas(null)
@@ -56,7 +74,7 @@ class CarSurfaceRenderer(
         try {
             canvas.drawColor(BACKGROUND)
             snapshot?.let { bmp -> if (!bmp.isRecycled) canvas.drawBitmap(bmp, 0f, 0f, null) }
-            if (proj != null) drawOverlays(canvas, proj, frame, width, height)
+            if (proj != null && position != null) drawOverlays(canvas, proj, frame, position, width, height)
             drawSpeedSign(canvas, frame, width, height)
             drawAttribution(canvas, width, height)
             if (frame.position == null) drawHint(canvas, width, height, com.radarway.app.ui.UiText.t("Waiting for GPS…", "En attente du GPS…"))
@@ -78,25 +96,50 @@ class CarSurfaceRenderer(
 
     // -- base map -----------------------------------------------------------------------------
 
-    private fun ensureSnapshot(center: LatLon, proj: CarProjection, width: Int, height: Int) {
-        // Quantise so tiny GPS jitter does not trigger a snapshot for every fix.
-        val qLat = Math.round(center.lat / SNAP_GRID_DEG) * SNAP_GRID_DEG
-        val qLon = Math.round(center.lon / SNAP_GRID_DEG) * SNAP_GRID_DEG
-        val qHead = Math.round(proj.headingDeg / SNAP_GRID_DEG_HEADING) * SNAP_GRID_DEG_HEADING
-        val zoom = CarProjection.zoomFor(qLat, proj.metersPerPixel)
-        val key = String.format(Locale.ROOT, "%.4f,%.4f,%.2f,%.0f,%dx%d", qLat, qLon, zoom, qHead, width, height)
+    /**
+     * Quantises the camera so a snapshot is only requested after ~45 m of travel, a 15° heading
+     * change or a quarter zoom level: GPS jitter and small speed changes never re-render the map.
+     */
+    private fun quantisedView(position: LatLon, headingDeg: Double, speedMps: Double?): MapView {
+        val qLat = Math.round(position.lat / SNAP_GRID_DEG) * SNAP_GRID_DEG
+        val qLon = Math.round(position.lon / SNAP_GRID_DEG) * SNAP_GRID_DEG
+        val qHead = Math.round(headingDeg / SNAP_GRID_DEG_HEADING) * SNAP_GRID_DEG_HEADING
+        val rawZoom = CarProjection.zoomFor(qLat, CarProjection.metersPerPixelForSpeed(speedMps))
+        val qZoom = Math.round(rawZoom / ZOOM_GRID) * ZOOM_GRID
+        return MapView(LatLon(qLat, qLon), qHead, qZoom)
+    }
+
+    private fun ensureSnapshot(view: MapView, width: Int, height: Int) {
+        val key = String.format(
+            Locale.ROOT, "%.5f,%.5f,%.2f,%.0f,%dx%d",
+            view.center.lat, view.center.lon, view.zoom, view.headingDeg, width, height
+        )
         if (key == snapshotKey || key == inFlightKey) return
-        val style = style() ?: return
         inFlightKey = key
+        // CarSurfaceRenderer.draw runs on the render worker, but MapLibre's MapSnapshotter
+        // enforces the main thread (ThreadUtils.checkThread -> "Mbgl-MapSnapshotter must be
+        // called from the main thread"): constructing or starting it here threw, the bitmap was
+        // never produced and the car map stayed on the background colour. Post it to the main
+        // looper; the bitmap swap calls back through onSnapshotReady.
+        mainHandler.post { startSnapshot(key, view, width, height) }
+    }
+
+    private fun startSnapshot(key: String, view: MapView, width: Int, height: Int) {
+        if (key != inFlightKey) return
+        val style = style()
+        if (style == null) {
+            inFlightKey = null
+            return
+        }
         try {
             val options = MapSnapshotter.Options(width, height)
                 .withStyleBuilder(org.maplibre.android.maps.Style.Builder().fromJson(style))
                 .withPixelRatio(1f)
                 .withCameraPosition(
                     CameraPosition.Builder()
-                        .target(LatLng(qLat, qLon))
-                        .zoom(zoom)
-                        .bearing(qHead)
+                        .target(LatLng(view.center.lat, view.center.lon))
+                        .zoom(view.zoom)
+                        .bearing(view.headingDeg)
                         .tilt(0.0)
                         .build()
                 )
@@ -109,7 +152,8 @@ class CarSurfaceRenderer(
                 }
                 inFlightKey = null
                 onSnapshotReady()
-            }, { _: String ->
+            }, { error: String ->
+                Log.w(TAG, "snapshot failed: $error")
                 inFlightKey = null
             })
         } catch (t: Throwable) {
@@ -143,7 +187,14 @@ class CarSurfaceRenderer(
      */
     private fun unitPx(width: Int, height: Int): Float = minOf(width, height).toFloat()
 
-    private fun drawOverlays(canvas: Canvas, proj: CarProjection, frame: CarMapFrame, width: Int, height: Int) {
+    private fun drawOverlays(
+        canvas: Canvas,
+        proj: CarProjection,
+        frame: CarMapFrame,
+        driver: LatLon,
+        width: Int,
+        height: Int
+    ) {
         val unit = unitPx(width, height)
         val route = frame.route
         if (route.size >= 2) {
@@ -179,10 +230,13 @@ class CarSurfaceRenderer(
             canvas.drawCircle(p.x, p.y, r, paint)
         }
 
-        // Car cursor: an upward-pointing arrow at the anchor (the view is heading-up).
-        val ax = proj.anchorX
-        val ay = proj.anchorY
-        val c = unit * 0.022f
+        // Car cursor: an upward-pointing arrow at the driver's projected position (the view is
+        // heading-up, centred on the quantised snapshot point — which is not always the same as
+        // the raw GPS point, so the cursor is projected like every other overlay).
+        val anchor = proj.project(driver)
+        val ax = anchor.x
+        val ay = anchor.y
+        val c = unit * 0.036f
         val cursor = Path()
         cursor.moveTo(ax, ay - c)
         cursor.lineTo(ax - c * 0.72f, ay + c * 0.85f)
@@ -193,16 +247,38 @@ class CarSurfaceRenderer(
         canvas.drawPath(cursor, cursorStroke)
     }
 
+    /**
+     * Bottom-left HUD, like the phone's dock: the speed-limit roundel and the current speed
+     * ("53 km/h"); the speed turns red while over the limit.
+     */
     private fun drawSpeedSign(canvas: Canvas, frame: CarMapFrame, width: Int, height: Int) {
-        val kmh = frame.speedLimitKmh ?: return
-        val radius = unitPx(width, height) * 0.062f
-        val cx = radius + width * 0.03f
-        val cy = height - radius - width * 0.03f
-        canvas.drawCircle(cx, cy, radius, if (frame.overSpeed) overSpeedFill else signFill)
-        canvas.drawCircle(cx, cy, radius, signRing)
-        signText.textSize = radius * 0.92f
-        signText.color = if (frame.overSpeed) Color.WHITE else SIGN_INK
-        canvas.drawText(kmh.toString(), cx, cy + signText.textSize * 0.34f, signText)
+        val unit = unitPx(width, height)
+        val radius = unit * 0.062f
+        val margin = unit * 0.03f
+        val cy = height - radius - margin
+        val cx = margin + radius
+        val kmh = frame.speedLimitKmh
+        var nextX = margin
+        if (kmh != null) {
+            canvas.drawCircle(cx, cy, radius, if (frame.overSpeed) overSpeedFill else signFill)
+            canvas.drawCircle(cx, cy, radius, signRing)
+            signText.textSize = radius * 0.92f
+            signText.color = if (frame.overSpeed) Color.WHITE else SIGN_INK
+            canvas.drawText(kmh.toString(), cx, cy + signText.textSize * 0.34f, signText)
+            nextX = cx + radius + margin * 0.8f
+        }
+        val speed = frame.speedMps
+            ?.takeIf { it.isFinite() && it >= 0.0 }
+            ?.let { Math.round(it * 3.6).toInt() }
+        if (speed != null) {
+            speedText.textSize = radius * 1.35f
+            speedText.color = if (frame.overSpeed) CAMERA else Color.WHITE
+            val label = speed.toString()
+            canvas.drawText(label, nextX, cy + speedText.textSize * 0.3f, speedText)
+            unitText.textSize = radius * 0.5f
+            unitText.color = Color.argb(200, 226, 232, 240)
+            canvas.drawText("km/h", nextX + speedText.measureText(label) + radius * 0.12f, cy + speedText.textSize * 0.3f, unitText)
+        }
     }
 
     private fun drawAttribution(canvas: Canvas, width: Int, height: Int) {
@@ -263,6 +339,15 @@ class CarSurfaceRenderer(
         typeface = Typeface.DEFAULT_BOLD
         color = SIGN_INK
     }
+    private val speedText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = Typeface.DEFAULT_BOLD
+        color = Color.WHITE
+    }
+    private val unitText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = Typeface.DEFAULT_BOLD
+    }
     private val chromeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(200, 226, 232, 240)
         typeface = Typeface.DEFAULT_BOLD
@@ -282,5 +367,8 @@ class CarSurfaceRenderer(
         /** Snapshot is refreshable only after ~45 m (latitude) / ~30 m (longitude at 48°). */
         const val SNAP_GRID_DEG = 0.0004
         const val SNAP_GRID_DEG_HEADING = 15.0
+
+        /** Zoom is quantised to a quarter level so small speed changes do not re-render the map. */
+        const val ZOOM_GRID = 0.25
     }
 }

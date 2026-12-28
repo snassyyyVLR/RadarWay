@@ -7,6 +7,32 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26-hotfix-3 — 2026-12-28 (Android Auto map renders: MapSnapshotter on the main thread · overlays aligned · phone-like speed dock)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-hotfix-3-arm64-v8a.apk` (16 018 415 B, `69C38451…B3C55B07`) · `-armeabi-v7a.apk` (12 592 803 B, `AE874E6E…188D9C5D`) · `-x86_64.apk` (16 604 614 B, `04194CDA…9C87BF46`) · `-universal.apk` (52 880 302 B, `1F68605E…390ED353`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-hotfix-3-legal-arm64-v8a.apk` (16 670 003 B, `3DA03D33…607A2DC6`) · `-legal-armeabi-v7a.apk` (13 244 389 B, `6BBE8BDF…3FD1362E`) · `-legal-x86_64.apk` (17 256 206 B, `2C038556…A74B024D`) · `-legal-universal.apk` (53 531 884 B, `E8BB5B77…684A1C5E`) |
+| Debug APKs | `dist/RadarWay-dev-0.26-hotfix-3.apk` (73 925 613 B, `5DA319B0…7E856EDC`) · `dist/RadarWay-legal-dev-0.26-hotfix-3.apk` (74 709 382 B, `5FEF2197…914D37E8`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26-hotfix-3` · versionCode 46 · minSdk 23 · target/compileSdk 36 |
+| Tests | 887 unit tests (75 suites) per edition, 0 failed |
+
+- **Android Auto map was black** because `MapSnapshotter` was constructed/started on the render
+  worker: its constructor and `start()` call `ThreadUtils.checkThread` and must be on the main
+  thread (MapLibre 13.8.0 bytecode), so it threw and no snapshot was ever produced. The request
+  is now posted to the main looper, snapshotter errors are logged, and the bitmap swap still
+  redraws the surface.
+- **Overlays were misaligned with the snapshot** (raw GPS centre/heading vs the quantised
+  snapshot camera: up to ~22 m and 7.5°): both now share the same quantised centre (0.0004°),
+  heading (15°) and zoom (0.25 step; `CarProjection.metersPerPixelForZoom`), and the cursor is
+  drawn at the projected GPS position. Zoom quantisation also stops small speed changes from
+  re-rendering the snapshot every second.
+- **Phone-like HUD**: bottom-left shows the speed-limit roundel and the current speed
+  (`53 km/h`, red over the limit); cursor back to a readable 0.036 × the smaller surface side
+  (the 0.022 of hotfix-2 left a ~29 px arrow on a 1280×720 head unit).
+- Android Auto only supports Car App Library templates + a drawn map surface (no arbitrary
+  phone UI), so the car screen mirrors the phone map on the surface inside the host template.
+
 ## 0.26-hotfix-2 — 2026-12-28 (Android Auto: service label/icon; launcher listing needs the Play installer record)
 
 | | |

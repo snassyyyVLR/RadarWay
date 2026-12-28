@@ -1,11 +1,38 @@
-# RadarWay — summary (v0.26-hotfix-2)
+# RadarWay — summary (v0.26-hotfix-3)
 
-**Artifact (0.26-hotfix-2):** two editions, same code base —
-`dist/RadarWay-0.26-hotfix-2-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.26-hotfix-2.apk` (the default **full** build) and
-`dist/RadarWay-0.26-hotfix-2-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.26-hotfix-2.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.26-hotfix-2` · versionCode 45 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26-hotfix-3):** two editions, same code base —
+`dist/RadarWay-0.26-hotfix-3-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26-hotfix-3.apk` (the default **full** build) and
+`dist/RadarWay-0.26-hotfix-3-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26-hotfix-3.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26-hotfix-3` · versionCode 46 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26-hotfix-3 — Android Auto map renders (MapSnapshotter on the main thread) · overlays aligned to the snapshot · phone-like speed dock + cursor size
+
+Hotfix on 0.26-hotfix-2 (Android Auto / Car App screen):
+
+- **The car map was black because the MapLibre snapshot was never created**:
+  `MapSnapshotter`'s constructor and `start()` call `ThreadUtils.checkThread("Mbgl-MapSnapshotter")`
+  (verified in the 13.8.0 bytecode) — they must run on the main thread — while
+  `CarSurfaceRenderer.draw()` runs on the render worker, so constructing the snapshotter threw
+  `IllegalStateException`, the catch swallowed it and the surface stayed on the background
+  colour (only the canvas overlays — cursor, speed sign, attribution — were visible).
+  `CarSurfaceRenderer` now posts the snapshot request to the main looper (`startSnapshot`),
+  logs snapshotter errors, and keeps the bitmap swap + redraw callback.
+- **Overlays align with the snapshot**: the snapshot camera is quantised (0.0004° ≈ 45 m,
+  15° heading, 0.25 zoom) so it is not re-rendered on every fix; the overlays used the raw GPS
+  centre/heading/zoom and drifted from the map (up to ~22 m and 7.5°). Both now use the same
+  quantised `MapView` (`CarProjection.metersPerPixelForZoom` = inverse of `zoomFor`), and the
+  cursor is drawn at the projected GPS position instead of a fixed anchor. Zoom quantisation
+  also stops small speed changes from requesting a snapshot every second.
+- **Phone-like HUD on the car surface**: bottom-left now shows the speed-limit roundel **and**
+  the current speed (`53 km/h`, red while over the limit), like the phone dock; cursor size
+  back up to a readable 0.036 × the smaller surface side (the 0.022 of the last hotfix left a
+  ~29 px arrow on a 1280×720 head unit).
+- Why not the exact phone UI: Android Auto only accepts Car App Library templates and a drawn
+  map surface (the old "draw your own interface" AA SDK is proprietary and unmaintained), so
+  the car screen mirrors the phone map on the surface (map, route, alerts, cursor, speed dock)
+  inside the host's NavigationTemplate chrome; the rest stays the host's UI by design.
 
 ## v0.26-hotfix-2 — Android Auto service label/icon declared explicitly (launcher listing is gated by the installer, not the manifest)
 
