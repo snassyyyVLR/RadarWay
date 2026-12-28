@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -329,9 +330,11 @@ class TtsSpeaker(context: Context, initialLanguageTag: String = "fr-FR") {
             languageAvailable = false
             _ready.value = false
             _voiceName.value = null
+            Log.w(TAG, "TextToSpeech init failed: status=$status (engine bind refused — check the TTS_SERVICE <queries> entry)")
             return
         }
         initOk = true
+        Log.i(TAG, "TextToSpeech initialised")
         applyLanguage(engine)
     }
 
@@ -349,6 +352,7 @@ class TtsSpeaker(context: Context, initialLanguageTag: String = "fr-FR") {
             voices = emptyList()
             _ready.value = false
             _voiceName.value = null
+            Log.w(TAG, "TextToSpeech: no voice for $languageTag (result=$languageResult)")
             return
         }
         languageAvailable = true
@@ -411,6 +415,7 @@ class TtsSpeaker(context: Context, initialLanguageTag: String = "fr-FR") {
     }
 
     companion object {
+        private const val TAG = "RadarWayTts"
         private const val SPEECH_RATE = 1.0f
         private const val SPEECH_PITCH = 1.0f
         private const val UTTERANCE_PREFIX = "radarway-"

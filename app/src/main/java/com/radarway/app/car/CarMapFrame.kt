@@ -1,12 +1,16 @@
 package com.radarway.app.car
 
+import com.radarway.app.audio.ProximityState
 import com.radarway.app.core.AlertCategory
+import com.radarway.app.core.AlertType
 import com.radarway.app.core.DriverLocation
 import com.radarway.app.core.LatLon
+import com.radarway.app.core.ProximityLevel
 import com.radarway.app.core.Radar
 import com.radarway.app.core.SabreAlert
 import com.radarway.app.drive.NavHud
 import com.radarway.app.nav.RouteOption
+import com.radarway.app.ui.UiText
 import kotlin.math.min
 
 /** Marker families drawn on the car map (camera = red, police = blue, hazard/other = orange). */
@@ -19,6 +23,15 @@ data class CarMarker(
     val distanceMeters: Double = Double.MAX_VALUE
 )
 
+/** The proximity alert shown in the car HUD banner (nearest alert inside the rings), or null. */
+data class CarAlert(
+    val kind: CarMarkerKind,
+    val title: String,
+    val position: LatLon,
+    val distanceMeters: Double,
+    val level: ProximityLevel
+)
+
 /** Everything the car map surface draws in one frame (built from engine state by [CarFrames]). */
 data class CarMapFrame(
     val position: LatLon? = null,
@@ -28,7 +41,20 @@ data class CarMapFrame(
     /** First route point still ahead of the car (points before it are drawn dimmed). */
     val routeStartIndex: Int = 0,
     val maneuverPoint: LatLon? = null,
+    /** Banner text: the next manoeuvre ("Turn right onto Rue X"), blank when not navigating. */
+    val instruction: String = "",
+    /** Distance to the end of the current step, NaN when not navigating. */
+    val distanceToManeuverMeters: Double = Double.NaN,
+    /** Valhalla type of [instruction] (drives the banner arrow). */
+    val maneuverType: Int = 0,
+    /** The manoeuvre after [instruction] (the "then" line), null when unknown. */
+    val nextInstruction: String? = null,
+    val nextManeuverType: Int = 0,
+    val remainingMeters: Double = Double.NaN,
+    val remainingSeconds: Double = Double.NaN,
+    val offRoute: Boolean = false,
     val markers: List<CarMarker> = emptyList(),
+    val alert: CarAlert? = null,
     val speedLimitKmh: Int? = null,
     val overSpeed: Boolean = false,
     val navigating: Boolean = false
@@ -37,8 +63,12 @@ data class CarMapFrame(
 /** Pure builders for the car map frame (no Android, unit-tested in `CarFramesTest`). */
 object CarFrames {
 
-    /** Cameras/alerts further than this from the car are left off the map. */
-    const val MARKER_HORIZON_METERS = 1_500.0
+    /**
+     * Cameras/alerts further than this from the car never reach the frame. The renderer culls
+     * the list to the visible viewport of the current camera, and a manually zoomed-out camera
+     * can see ~20 km around, so the horizon sits just above that.
+     */
+    const val MARKER_HORIZON_METERS = 20_000.0
 
     fun markerKind(category: AlertCategory): CarMarkerKind = when (category) {
         AlertCategory.CAMERA -> CarMarkerKind.CAMERA
@@ -57,7 +87,7 @@ object CarFrames {
         position: LatLon?,
         maxMeters: Double = MARKER_HORIZON_METERS
     ): List<CarMarker> {
-        val out = ArrayList<CarMarker>(radars.size + alerts.size)
+        val out = ArrayList<CarMarker>(min(radars.size + alerts.size, 512))
         for (r in radars) {
             val p = r.latLon
             val d = position?.let { CarProjection.distanceMeters(it, p) } ?: Double.MAX_VALUE
@@ -69,6 +99,29 @@ object CarFrames {
             if (position == null || d <= maxMeters) out += CarMarker(p, markerKind(a.category), d)
         }
         return out.sortedBy { it.distanceMeters }
+    }
+
+    /**
+     * HUD banner for the nearest proximity alert: camera vs police vs hazard, with the name the
+     * phone banner uses ("Radar fixe", "Radar signalé", "Police", hazard family) and the level
+     * ring colour.
+     */
+    fun alertOf(state: ProximityState?): CarAlert? {
+        val alert = state?.alert ?: return null
+        val kind = markerKind(alert.category)
+        val title = when {
+            alert.type == AlertType.ZONE_CONTROL -> UiText.t("Control zone", "Zone de contrôle")
+            alert.category == AlertCategory.CAMERA &&
+                alert.origin == SabreAlert.Origin.OFFICIAL_CSV -> UiText.t("Speed camera", "Radar fixe")
+            alert.category == AlertCategory.CAMERA -> UiText.t("Camera report", "Radar signalé")
+            alert.category == AlertCategory.POLICE -> UiText.t("Police", "Police")
+            alert.category == AlertCategory.ACCIDENT -> UiText.t("Accident", "Accident")
+            alert.category == AlertCategory.ROAD_HAZARD -> UiText.t("Road hazard", "Danger")
+            alert.category == AlertCategory.WEATHER -> UiText.t("Weather", "Météo")
+            alert.category == AlertCategory.TRAFFIC -> UiText.t("Traffic", "Circulation")
+            else -> UiText.t("Hazard", "Danger")
+        }
+        return CarAlert(kind, title, LatLon(alert.lat, alert.lon), state.distanceMeters, state.level)
     }
 
     /**
@@ -107,7 +160,8 @@ object CarFrames {
         alerts: List<SabreAlert>,
         speedLimitKmh: Int?,
         overSpeed: Boolean,
-        routeStartIndex: Int = 0
+        routeStartIndex: Int = 0,
+        proximityStates: List<ProximityState> = emptyList()
     ): CarMapFrame {
         val position = location?.let { LatLon(it.lat, it.lon) }
             ?.takeIf { it.lat.isFinite() && it.lon.isFinite() }
@@ -120,7 +174,16 @@ object CarFrames {
             route = route,
             routeStartIndex = start,
             maneuverPoint = hud?.maneuverPoint,
+            instruction = hud?.instruction?.trim().orEmpty(),
+            distanceToManeuverMeters = hud?.distanceToManeuverMeters ?: Double.NaN,
+            maneuverType = hud?.maneuverType ?: 0,
+            nextInstruction = hud?.nextInstruction?.trim()?.takeIf { it.isNotEmpty() },
+            nextManeuverType = hud?.nextManeuverType ?: 0,
+            remainingMeters = hud?.remainingMeters ?: Double.NaN,
+            remainingSeconds = hud?.remainingSeconds ?: Double.NaN,
+            offRoute = hud?.offRoute ?: false,
             markers = markers(radars, alerts, position),
+            alert = alertOf(proximityStates.firstOrNull()),
             speedLimitKmh = speedLimitKmh,
             overSpeed = overSpeed,
             navigating = option != null

@@ -10,6 +10,8 @@ import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
 import androidx.car.app.model.DateTimeWithZone
 import androidx.car.app.model.Template
 import androidx.car.app.model.Distance
@@ -79,6 +81,16 @@ class RadarWayCarScreen(
     private var surfaceHeight = 0
     private val redrawPending = AtomicBoolean(false)
 
+    /** User camera of the map surface: follow mode by default, manual after a pan/pinch. */
+    @Volatile
+    private var camera: CarCamera = CarCamera.FOLLOW
+
+    /** Surface area not covered by host chrome (null until the host reports one). */
+    @Volatile
+    private var stableArea: android.graphics.Rect? = null
+    @Volatile
+    private var visibleArea: android.graphics.Rect? = null
+
     @Volatile
     private var frame: CarMapFrame = CarMapFrame()
 
@@ -119,6 +131,57 @@ class RadarWayCarScreen(
                 surfaceHeight = 0
             }
         }
+
+        override fun onVisibleAreaChanged(visibleArea: android.graphics.Rect) {
+            this@RadarWayCarScreen.visibleArea = android.graphics.Rect(visibleArea)
+            scheduleRedraw()
+        }
+
+        override fun onStableAreaChanged(stableArea: android.graphics.Rect) {
+            this@RadarWayCarScreen.stableArea = android.graphics.Rect(stableArea)
+            scheduleRedraw()
+        }
+
+        /** Finger drag: pans the map (manual camera until tapped back or the car drives off). */
+        override fun onScroll(distanceX: Float, distanceY: Float) {
+            val view = currentView() ?: return
+            // Car App's scroll deltas are "distance scrolled": the map content moves by
+            // (-distanceX, -distanceY) (official car-samples SurfaceRenderer: postTranslate(-dX, -dY)).
+            camera = CarCamera.afterScroll(camera, view, -distanceX, -distanceY, frame.position)
+            scheduleRedraw()
+        }
+
+        /** Pinch zoom around the finger focus (a negative focus means unavailable: use the centre). */
+        override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
+            val view = currentView() ?: return
+            val area = stableArea ?: visibleArea
+            val fx = if (focusX >= 0f) focusX else (area?.exactCenterX() ?: (surfaceWidth / 2f))
+            val fy = if (focusY >= 0f) focusY else (area?.exactCenterY() ?: (surfaceHeight / 2f))
+            camera = CarCamera.afterScale(camera, view, fx, fy, scaleFactor, frame.position)
+            scheduleRedraw()
+        }
+
+        /** Tap on the map returns to the follow camera. */
+        override fun onClick(x: Float, y: Float) {
+            if (!camera.manual) return
+            camera = CarCamera.FOLLOW
+            scheduleRedraw()
+        }
+    }
+
+    /** The camera view currently drawn at the surface size, or null before the first surface/size. */
+    private fun currentView(): CarView? {
+        val w = surfaceWidth
+        val h = surfaceHeight
+        if (w <= 0 || h <= 0) return null
+        return CarView.resolve(
+            position = frame.position,
+            frameHeadingDeg = frame.headingDeg,
+            frameSpeedMps = frame.speedMps,
+            camera = camera,
+            widthPx = w.toFloat(),
+            heightPx = h.toFloat()
+        )
     }
 
     init {
@@ -148,6 +211,7 @@ class RadarWayCarScreen(
             scope.launch { eng.activeNav.collect { onEngineState() } }
             scope.launch { eng.radars.collect { onEngineState() } }
             scope.launch { eng.sabreAlerts.collect { onEngineState() } }
+            scope.launch { eng.proximityStates.collect { onEngineState() } }
             scope.launch { eng.speedLimit.collect { onEngineState() } }
             scope.launch { eng.overspeeding.collect { onEngineState() } }
             scope.launch { eng.settings.collect { onEngineState() } }
@@ -185,6 +249,8 @@ class RadarWayCarScreen(
             }
         } else if (!navigatingNow) {
             navigatingNow = true
+            // A new route always starts on the follow camera.
+            camera = CarCamera.FOLLOW
             runCatching { navigationManager?.navigationStarted() }
         }
 
@@ -196,9 +262,12 @@ class RadarWayCarScreen(
             alerts = eng.sabreAlerts.value,
             speedLimitKmh = eng.speedLimit.value?.limitKmh,
             overSpeed = eng.overspeeding.value,
-            routeStartIndex = routeStartIndex
+            routeStartIndex = routeStartIndex,
+            proximityStates = eng.proximityStates.value
         )
         routeStartIndex = frame.routeStartIndex
+        // A panned/pinched camera returns to the follow view once the car has driven away.
+        camera = CarCamera.autoRecentered(camera, frame.position)
 
         val key = templateSignature(eng, nav != null, hud)
         if (key != templateKey) {
@@ -285,6 +354,7 @@ class RadarWayCarScreen(
             return NavigationTemplate.Builder()
                 .setNavigationInfo(info)
                 .setActionStrip(strip)
+                .also { b -> mapActionStrip()?.let { b.setMapActionStrip(it) } }
                 .build()
         }
         if (hud == null) {
@@ -294,12 +364,17 @@ class RadarWayCarScreen(
             return NavigationTemplate.Builder()
                 .setNavigationInfo(info)
                 .setActionStrip(strip)
+                .also { b -> mapActionStrip()?.let { b.setMapActionStrip(it) } }
                 .build()
         }
         val builder = NavigationTemplate.Builder()
             .setNavigationInfo(routingInfo(hud))
-            .setDestinationTravelEstimate(travelEstimate(hud))
             .setActionStrip(strip)
+            .setPanModeListener { }
+        // The map action strip (with Action.PAN) is what makes the host forward drag / pinch /
+        // tap gestures to our SurfaceCallback; zoom and recenter buttons also give
+        // rotary-controller users a way to zoom.
+        mapActionStrip()?.let { builder.setMapActionStrip(it) }
         return builder.build()
     }
 
@@ -354,6 +429,48 @@ class RadarWayCarScreen(
     }
 
     // -- actions -------------------------------------------------------------------------------
+
+    /** Map action strip: Pan (required for gesture callbacks), zoom in/out, recenter. */
+    private fun mapActionStrip(): ActionStrip? {
+        val white = CarColor.createCustom(android.graphics.Color.WHITE, android.graphics.Color.BLACK)
+        fun zoomAction(icon: android.graphics.Bitmap, title: String, factor: Float): Action =
+            Action.Builder()
+                .setTitle(title)
+                .setIcon(CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(icon)).setTint(white).build())
+                .setOnClickListener {
+                    val view = currentView() ?: return@setOnClickListener
+                    camera = CarCamera.afterScale(camera, view, view.widthPx / 2f, view.heightPx / 2f, factor, frame.position)
+                    scheduleRedraw()
+                }
+                .build()
+        val recenter = Action.Builder()
+            .setTitle(UiText.t("Recenter", "Recentrer"))
+            .setIcon(
+                CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(CarIcons.recenter()))
+                    .setTint(white)
+                    .build()
+            )
+            .setOnClickListener {
+                camera = CarCamera.FOLLOW
+                scheduleRedraw()
+            }
+            .build()
+        return try {
+            ActionStrip.Builder()
+                .addAction(Action.PAN)
+                .addAction(zoomAction(CarIcons.zoomIn(), UiText.t("Zoom in", "Zoom avant"), 1.6f))
+                .addAction(zoomAction(CarIcons.zoomOut(), UiText.t("Zoom out", "Zoom arrière"), 1f / 1.6f))
+                .addAction(recenter)
+                .build()
+        } catch (t: Throwable) {
+            Log.w(TAG, "map action strip rejected, using Pan only", t)
+            try {
+                ActionStrip.Builder().addAction(Action.PAN).build()
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
 
     private fun stopAction(): Action = Action.Builder()
         .setTitle(UiText.t("Stop", "Arrêter"))
@@ -463,7 +580,7 @@ class RadarWayCarScreen(
             val h = surfaceHeight
             if (w <= 0 || h <= 0) return@launch
             try {
-                renderer.draw(target, w, h, frame)
+                renderer.draw(target, w, h, frame, camera, stableArea ?: visibleArea)
             } catch (t: Throwable) {
                 Log.w(TAG, "render failed", t)
             }

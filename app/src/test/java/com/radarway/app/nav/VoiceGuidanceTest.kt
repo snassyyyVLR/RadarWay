@@ -413,4 +413,21 @@ class VoiceGuidanceTest {
         assertEquals("", maneuverSentence(150.0, "   "))
         assertEquals("", maneuverSentence(Double.NaN, turnLeft))
     }
+
+    @Test
+    fun routeStartSentence_speaksDistanceAndRoundedDuration() {
+        assertEquals("Itinéraire : 8,5 kilomètres, 10 minutes.", routeStartSentence(8600.0, 600.0, "fr-FR"))
+        assertEquals("Route: 8.5 kilometers, 10 minutes.", routeStartSentence(8600.0, 600.0, "en-US"))
+        assertEquals("Itinéraire : 900 mètres, 1 minute.", routeStartSentence(900.0, 20.0, "fr-FR"))
+        assertEquals("Itinéraire : 12 kilomètres, 1 heure 5 minutes.", routeStartSentence(12000.0, 3900.0, "fr-FR"))
+        assertEquals("Route: 40 kilometers, 2 hours.", routeStartSentence(40000.0, 7200.0, "en-GB"))
+    }
+
+    @Test
+    fun routeStartSentence_rejectsUnusableInput() {
+        assertEquals("", routeStartSentence(0.0, 600.0, "fr-FR"))
+        assertEquals("", routeStartSentence(Double.NaN, 600.0, "fr-FR"))
+        assertEquals("", routeStartSentence(-10.0, 600.0, "fr-FR"))
+        assertEquals("", routeStartSentence(8600.0, 0.0, "fr-FR"))
+    }
 }

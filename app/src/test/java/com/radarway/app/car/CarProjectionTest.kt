@@ -54,4 +54,72 @@ class CarProjectionTest {
         assertEquals(2.5, CarProjection.metersPerPixelForSpeed(60.0), 1e-9)
         assertEquals(4.0, CarProjection.metersPerPixelForSpeed(200.0), 1e-9)
     }
+
+    @Test
+    fun centreFor_putsTheCarAtCarYFractionAndTheTargetAtTheScreenCentre() {
+        // The snapshot is rendered with its camera target at `centre`; the overlay projection
+        // must draw that same point at the screen centre and the car at CAR_Y_FRACTION, with
+        // the ~0.12 * height * mpp of road ahead visible above it.
+        val car = LatLon(48.6, 2.4)
+        val w = 1280f
+        val h = 720f
+        val mpp = 2.0
+        val centre = CarProjection.centreFor(car, headingDeg = 37.0, metersPerPixel = mpp, heightPx = h)
+        val proj = CarProjection(centre, 37.0, mpp, w, h)
+
+        val carPx = proj.project(car)
+        assertEquals(w / 2f, carPx.x, 0.5f)
+        assertEquals(h * CarProjection.CAR_Y_FRACTION.toFloat(), carPx.y, 0.5f)
+
+        val targetPx = proj.project(centre)
+        assertEquals(w / 2f, targetPx.x, 0.01f)
+        assertEquals(h / 2f, targetPx.y, 0.01f)
+
+        val ahead = CarProjection.distanceMeters(car, centre)
+        assertEquals((CarProjection.CAR_Y_FRACTION - 0.5) * h * mpp, ahead, 0.5)
+
+        // At the north-up heading the centre lies due north of the car; heading 90 due east.
+        val north = CarProjection.centreFor(car, 0.0, mpp, h)
+        assertTrue(north.lat > car.lat)
+        assertEquals(car.lon, north.lon, 1e-9)
+        val east = CarProjection.centreFor(car, 90.0, mpp, h)
+        assertEquals(car.lat, east.lat, 1e-9)
+        assertTrue(east.lon > car.lon)
+    }
+
+    @Test
+    fun panned_movesTheCameraOppositeToTheFinger() {
+        val c = LatLon(48.6, 2.4)
+        // Heading north: dragging right moves the map east, so the camera goes west.
+        val right = CarProjection.panned(c, dxPx = 100f, dyPx = 0f, headingDeg = 0.0, metersPerPixel = 2.0)
+        assertTrue(right.lon < c.lon)
+        assertEquals(c.lat, right.lat, 1e-9)
+        assertEquals(200.0, CarProjection.distanceMeters(c, right), 1.0)
+        // Heading north: dragging down moves the map south, so the camera goes north.
+        val down = CarProjection.panned(c, dxPx = 0f, dyPx = 100f, headingDeg = 0.0, metersPerPixel = 2.0)
+        assertTrue(down.lat > c.lat)
+        assertEquals(c.lon, down.lon, 1e-9)
+        // Heading east (90): screen-right is south, so dragging right moves the camera north.
+        val east = CarProjection.panned(c, dxPx = 100f, dyPx = 0f, headingDeg = 90.0, metersPerPixel = 2.0)
+        assertTrue(east.lat > c.lat)
+        assertEquals(c.lon, east.lon, 1e-6)
+    }
+
+    @Test
+    fun zoomedAround_keepsTheGroundPointUnderTheFingers() {
+        val c = LatLon(48.6, 2.4)
+        val w = 1280f
+        val h = 720f
+        val focusX = 300f
+        val focusY = 500f
+        val focusPoint = CarProjection.offsetMeters(
+            c, headingDeg = 30.0,
+            rightMeters = (focusX - w / 2f) * 2.0,
+            forwardMeters = -(focusY - h / 2f) * 2.0
+        )
+        val zoomed = CarProjection.zoomedAround(c, focusX, focusY, 2f, 30.0, 2.0, w, h)
+        val after = CarProjection(zoomed, 30.0, 1.0, w, h).project(focusPoint)
+        assertEquals(focusX, after.x, 0.75f)
+        assertEquals(focusY, after.y, 0.75f)
+    }
 }

@@ -91,6 +91,7 @@ import com.radarway.app.data.OfficialRadarParser
 import com.radarway.app.data.WeatherClient
 import com.radarway.app.data.WeatherSnapshot
 import com.radarway.app.nav.maneuverSentence
+import com.radarway.app.nav.routeStartSentence
 import com.radarway.app.nav.testSentence
 import com.radarway.app.sabre.AndroidPluginInventory
 import com.radarway.app.sabre.AndroidPluginLauncher
@@ -1809,6 +1810,7 @@ class DriveEngine(context: Context) {
             var offRouteTicks = 0
             var lastRerouteMs = 0L
             var lastAnnouncedStep = -1
+            var routeStartSpoken = false
             var lastClosureRerouteMs = 0L
             var lastClosureRerouteKeys = ""
             var lastClosureAttemptAt: LatLon? = null
@@ -1999,6 +2001,7 @@ class DriveEngine(context: Context) {
                                 val upcomingType = nextStep?.type ?: 0
                                 val stepChanged = progress.currentStepIndex != lastAnnouncedStep
                                 lastAnnouncedStep = progress.currentStepIndex
+                                var spokenThisTick = false
                                 if (stepChanged && upcomingInstruction.isNotBlank() &&
                                     progress.distanceToNextManeuverMeters > VoiceAnnouncer.DEFAULT_FAR_METERS &&
                                     !voiceSettings.voiceLessChatty
@@ -2008,7 +2011,10 @@ class DriveEngine(context: Context) {
                                         upcomingInstruction,
                                         voiceSettings.directionsLanguage.tag
                                     )
-                                    if (text.isNotBlank()) ttsSpeaker.speak(text)
+                                    if (text.isNotBlank()) {
+                                        ttsSpeaker.speak(text)
+                                        spokenThisTick = true
+                                    }
                                 }
                                 val cues = voiceAnnouncer.onProgress(
                                     stepIndex = progress.currentStepIndex,
@@ -2017,13 +2023,33 @@ class DriveEngine(context: Context) {
                                     maneuverType = upcomingType,
                                     lessChatty = voiceSettings.voiceLessChatty
                                 )
-                                for (cue in cues) ttsSpeaker.speak(cue.text)
+                                for (cue in cues) {
+                                    ttsSpeaker.speak(cue.text)
+                                    spokenThisTick = true
+                                }
+                                // Route start: when the first tick has nothing more urgent to say,
+                                // announce the total distance and duration (the "far" tier only
+                                // speaks from 450 m on, so a long first leg used to start silent).
+                                if (!routeStartSpoken) {
+                                    routeStartSpoken = true
+                                    if (!spokenThisTick && !voiceSettings.voiceLessChatty) {
+                                        val summary = routeStartSentence(
+                                            route.distanceMeters,
+                                            progress.remainingSeconds,
+                                            voiceSettings.directionsLanguage.tag
+                                        )
+                                        if (summary.isNotBlank()) ttsSpeaker.speak(summary)
+                                    }
+                                }
                             }
                         }
                     } else if (nav == null && _navHud.value != null) {
                         _navHud.value = null
                     }
-                    if (nav == null) lastAnnouncedStep = -1
+                    if (nav == null) {
+                        lastAnnouncedStep = -1
+                        routeStartSpoken = false
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {

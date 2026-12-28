@@ -31,6 +31,11 @@
          Generic handshake action + the WzSabre / SABRE Plus prefixed action and package
          (WzSabre 2.x only declares app.sabre.wzsabre.HANDSHAKE, not the generic one). -->
     <queries>
+        <!-- Android 11+ package visibility: without this intent query TextToSpeech cannot bind
+             to the installed TTS engine and voice guidance stays silent. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="app.sabre.HANDSHAKE" />
         </intent>

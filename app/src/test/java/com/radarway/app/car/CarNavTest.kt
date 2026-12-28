@@ -136,14 +136,14 @@ class CarNavTest {
 
     @Test
     fun project_centerIsTheAnchor() {
-        val p = CarProjection(LatLon(48.0, 3.0), 0.0, 1.0, 400f, 600f).project(LatLon(48.0, 3.0))
+        val p = CarProjection(LatLon(48.0, 3.0), 0.0, 1.0, 400f, 600f, CarProjection.CAR_Y_FRACTION).project(LatLon(48.0, 3.0))
         assertEquals(200f, p.x, 0.01f)
         assertEquals(372f, p.y, 0.01f) // 0.62 × 600
     }
 
     @Test
     fun project_northUpPointAheadIsAboveTheAnchor() {
-        val view = CarProjection(LatLon(48.0, 3.0), 0.0, 1.0, 400f, 600f)
+        val view = CarProjection(LatLon(48.0, 3.0), 0.0, 1.0, 400f, 600f, CarProjection.CAR_Y_FRACTION)
         val north = view.project(LatLon(48.0 + 100.0 / CarProjection.METERS_PER_DEG_LAT, 3.0))
         assertEquals(200f, north.x, 0.05f)
         assertEquals(372f - 100f, north.y, 0.05f)
@@ -152,7 +152,7 @@ class CarNavTest {
     @Test
     fun project_headingRotatesTheWorldSoTheHeadingPointsUp() {
         // Heading east: a point east is straight ahead, a point north is to the left.
-        val view = CarProjection(LatLon(48.0, 3.0), 90.0, 1.0, 400f, 600f)
+        val view = CarProjection(LatLon(48.0, 3.0), 90.0, 1.0, 400f, 600f, CarProjection.CAR_Y_FRACTION)
         val dLat = 100.0 / CarProjection.METERS_PER_DEG_LAT
         val east = view.project(LatLon(48.0, 3.0 + dLat / Math.cos(Math.toRadians(48.0))))
         assertEquals(200f, east.x, 0.05f)

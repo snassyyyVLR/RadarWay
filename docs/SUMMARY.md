@@ -1,11 +1,61 @@
-# RadarWay — summary (v0.26-hotfix-3)
+# RadarWay — summary (v0.26-hotfix-4)
 
-**Artifact (0.26-hotfix-3):** two editions, same code base —
-`dist/RadarWay-0.26-hotfix-3-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.26-hotfix-3.apk` (the default **full** build) and
-`dist/RadarWay-0.26-hotfix-3-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.26-hotfix-3.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.26-hotfix-3` · versionCode 46 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26-hotfix-4):** two editions, same code base —
+`dist/RadarWay-0.26-hotfix-4-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26-hotfix-4.apk` (the default **full** build) and
+`dist/RadarWay-0.26-hotfix-4-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26-hotfix-4.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26-hotfix-4` · versionCode 47 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26-hotfix-4 — Android Auto: own HUD on the map (turn card, ETA, alert banner, speed dock), viewport radar markers, TTS works again, pan / pinch zoom
+
+Hotfix on 0.26-hotfix-3, from the photos of the head unit in use:
+
+- Why the car screen still looked broken: on this head unit the host renders **no** navigation
+  card, no action strip and no lane guidance in navigation mode — its only chrome is the
+  destination travel-estimate card at the bottom-left. The app's overlays collided with that card
+  and with the MapLibre logo / attribution pill the snapshot itself drew in the bottom corners.
+  0.26-hotfix-4 draws the whole HUD on the surface inside the host's safe area
+  (`SurfaceCallback.onVisibleAreaChanged` / `onStableAreaChanged`), and the snapshot is requested
+  with `withLogo(false)` / `withAttribution(false)`:
+  - top-left **turn card**: manoeuvre arrow glyph (Valhalla type → `drawManeuverGlyph`), distance
+    ("350 m") and the instruction on up to two lines;
+  - top-right **ETA pill** ("18:56 · 8.6 km · 10 min") with a "then …" line for the next manoeuvre;
+  - bottom-left **alert banner** (red camera / blue police / orange hazard, glyph + title +
+    distance) from the nearest proximity state (`CarFrames.alertOf` → `CarAlert`), plus a
+    level-coloured ring around the alerting marker on the map;
+  - bottom-right **speed dock**: speed-limit roundel + current speed ("53 km/h", red while over
+    the limit), dark outline so it stays readable over bright roads;
+  - one small attribution line ("© OpenStreetMap · OpenFreeMap").
+  The template no longer passes `setDestinationTravelEstimate` (that host card covered the
+  bottom-left); the app's ETA pill replaces it.
+- **Map overlays were offset from the base map**: the snapshot camera target was the quantised
+  car position drawn at the screen centre, while `CarProjection` drew that point at 0.62 ×
+  height (a 12 % height vertical shift, ~155 m at 1.8 m/px). `CarProjection.centreFor` now puts
+  the camera target 0.12 × height × m/px ahead of the car, so the snapshot target sits at the
+  screen centre and the car at `CAR_Y_FRACTION`; `CarView` resolves one view for both.
+- **Radars / alerts were invisible on the map**: markers were filtered to 1.5 km around the car
+  (the nearest fixed radar to Évry is 1.8 km away) while the map shows 2–3 km. The frame now
+  carries everything within 20 km and the renderer draws what the viewport shows — camera = red
+  disc + lens, police = blue, hazard = orange + "!".
+- **TTS never spoke**: the manifest had no Android 11+ `<queries>` entry for
+  `android.intent.action.TTS_SERVICE`, so TextToSpeech could not bind to the phone's engine
+  (init failed → every `speak` was a no-op). Added, with init / language failure logging. A
+  route-start line is spoken when voice guidance is on — "Itinéraire : 8,5 kilomètres,
+  10 minutes." (`routeStartSentence`, 8 languages) — when the first tick has no more urgent cue.
+- **Map interaction**: `SurfaceCallback.onScroll` pans (Car App deltas are scroll distances:
+  content moves by −delta), `onScale` pinch-zooms around the focus clamped to 0.5–20 m/px,
+  `onClick` returns to the car, and the **map action strip** carries `Action.PAN` (required by
+  the host before it forwards any gesture) plus Zoom in / Zoom out / Recenter buttons (bitmap
+  icons in `car/CarIcons.kt`). Manual camera freezes centre / zoom / bearing; follow mode resumes
+  on Recenter, on a map tap, when a route starts, or once the car drove 150 m
+  (`CarCamera.autoRecentered`). Pinch-rotate is not part of the Car App surface API — the map
+  stays heading-up.
+- Route line: night blue (#6E9BFF) with a dark casing, widths scaled with the surface, a
+  destination disc at the last route point.
+- 14 new unit tests: `CarCameraTest`, `CarProjectionTest` (centreFor / panned / zoomedAround),
+  `CarFramesTest` (alert banner, HUD texts, 20 km horizon), `VoiceGuidanceTest`
+  (routeStartSentence) — 901 tests / 76 suites per edition, 0 failed.
 
 ## v0.26-hotfix-3 — Android Auto map renders (MapSnapshotter on the main thread) · overlays aligned to the snapshot · phone-like speed dock + cursor size
 

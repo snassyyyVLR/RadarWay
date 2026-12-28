@@ -13,9 +13,15 @@ import kotlin.math.sqrt
 data class ScreenPoint(val x: Float, val y: Float)
 
 /**
- * Head-up projection for the Car App map surface: the car sits at [anchorX]/[anchorY], its
- * heading points up, and the ground is scaled by [metersPerPixel] (equirectangular around the
- * car — accurate enough for the few hundred metres to a couple of kilometres the car map shows).
+ * Head-up projection of the car map surface: [center] is the ground point drawn at
+ * ([anchorX], [anchorY]), heading [headingDeg] points up, the ground is scaled by
+ * [metersPerPixel] (equirectangular around [center] — accurate enough for the few hundred
+ * metres to a couple of kilometres the car map shows).
+ *
+ * The MapLibre snapshot uses the same [center] as its camera target, so overlays and the base
+ * map share one origin: a follow camera computes [center] with [centreFor] (the car then sits
+ * at [CAR_Y_FRACTION]); a panned camera passes the user's centre with the default
+ * [CENTER_Y_FRACTION].
  *
  * Pure Kotlin (no Android types), unit-tested in `CarProjectionTest`.
  */
@@ -25,8 +31,12 @@ data class CarProjection(
     val metersPerPixel: Double,
     val widthPx: Float,
     val heightPx: Float,
-    /** Vertical position of the car as a fraction of the height (> 0.5 keeps more road ahead). */
-    val anchorYFraction: Double = 0.62
+    /**
+     * Vertical position of [center] as a fraction of the height. A follow camera passes
+     * [CAR_Y_FRACTION] and a centre computed by [centreFor], which puts the car itself at
+     * [CAR_Y_FRACTION] and leaves more road ahead; a manually panned camera keeps [CENTER_Y_FRACTION].
+     */
+    val anchorYFraction: Double = CENTER_Y_FRACTION
 ) {
     val anchorX: Float get() = widthPx * 0.5f
     val anchorY: Float get() = (heightPx * anchorYFraction).toFloat()
@@ -58,6 +68,82 @@ data class CarProjection(
 
     companion object {
         const val METERS_PER_DEG_LAT = 111_320.0
+
+        /** The camera target is drawn at the screen centre by default. */
+        const val CENTER_Y_FRACTION = 0.5
+
+        /** Where the car sits on the surface in follow mode (> 0.5 keeps more road ahead). */
+        const val CAR_Y_FRACTION = 0.62
+
+        /**
+         * Geo point drawn at the centre of the surface when [anchor] sits at [anchorYFraction]
+         * of the height, heading-up ([headingDeg] clockwise from north) and scaled by
+         * [metersPerPixel]. A follow camera uses this as its [center]; with the centre at the
+         * screen centre the anchor (the car) then lands exactly on [anchorYFraction].
+         */
+        fun centreFor(
+            anchor: LatLon,
+            headingDeg: Double,
+            metersPerPixel: Double,
+            heightPx: Float,
+            anchorYFraction: Double = CAR_Y_FRACTION
+        ): LatLon {
+            val aheadMeters = (anchorYFraction - CENTER_Y_FRACTION) * heightPx * metersPerPixel
+            return offsetMeters(anchor, headingDeg, rightMeters = 0.0, forwardMeters = aheadMeters)
+        }
+
+        /**
+         * Moves [point] on the ground by [rightMeters] to the right and [forwardMeters] ahead of
+         * the heading direction ([headingDeg] clockwise from north, equirectangular around the
+         * point — the same approximation [project] inverts).
+         */
+        fun offsetMeters(point: LatLon, headingDeg: Double, rightMeters: Double, forwardMeters: Double): LatLon {
+            val h = Math.toRadians(headingDeg)
+            val east = rightMeters * cos(h) + forwardMeters * sin(h)
+            val north = -rightMeters * sin(h) + forwardMeters * cos(h)
+            val lat = point.lat + north / METERS_PER_DEG_LAT
+            val cosLat = cos(Math.toRadians(point.lat)).coerceAtLeast(0.02)
+            val lon = point.lon + east / (METERS_PER_DEG_LAT * cosLat)
+            return LatLon(lat, lon)
+        }
+
+        /**
+         * A heading-up camera panned by a finger drag: the map content moves by ([dxPx], [dyPx])
+         * on screen (positive right / down), so the camera target moves by the opposite.
+         */
+        fun panned(centre: LatLon, dxPx: Float, dyPx: Float, headingDeg: Double, metersPerPixel: Double): LatLon =
+            offsetMeters(
+                centre,
+                headingDeg,
+                rightMeters = -dxPx * metersPerPixel,
+                forwardMeters = dyPx * metersPerPixel
+            )
+
+        /**
+         * Pinch-zoom around the finger focus: the ground point under ([focusX], [focusY]) stays
+         * under it while the scale changes to [metersPerPixel] / [scaleFactor].
+         */
+        fun zoomedAround(
+            centre: LatLon,
+            focusX: Float,
+            focusY: Float,
+            scaleFactor: Float,
+            headingDeg: Double,
+            metersPerPixel: Double,
+            widthPx: Float,
+            heightPx: Float
+        ): LatLon {
+            val factor = scaleFactor.takeIf { it.isFinite() && it > 0f }?.toDouble() ?: 1.0
+            val newMpp = metersPerPixel / factor
+            val dxPx = focusX - widthPx / 2f
+            val dyPx = focusY - heightPx / 2f
+            // The ground point under the focus, measured from the centre.
+            val right = dxPx * metersPerPixel
+            val forward = -dyPx * metersPerPixel
+            val focusPoint = offsetMeters(centre, headingDeg, right, forward)
+            // Same point, now drawn at its new distance from the centre.
+            return offsetMeters(focusPoint, headingDeg, -dxPx * newMpp, dyPx * newMpp)
+        }
 
         /**
          * Web-Mercator zoom for a [metersPerPixel] scale at [latDeg] (MapLibre uses 512 px

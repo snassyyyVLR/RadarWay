@@ -167,6 +167,12 @@ private data class SpeechWords(
     /** "In {d}, " prefix; {d} is the spoken distance. */
     val prefix: String,
     val arrival: String,
+    /** Route summary at the start of guidance: {d} = distance, {t} = duration. */
+    val routeStart: String = "Route: {d}, {t}.",
+    val minuteOne: String = "minute",
+    val minuteMany: String = "minutes",
+    val hourOne: String = "hour",
+    val hourMany: String = "hours",
     val metreMany: String,
     val kmOne: String,
     val kmMany: String,
@@ -178,6 +184,11 @@ private val SPEECH_WORDS: Map<String, SpeechWords> = mapOf(
     "fr" to SpeechWords(
         prefix = "Dans {d}, ",
         arrival = "Vous êtes arrivé à destination.",
+        routeStart = "Itinéraire : {d}, {t}.",
+        minuteOne = "minute",
+        minuteMany = "minutes",
+        hourOne = "heure",
+        hourMany = "heures",
         metreMany = "mètres",
         kmOne = "kilomètre",
         kmMany = "kilomètres",
@@ -196,6 +207,11 @@ private val SPEECH_WORDS: Map<String, SpeechWords> = mapOf(
     "de" to SpeechWords(
         prefix = "In {d}, ",
         arrival = "Sie haben Ihr Ziel erreicht.",
+        routeStart = "Route: {d}, {t}.",
+        minuteOne = "Minute",
+        minuteMany = "Minuten",
+        hourOne = "Stunde",
+        hourMany = "Stunden",
         metreMany = "Metern",
         kmOne = "Kilometer",
         kmMany = "Kilometern",
@@ -205,6 +221,11 @@ private val SPEECH_WORDS: Map<String, SpeechWords> = mapOf(
     "es" to SpeechWords(
         prefix = "En {d}, ",
         arrival = "Ha llegado a su destino.",
+        routeStart = "Ruta: {d}, {t}.",
+        minuteOne = "minuto",
+        minuteMany = "minutos",
+        hourOne = "hora",
+        hourMany = "horas",
         metreMany = "metros",
         kmOne = "kilómetro",
         kmMany = "kilómetros",
@@ -214,6 +235,11 @@ private val SPEECH_WORDS: Map<String, SpeechWords> = mapOf(
     "it" to SpeechWords(
         prefix = "Tra {d}, ",
         arrival = "Hai raggiunto la destinazione.",
+        routeStart = "Percorso: {d}, {t}.",
+        minuteOne = "minuto",
+        minuteMany = "minuti",
+        hourOne = "ora",
+        hourMany = "ore",
         metreMany = "metri",
         kmOne = "chilometro",
         kmMany = "chilometri",
@@ -223,6 +249,11 @@ private val SPEECH_WORDS: Map<String, SpeechWords> = mapOf(
     "pt" to SpeechWords(
         prefix = "Em {d}, ",
         arrival = "Chegou ao seu destino.",
+        routeStart = "Rota: {d}, {t}.",
+        minuteOne = "minuto",
+        minuteMany = "minutos",
+        hourOne = "hora",
+        hourMany = "horas",
         metreMany = "metros",
         kmOne = "quilómetro",
         kmMany = "quilómetros",
@@ -232,6 +263,11 @@ private val SPEECH_WORDS: Map<String, SpeechWords> = mapOf(
     "nl" to SpeechWords(
         prefix = "Over {d}, ",
         arrival = "U bent op uw bestemming aangekomen.",
+        routeStart = "Route: {d}, {t}.",
+        minuteOne = "minuut",
+        minuteMany = "minuten",
+        hourOne = "uur",
+        hourMany = "uur",
         metreMany = "meter",
         kmOne = "kilometer",
         kmMany = "kilometer",
@@ -241,6 +277,11 @@ private val SPEECH_WORDS: Map<String, SpeechWords> = mapOf(
     "pl" to SpeechWords(
         prefix = "Za {d}, ",
         arrival = "Dotarłeś do celu.",
+        routeStart = "Trasa: {d}, {t}.",
+        minuteOne = "minuta",
+        minuteMany = "minut",
+        hourOne = "godzina",
+        hourMany = "godziny",
         metreMany = "metrów",
         kmOne = "kilometr",
         kmMany = "kilometrów",
@@ -311,6 +352,31 @@ fun maneuverSentence(distanceMeters: Double?, instruction: String, language: Str
 
 /** Spoken once when the destination is reached, in [language]. */
 fun arrivalText(language: String = "fr-FR"): String = wordsFor(language).arrival
+
+/**
+ * Spoken route summary when guidance starts: the total distance and rounded duration, e.g.
+ * "Itinéraire : 8,6 kilomètres, 10 minutes." / "Route: 8.6 kilometers, 10 minutes."
+ * Returns "" when the distance is unusable (non-finite or not positive).
+ */
+fun routeStartSentence(distanceMeters: Double, durationSeconds: Double, language: String = "fr-FR"): String {
+    if (!distanceMeters.isFinite() || distanceMeters <= 0.0) return ""
+    val words = wordsFor(language)
+    val distance = spokenDistance(distanceMeters, language)
+    val totalMinutes = if (durationSeconds.isFinite() && durationSeconds > 0.0) {
+        (durationSeconds / 60.0).roundToInt().coerceAtLeast(1)
+    } else {
+        0
+    }
+    if (totalMinutes <= 0) return ""
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    val duration = when {
+        hours <= 0 -> "$minutes ${if (minutes == 1) words.minuteOne else words.minuteMany}"
+        minutes == 0 -> "$hours ${if (hours == 1) words.hourOne else words.hourMany}"
+        else -> "$hours ${if (hours == 1) words.hourOne else words.hourMany} $minutes ${if (minutes == 1) words.minuteOne else words.minuteMany}"
+    }
+    return words.routeStart.replace("{d}", distance).replace("{t}", duration)
+}
 
 /** Sample sentence for the "Test voice" button in Settings, in [language]. */
 fun testSentence(language: String = "fr-FR"): String = wordsFor(language).testSentence

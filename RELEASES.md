@@ -7,6 +7,39 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26-hotfix-4 — 2026-12-28 (Android Auto: own HUD on the map, viewport radar markers, TTS works again, pan / pinch zoom)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-hotfix-4-arm64-v8a.apk` (16 034 821 B, `A1B02A18…9CD5DD10`) · `dist/RadarWay-0.26-hotfix-4-armeabi-v7a.apk` (12 609 211 B, `60AFBD38…EBCB1BEE`) · `dist/RadarWay-0.26-hotfix-4-x86_64.apk` (16 621 022 B, `165E63DB…02E6BAD7`) · `dist/RadarWay-0.26-hotfix-4-universal.apk` (52 896 709 B, `D357C9B4…3FD1829C`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-hotfix-4-legal-arm64-v8a.apk` (16 686 414 B, `81381B7F…442DBD17`) · `dist/RadarWay-0.26-hotfix-4-legal-armeabi-v7a.apk` (13 260 788 B, `DF7CE005…4499F74F`) · `dist/RadarWay-0.26-hotfix-4-legal-x86_64.apk` (17 272 603 B, `3CAF801F…EA7E8EB8`) · `dist/RadarWay-0.26-hotfix-4-legal-universal.apk` (53 548 286 B, `8D60D6CA…0F96A4B1`) |
+| Debug APKs | `dist/RadarWay-dev-0.26-hotfix-4.apk` (73 942 017 B, `6188BA9A…6654C971`) · `dist/RadarWay-legal-dev-0.26-hotfix-4.apk` (74 725 795 B, `CF4D69CE…936B61FA`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26-hotfix-4` · versionCode 47 · minSdk 23 · target/compileSdk 36 |
+| Tests | 901 unit tests (76 suites) per edition, 0 failed |
+
+- **Own HUD on the surface** (the host renders no navigation card/action strip on this head
+  unit): top-left turn card (manoeuvre arrow, distance, instruction), top-right ETA pill + "then"
+  line, bottom-left proximity alert banner (camera / police / hazard), bottom-right speed-limit
+  roundel + speed ("53 km/h", red when over), small attribution line. Laid out in the host's safe
+  area and drawn after the snapshot with `withLogo(false)` / `withAttribution(false)` — the
+  MapLibre logo and the attribution pill no longer sit on top of the app's text. The host's
+  destination travel-estimate card is gone (our ETA pill replaces it).
+- **Overlays align with the base map**: the snapshot target is now the screen centre with the
+  car 0.12 × height ahead-adjust (was a 12 % vertical shift, ~155 m at 1.8 m/px).
+- **Radar / alert markers**: frame horizon 1.5 km → 20 km, renderer culls to the viewport (the
+  nearest fixed radar to Évry is 1.8 km away); distinct colours and glyphs, level ring around
+  the alerting marker.
+- **TTS**: added the Android 11+ `<queries>` entry for `android.intent.action.TTS_SERVICE`
+  (TextToSpeech could not bind to the engine → silent); init / language failures are logged; a
+  route-start sentence ("Itinéraire : 8,5 kilomètres, 10 minutes.") is spoken when voice
+  guidance is on and nothing more urgent is due on the first tick.
+- **Gestures**: pan (`onScroll`), pinch zoom (`onScale`, 0.5–20 m/px), tap to recenter
+  (`onClick`), map action strip with `Action.PAN` (mandatory for the host to forward gestures)
+  + Zoom in / Zoom out / Recenter; manual camera auto-recenters after 150 m of driving.
+- Route line recoloured for the night map; destination disc.
+- 14 new unit tests (901 total per edition). Superseded 0.26-hotfix-2/3 APKs removed from
+  `dist/` (still on their GitHub releases).
+
 ## 0.26-hotfix-3 — 2026-12-28 (Android Auto map renders: MapSnapshotter on the main thread · overlays aligned · phone-like speed dock)
 
 | | |
