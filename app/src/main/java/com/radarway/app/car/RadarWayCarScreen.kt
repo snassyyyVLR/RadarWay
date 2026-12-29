@@ -13,6 +13,8 @@ import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.DateTimeWithZone
+import androidx.car.app.model.Header
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Template
 import androidx.car.app.model.Distance
 import androidx.car.app.navigation.NavigationManager
@@ -330,7 +332,25 @@ class RadarWayCarScreen(
 
     // -- template ------------------------------------------------------------------------------
 
-    override fun onGetTemplate(): Template {
+    override fun onGetTemplate(): Template = try {
+        buildTemplate()
+    } catch (t: Throwable) {
+        // Anything thrown here (a template validation error included) is reported to the host as
+        // a failure response, and the head unit replaces the screen with "RadarWay has
+        // encountered an unexpected error". Fall back on a template that cannot fail.
+        Log.e(TAG, "template build failed", t)
+        MessageTemplate.Builder(UiText.t("Navigation unavailable", "Navigation indisponible"))
+            .setHeader(Header.Builder().setTitle(carContext.getString(R.string.app_name)).build())
+            .addAction(
+                Action.Builder()
+                    .setTitle(UiText.t("Stop", "Arrêter"))
+                    .setOnClickListener { engine?.stopNavigation() }
+                    .build()
+            )
+            .build()
+    }
+
+    private fun buildTemplate(): Template {
         val eng = engine
         val nav = eng?.activeNav?.value
         val hud = eng?.navHud?.value
@@ -354,7 +374,7 @@ class RadarWayCarScreen(
             return NavigationTemplate.Builder()
                 .setNavigationInfo(info)
                 .setActionStrip(strip)
-                .also { b -> mapActionStrip()?.let { b.setMapActionStrip(it) } }
+                .also { b -> withMapActionStrip(b) }
                 .build()
         }
         if (hud == null) {
@@ -364,7 +384,7 @@ class RadarWayCarScreen(
             return NavigationTemplate.Builder()
                 .setNavigationInfo(info)
                 .setActionStrip(strip)
-                .also { b -> mapActionStrip()?.let { b.setMapActionStrip(it) } }
+                .also { b -> withMapActionStrip(b) }
                 .build()
         }
         val builder = NavigationTemplate.Builder()
@@ -374,8 +394,23 @@ class RadarWayCarScreen(
         // The map action strip (with Action.PAN) is what makes the host forward drag / pinch /
         // tap gestures to our SurfaceCallback; zoom and recenter buttons also give
         // rotary-controller users a way to zoom.
-        mapActionStrip()?.let { builder.setMapActionStrip(it) }
+        withMapActionStrip(builder)
         return builder.build()
+    }
+
+    /**
+     * Adds the map action strip. `setMapActionStrip` validates the strip against the library's
+     * map constraints (no titled actions allowed) and throws on a violation, so the call is
+     * guarded: without the strip the map stays drawn, it only loses the side buttons.
+     */
+    private fun withMapActionStrip(builder: NavigationTemplate.Builder) {
+        val strip = try {
+            mapActionStrip()
+        } catch (t: Throwable) {
+            Log.w(TAG, "map action strip unavailable", t)
+            null
+        } ?: return
+        runCatching { builder.setMapActionStrip(strip) }.onFailure { Log.w(TAG, "map action strip rejected", it) }
     }
 
     private fun routingInfo(hud: NavHud): RoutingInfo {
@@ -430,46 +465,34 @@ class RadarWayCarScreen(
 
     // -- actions -------------------------------------------------------------------------------
 
-    /** Map action strip: Pan (required for gesture callbacks), zoom in/out, recenter. */
-    private fun mapActionStrip(): ActionStrip? {
+    /**
+     * Map action strip: Pan (required for gesture callbacks), zoom in/out, recenter. Icon-only
+     * actions: the library's map strip constraints allow no custom titles ([CarMapActions]).
+     */
+    private fun mapActionStrip(): ActionStrip {
         val white = CarColor.createCustom(android.graphics.Color.WHITE, android.graphics.Color.BLACK)
-        fun zoomAction(icon: android.graphics.Bitmap, title: String, factor: Float): Action =
-            Action.Builder()
-                .setTitle(title)
-                .setIcon(CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(icon)).setTint(white).build())
-                .setOnClickListener {
-                    val view = currentView() ?: return@setOnClickListener
-                    camera = CarCamera.afterScale(camera, view, view.widthPx / 2f, view.heightPx / 2f, factor, frame.position)
-                    scheduleRedraw()
-                }
+        fun icon(bitmap: android.graphics.Bitmap): CarIcon =
+            CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(bitmap))
+                .setTint(white)
                 .build()
-        val recenter = Action.Builder()
-            .setTitle(UiText.t("Recenter", "Recentrer"))
-            .setIcon(
-                CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(CarIcons.recenter()))
-                    .setTint(white)
-                    .build()
-            )
-            .setOnClickListener {
+        return CarMapActions.strip(
+            zoomIn = icon(CarIcons.zoomIn()),
+            zoomOut = icon(CarIcons.zoomOut()),
+            recenter = icon(CarIcons.recenter()),
+            onZoomIn = { zoomAround(1.6f) },
+            onZoomOut = { zoomAround(1f / 1.6f) },
+            onRecenter = {
                 camera = CarCamera.FOLLOW
                 scheduleRedraw()
             }
-            .build()
-        return try {
-            ActionStrip.Builder()
-                .addAction(Action.PAN)
-                .addAction(zoomAction(CarIcons.zoomIn(), UiText.t("Zoom in", "Zoom avant"), 1.6f))
-                .addAction(zoomAction(CarIcons.zoomOut(), UiText.t("Zoom out", "Zoom arrière"), 1f / 1.6f))
-                .addAction(recenter)
-                .build()
-        } catch (t: Throwable) {
-            Log.w(TAG, "map action strip rejected, using Pan only", t)
-            try {
-                ActionStrip.Builder().addAction(Action.PAN).build()
-            } catch (_: Throwable) {
-                null
-            }
-        }
+        )
+    }
+
+    /** Zoom button: scales around the centre of the surface, like a pinch there. */
+    private fun zoomAround(factor: Float) {
+        val view = currentView() ?: return
+        camera = CarCamera.afterScale(camera, view, view.widthPx / 2f, view.heightPx / 2f, factor, frame.position)
+        scheduleRedraw()
     }
 
     private fun stopAction(): Action = Action.Builder()

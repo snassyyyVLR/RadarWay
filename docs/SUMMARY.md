@@ -1,11 +1,40 @@
-# RadarWay — summary (v0.26-hotfix-4)
+# RadarWay — summary (v0.26-hotfix-5)
 
-**Artifact (0.26-hotfix-4):** two editions, same code base —
-`dist/RadarWay-0.26-hotfix-4-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.26-hotfix-4.apk` (the default **full** build) and
-`dist/RadarWay-0.26-hotfix-4-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.26-hotfix-4.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.26-hotfix-4` · versionCode 47 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26-hotfix-5):** two editions, same code base —
+`dist/RadarWay-0.26-hotfix-5-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26-hotfix-5.apk` (the default **full** build) and
+`dist/RadarWay-0.26-hotfix-5-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26-hotfix-5.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26-hotfix-5` · versionCode 48 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26-hotfix-5 — Android Auto crash: the map action strip carried titles the Car App Library
+does not allow ("RadarWay has encountered an unexpected error")
+
+Hotfix on 0.26-hotfix-4. The head unit was not drawing a broken map: the host's own error
+screen ("RadarWay has encountered an unexpected error", Exit) was on screen — the phone-side
+car app answered the template request with a failure.
+
+- **Cause**: 0.26-hotfix-4 added `NavigationTemplate.Builder.setMapActionStrip(...)` with
+  `Action.PAN` + Zoom in / Zoom out / Recenter actions that had **titles**.
+  `setMapActionStrip` validates the strip against
+  `ActionsConstraints.ACTIONS_CONSTRAINTS_MAP`, which allows 4 actions and **zero actions with
+  a custom title** (`maxCustomTitles = 0`, inherited from the conservative constraints). The
+  first titled action throws `IllegalArgumentException("Action list exceeded max number of 0
+  actions with custom titles")`; out of `onGetTemplate()` the library turns any exception into
+  a `FailureResponse` for the host, which is what the head unit showed. `ActionStrip.Builder
+  .addAction` only checks text length, so the throw came at `setMapActionStrip`, outside the
+  old `try/catch` that wrapped the strip builder.
+  Verified against the app's own `androidx.car.app:app:1.7.0` classes with a JVM probe
+  (`new ActionsConstraints.ACTIONS_CONSTRAINTS_MAP.validateOrThrow(PAN + 3 titled actions)`
+  → that exact message; `PAN` alone → OK; `maxCustomTitles=0` for the map constraints).
+- **Fix**: the map strip is built by the new `car/CarMapActions` with **icon-only** actions
+  (Pan, Zoom in, Zoom out, Recenter — the same icons as before, no titles). `withMapActionStrip`
+  now guards `setMapActionStrip` (a rejected strip is logged and dropped, the map stays), and
+  `onGetTemplate()` itself is wrapped: any failure there falls back to a plain
+  `MessageTemplate` instead of handing the host a failure response.
+- 2 new unit tests in `CarMapActionsTest` (a titled action in the map strip is rejected by the
+  library; the strip `CarMapActions.strip(...)` builds has no titles and passes `setMapActionStrip`)
+  — 903 tests / 77 suites per edition, 0 failed.
 
 ## v0.26-hotfix-4 — Android Auto: own HUD on the map (turn card, ETA, alert banner, speed dock), viewport radar markers, TTS works again, pan / pinch zoom
 

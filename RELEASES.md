@@ -7,6 +7,27 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26-hotfix-5 — 2026-12-29 (Android Auto crash fix: the map action strip must be icon-only)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-hotfix-5-arm64-v8a.apk` (16 034 837 B, `EFA3D022…7ACA9996`) · `dist/RadarWay-0.26-hotfix-5-armeabi-v7a.apk` (12 609 221 B, `CDD9371D…A5294FF5`) · `dist/RadarWay-0.26-hotfix-5-x86_64.apk` (16 621 043 B, `43659872…846CA698`) · `dist/RadarWay-0.26-hotfix-5-universal.apk` (52 896 719 B, `FF5575E3…4FD05E3C`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-hotfix-5-legal-arm64-v8a.apk` (16 686 417 B, `D79CC49E…B484D11B`) · `dist/RadarWay-0.26-hotfix-5-legal-armeabi-v7a.apk` (13 260 802 B, `F0791683…0883BF9F`) · `dist/RadarWay-0.26-hotfix-5-legal-x86_64.apk` (17 272 609 B, `E30F120C…FC67616C`) · `dist/RadarWay-0.26-hotfix-5-legal-universal.apk` (53 548 302 B, `73FAE7C7…B7D790D8`) |
+| Debug APKs | `dist/RadarWay-dev-0.26-hotfix-5.apk` (73 942 013 B, `DD668649…C1978DEF`) · `dist/RadarWay-legal-dev-0.26-hotfix-5.apk` (74 725 793 B, `6DFD2E24…A5D9403E`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26-hotfix-5` · versionCode 48 · minSdk 23 · target/compileSdk 36 |
+| Tests | 903 unit tests (77 suites) per edition, 0 failed |
+
+- **The Android Auto crash of 0.26-hotfix-4**: the head unit showed "RadarWay has encountered
+  an unexpected error" because `setMapActionStrip` threw. The Car App Library validates the map
+  action strip against `ActionsConstraints.ACTIONS_CONSTRAINTS_MAP` — 4 actions max and
+  **no custom titles** (`maxCustomTitles = 0`) — and hotfix-4 gave Zoom in / Zoom out /
+  Recenter titles: `IllegalArgumentException("Action list exceeded max number of 0 actions with
+  custom titles")` out of `onGetTemplate()` → failure response → host error screen.
+- The map strip is now icon-only (`car/CarMapActions`), `setMapActionStrip` is guarded, and
+  `onGetTemplate()` falls back to a plain `MessageTemplate` on any failure instead of failing
+  the host request. 2 new unit tests (`CarMapActionsTest`).
+- Superseded 0.26-hotfix-4 APKs removed from `dist/` (still on their GitHub release).
+
 ## 0.26-hotfix-4 — 2026-12-28 (Android Auto: own HUD on the map, viewport radar markers, TTS works again, pan / pinch zoom)
 
 | | |
