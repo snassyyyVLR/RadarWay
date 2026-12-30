@@ -208,6 +208,26 @@ class CarFramesTest {
     }
 
     @Test
+    fun build_carriesTheDirectionsConnectorTrafficAndFuelLayers() {
+        val segment = com.radarway.app.core.TrafficSegment(
+            listOf(LatLon(48.0, 3.0), LatLon(48.001, 3.0)),
+            com.radarway.app.core.TrafficLevel.SLOW,
+            0.5
+        )
+        val fuel = CarFuelMarker(LatLon(48.002, 3.001), "Gazole 1.879", com.radarway.app.core.FuelType.GAZOLE, 1.879)
+        val frame = CarFrames.build(
+            location = DriverLocation(48.0, 3.0, headingDeg = 0.0, speedMps = 5f, altitudeM = null, accuracyM = 5f, timestampMs = 0L),
+            hud = null, option = null, radars = emptyList(), alerts = emptyList(),
+            speedLimitKmh = null, overSpeed = false,
+            thenLabel = CarNav.thenWord("fr"), traffic = listOf(segment), fuel = listOf(fuel)
+        )
+        assertEquals("puis", frame.thenLabel)
+        assertEquals(1, frame.traffic.size)
+        assertEquals(1, frame.fuel.size)
+        assertEquals("Gazole 1.879", frame.fuel[0].label)
+    }
+
+    @Test
     fun markerCache_reusesTheSelectionUntilListsOrCellChange() {
         val cache = CarMarkerCache()
         val radars = listOf(radar(48.6295, 2.441), radar(48.95, 2.441)) // near + ~35 km away

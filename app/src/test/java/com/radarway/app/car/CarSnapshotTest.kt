@@ -110,6 +110,58 @@ class CarSnapshotTest {
     }
 
     @Test
+    fun manualCamera_getsABiggerOverscanAndPrefetchesBeforeRunningOut() {
+        val v = view()
+        val follow = CarSnapshots.specFor(v, 1920, 1080, manual = false)
+        val manual = CarSnapshots.specFor(v, 1920, 1080, manual = true)
+        assertTrue(manual.widthPx > follow.widthPx)
+
+        assertFalse(CarSnapshots.needsRefresh(manual, v, 1920, 1080, manual = true))
+        assertFalse(CarSnapshots.prefetchDue(manual, v, 1920, 1080, manual = true))
+
+        // Dragged 350 px: still covered by the 0.38 overscan margin, but close to the edge.
+        val dragged = v.copy(
+            centre = CarProjection.panned(v.centre, 350f, 0f, v.bearingDeg, v.metersPerPixel)
+        )
+        assertFalse(CarSnapshots.needsRefresh(manual, dragged, 1920, 1080, manual = true))
+        assertTrue(CarSnapshots.prefetchDue(manual, dragged, 1920, 1080, manual = true))
+
+        // Dragged 500 px: out of the snapshot, an urgent refresh is needed.
+        val out = v.copy(
+            centre = CarProjection.panned(v.centre, 500f, 0f, v.bearingDeg, v.metersPerPixel)
+        )
+        assertTrue(CarSnapshots.needsRefresh(manual, out, 1920, 1080, manual = true))
+        assertFalse(CarSnapshots.prefetchDue(manual, out, 1920, 1080, manual = true))
+
+        // Switching to the manual camera uses a bigger logical area: one refresh is expected.
+        assertTrue(CarSnapshots.needsRefresh(follow, v, 1920, 1080, manual = true))
+    }
+
+    @Test
+    fun transformAndCoverage_followTheVisibleAreaAnchor() {
+        val w = 2320
+        val h = 1358
+        val win = CarBox(1200f, 100f, 2280f, 900f)
+        val v = CarView(
+            centre = CarProjection.centreFor(car, 30.0, 2.0, win.height, CarProjection.CAR_Y_FRACTION),
+            bearingDeg = 30.0,
+            metersPerPixel = 2.0,
+            widthPx = w.toFloat(),
+            heightPx = h.toFloat(),
+            viewport = win
+        )
+        val spec = CarSnapshots.specFor(v, w, h)
+        assertTrue(CarSnapshots.covers(spec, v, w, h))
+        assertFalse(CarSnapshots.needsRefresh(spec, v, w, h))
+        val carPx = v.projection().project(car)
+        assertEquals(win.centerX, carPx.x, 0.5f)
+        assertEquals(win.top + win.height * 0.62f, carPx.y, 0.5f)
+        val t = CarSnapshots.transform(spec, v, w, h)
+        assertEquals(win.centerX, t.anchorX, 0.5f)
+        assertEquals(win.centerY, t.anchorY, 0.5f)
+    }
+
+    @Test
     fun transform_ofTheSameViewIsAnIdentityAtTheScreenCentre() {
         val w = 1920
         val h = 1080

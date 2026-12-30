@@ -106,6 +106,49 @@ class CarProjectionTest {
     }
 
     @Test
+    fun viewport_anchorsTheCarInTheVisibleArea() {
+        val car = LatLon(48.6, 2.4)
+        // Multi-view small landscape surface 720x400: cursor centred, 62 % down.
+        val land = CarView.resolve(
+            car, 0.0, null, CarCamera.FOLLOW, 720f, 400f, viewport = CarBox(0f, 0f, 720f, 400f)
+        )!!
+        val lp = land.projection().project(car)
+        assertEquals(360f, lp.x, 0.5f)
+        assertEquals(0.62f * 400f, lp.y, 0.5f)
+
+        // Portrait split 400x720.
+        val port = CarView.resolve(
+            car, 90.0, null, CarCamera.FOLLOW, 400f, 720f, viewport = CarBox(0f, 0f, 400f, 720f)
+        )!!
+        val pp = port.projection().project(car)
+        assertEquals(200f, pp.x, 0.5f)
+        assertEquals(0.62f * 720f, pp.y, 0.5f)
+
+        // Multi-view window offset inside a full-display surface: the car centres in the window.
+        val win = CarBox(1160f, 80f, 2320f, 759f)
+        val off = CarView.resolve(car, 10.0, null, CarCamera.FOLLOW, 2320f, 1358f, viewport = win)!!
+        val op = off.projection().project(car)
+        assertEquals(win.centerX, op.x, 0.5f)
+        assertEquals(win.top + win.height * 0.62f, op.y, 0.5f)
+
+        // Without a viewport the whole surface is used (unchanged behaviour).
+        val full = CarView.resolve(car, 0.0, null, CarCamera.FOLLOW, 720f, 400f)!!
+        assertEquals(360f, full.projection().project(car).x, 0.5f)
+        assertEquals(0.62f * 400f, full.projection().project(car).y, 0.5f)
+    }
+
+    @Test
+    fun projection_withViewport_drawsTheCentreAtTheVisibleCentre() {
+        val box = CarBox(100f, 50f, 500f, 450f)
+        val proj = CarProjection(center, 0.0, 2.0, 800f, 600f, viewport = box)
+        assertEquals(300f, proj.anchorX, 0.01f)
+        assertEquals(250f, proj.anchorY, 0.01f)
+        val p = proj.project(center)
+        assertEquals(300f, p.x, 0.01f)
+        assertEquals(250f, p.y, 0.01f)
+    }
+
+    @Test
     fun zoomedAround_keepsTheGroundPointUnderTheFingers() {
         val c = LatLon(48.6, 2.4)
         val w = 1280f

@@ -129,6 +129,22 @@ object CarNav {
     }
 
     /**
+     * Connector word before the next manoeuvre ("then …" / "puis …"), following the routing
+     * instruction language ([com.radarway.app.core.DirectionsLanguage]) rather than the UI
+     * language, so the connector matches the Valhalla instructions next to it.
+     */
+    fun thenWord(languageCode: String?): String = when (languageCode?.trim()?.lowercase()?.substringBefore('-')) {
+        "fr" -> "puis"
+        "de" -> "dann"
+        "es" -> "luego"
+        "it" -> "poi"
+        "pt" -> "depois"
+        "nl" -> "dan"
+        "pl" -> "potem"
+        else -> "then"
+    }
+
+    /**
      * Cue for the step row: the instruction with the distance folded in when known, e.g.
      * `"In 300 m · Turn right onto Rue X"`. Returns the instruction alone for non-finite/negative
      * distances, and null when there is no instruction text.

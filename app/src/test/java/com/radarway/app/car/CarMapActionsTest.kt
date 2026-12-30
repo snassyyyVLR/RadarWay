@@ -44,11 +44,24 @@ class CarMapActionsTest {
 
     @Test
     fun theMapStripHasNoTitlesAndIsAccepted() {
-        val strip = CarMapActions.strip(CarIcon.APP_ICON, CarIcon.APP_ICON, CarIcon.APP_ICON)
+        val strip = CarMapActions.strip(
+            listOf(
+                CarMapActions.iconAction(CarIcon.APP_ICON) {},
+                CarMapActions.iconAction(CarIcon.APP_ICON) {},
+                CarMapActions.iconAction(CarIcon.APP_ICON) {}
+            )
+        )
         assertEquals(4, strip.actions.size)
         assertEquals(Action.PAN, strip.actions[0])
         for (action in strip.actions.drop(1)) assertNull(action.title)
         val template = navTemplate(strip)
         assertEquals(strip, template.mapActionStrip)
+    }
+
+    @Test
+    fun theStripIsCappedAtFourActionsIncludingPan() {
+        val action = CarMapActions.iconAction(CarIcon.APP_ICON) {}
+        val strip = CarMapActions.strip(listOf(action, action, action, action))
+        assertEquals(4, strip.actions.size)
     }
 }

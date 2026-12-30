@@ -7,6 +7,39 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26-hotfix-7 — 2026-12-30 (Android Auto: Signage corner HUD, host strips gone, drag prefetch, traffic + fuel, multi-view centring)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-hotfix-7-arm64-v8a.apk` (16 051 219 B, `0864895D…C5DCF905`) · `dist/RadarWay-0.26-hotfix-7-armeabi-v7a.apk` (12 625 601 B, `C3EA5384…CC58DD7A`) · `dist/RadarWay-0.26-hotfix-7-x86_64.apk` (16 637 413 B, `BE355D01…15DBF15D`) · `dist/RadarWay-0.26-hotfix-7-universal.apk` (52 913 105 B, `FDD5EE2E…855B411F`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-hotfix-7-legal-arm64-v8a.apk` (16 702 795 B, `E9C6C5F9…28D27390`) · `dist/RadarWay-0.26-hotfix-7-legal-armeabi-v7a.apk` (13 277 176 B, `E85EA316…9769EDB0`) · `dist/RadarWay-0.26-hotfix-7-legal-x86_64.apk` (17 288 989 B, `2720600A…D46A9834`) · `dist/RadarWay-0.26-hotfix-7-legal-universal.apk` (53 564 672 B, `CB738061…1EA9F856`) |
+| Debug APKs | `dist/RadarWay-dev-0.26-hotfix-7.apk` (73 974 788 B, `8460D480…8D6DA48C`) · `dist/RadarWay-legal-dev-0.26-hotfix-7.apk` (74 758 568 B, `BD3CF060…91362D8A`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26-hotfix-7` · versionCode 50 · minSdk 23 · target/compileSdk 36 |
+| Tests | 937 unit tests (81 suites) per edition, 0 failed |
+
+- **Layout**: the titled main action strip ("Stop | Search | Mute" pills over the top-right
+  corner) is removed — Search / Recenter / Stop (X) are icon-only map-strip actions. The HUD is
+  anchored to the host's **visible area** (true screen corners; the app window in multi-view)
+  instead of the stable area, fixing the turn card floating mid-height and the ETA chip tucked
+  under the host Search pill. Visible/stable/surface rects are logged on each change.
+- **Signage HUD**: phone plate language — ink plates with cream outline + hard offset shadow,
+  sign-blue turn board with the "THEN / PUIS" row inside it and the directions-language
+  connector, ETA plate (ETA label, clock, distance · duration), level-coloured alert banner
+  tile, speed dock with the round European speed-limit sign, ink plate typography (Roboto
+  Black), sign palette tokens.
+- **Drag lag**: 38 % overscan while the manual camera is active, snapshot prefetch at 30 % of
+  the remaining margin, unchanged frames skipped (pose threshold + frame signature), text /
+  panel layouts cached, Paths reused, visible-area clip on the blit; per-stage draw timings
+  logged when > 14 ms and every 40 frames.
+- **Traffic + fuel on the car map**: `DriveEngine.trafficMapSegments` (new additive flow, same
+  phone selection, empty while `trafficColoursOnMap` is off) drawn in the phone traffic
+  colours under the route; `fuelMapStations` (empty while `fuelPriceOnMap` is off / electric
+  car) drawn as "Gazole 1.879" Signage chips, nearest 12.
+- **Multi-view**: projection, HUD and snapshot coverage anchor on the visible area's centre so
+  the cursor is centred in small split-screen windows.
+- 11 new unit tests (937 total per edition). Superseded 0.26-hotfix-6 APKs removed from
+  `dist/` (still on their GitHub release). Not verified on a head unit.
+
 ## 0.26-hotfix-6 — 2026-12-30 (Android Auto: smooth interpolated on-route cursor, reusable overscan snapshot, coherent HUD)
 
 | | |

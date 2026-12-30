@@ -15,23 +15,20 @@ import androidx.car.app.model.CarIcon
  * Out of `onGetTemplate` that reaches the host as a failure response, and the head unit shows
  * "RadarWay has encountered an unexpected error" (0.26-hotfix-4 shipped exactly that). Every
  * action here is therefore icon-only.
+ *
+ * Since 0.26-hotfix-7 the strip is also the app's only host action strip (the titled main strip
+ * put big "Stop | Search | Mute" pills over the top-right corner of the HUD): [Action.PAN] is
+ * always first — the host only forwards surface gestures with it — followed by at most three
+ * icon actions (Search, Recenter, Stop).
  */
 internal object CarMapActions {
 
-    /** Pan (the host only forwards surface gestures with it), zoom in / out and recenter. */
-    fun strip(
-        zoomIn: CarIcon,
-        zoomOut: CarIcon,
-        recenter: CarIcon,
-        onZoomIn: () -> Unit = {},
-        onZoomOut: () -> Unit = {},
-        onRecenter: () -> Unit = {}
-    ): ActionStrip = ActionStrip.Builder()
-        .addAction(Action.PAN)
-        .addAction(iconAction(zoomIn, onZoomIn))
-        .addAction(iconAction(zoomOut, onZoomOut))
-        .addAction(iconAction(recenter, onRecenter))
-        .build()
+    /** Pan + the given icon actions (at most three, to stay within the 4-action limit). */
+    fun strip(actions: List<Action>): ActionStrip {
+        val builder = ActionStrip.Builder().addAction(Action.PAN)
+        for (action in actions.take(3)) builder.addAction(action)
+        return builder.build()
+    }
 
     /** Icon-only custom action: the map strip has no room for titles. */
     fun iconAction(icon: CarIcon, onClick: () -> Unit): Action =

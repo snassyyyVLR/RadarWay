@@ -18,9 +18,8 @@ import kotlin.math.sin
  *
  * The snapshot is rendered once, then re-used for many frames: each frame blits the bitmap
  * translated / rotated / scaled so it stays aligned with the live [CarView]. A new snapshot is
- * only requested when the live view drifts out of the covered area, or when the bearing / scale
- * moved far enough that rotating / scaling the old bitmap would get too soft
- * ([CarSnapshots.needsRefresh]).
+ * requested early ([prefetchDue], while the current one still covers the screen) and urgently
+ * only when the live view actually leaves the covered area ([needsRefresh]).
  *
  * Pure Kotlin (no Android types), unit-tested in `CarSnapshotTest`.
  */
@@ -51,21 +50,40 @@ object CarSnapshots {
     const val MAX_BEARING_DRIFT_DEG = 7.0
     /** Scale drift tolerated (either way) before a new snapshot is requested. */
     const val MAX_SCALE_DRIFT = 1.22
-    /** Overscan margin added on every edge, as a fraction of the smaller surface side. */
+    /** Overscan margin added on every edge in follow mode, as a fraction of the smaller surface side. */
     const val MARGIN_FRACTION = 0.16
+    /**
+     * Overscan margin while the user is panning / zooming: a bigger margin means a drag can run
+     * for longer before the next (expensive) snapshot is needed.
+     */
+    const val MANUAL_MARGIN_FRACTION = 0.38
     /** Longest side of the rendered bitmap; bigger surfaces are rendered smaller and upscaled. */
     const val LONG_SIDE_CAP_PX = 1600
     /** Minimum snapshot size in pixels. */
     const val MIN_EDGE_PX = 64
+    /** Fraction of the overscan margin left before a fresh snapshot is prefetched. */
+    const val PREFETCH_MARGIN_FRACTION = 0.30f
 
-    /** Overscan margin in surface pixels for a surface of [width] × [height]. */
-    fun marginPx(width: Int, height: Int): Int =
-        max(8, (min(width, height) * MARGIN_FRACTION).roundToInt())
+    /** Overscan margin in surface pixels for a view of [width] × [height]. */
+    fun marginPx(width: Int, height: Int, manual: Boolean = false): Int {
+        val fraction = if (manual) MANUAL_MARGIN_FRACTION else MARGIN_FRACTION
+        return max(8, (min(width, height) * fraction).roundToInt())
+    }
 
-    /** Logical area covered by the snapshot (surface + overscan on every edge). */
-    fun logicalSize(width: Int, height: Int): Pair<Float, Float> {
-        val m = marginPx(width, height).toFloat()
+    /** Logical area covered by the snapshot (view + overscan on every edge). */
+    fun logicalSize(width: Int, height: Int, manual: Boolean = false): Pair<Float, Float> {
+        val m = marginPx(width, height, manual).toFloat()
         return (width + 2f * m) to (height + 2f * m)
+    }
+
+    /** W×H of the area the snapshot must cover: the visible viewport when set, else the surface. */
+    private fun areaSize(view: CarView, width: Int, height: Int): Pair<Int, Int> {
+        val v = view.viewport
+        return if (v != null) {
+            v.width.roundToInt().coerceAtLeast(1) to v.height.roundToInt().coerceAtLeast(1)
+        } else {
+            width to height
+        }
     }
 
     /** Bitmap size of the snapshot: the logical area, capped to [LONG_SIDE_CAP_PX]. */
@@ -78,8 +96,9 @@ object CarSnapshots {
     }
 
     /** Builds the spec for a new snapshot of the live [view] at a surface of [width] × [height]. */
-    fun specFor(view: CarView, width: Int, height: Int): CarSnapshotSpec {
-        val (lw, lh) = logicalSize(width, height)
+    fun specFor(view: CarView, width: Int, height: Int, manual: Boolean = false): CarSnapshotSpec {
+        val (aw, ah) = areaSize(view, width, height)
+        val (lw, lh) = logicalSize(aw, ah, manual)
         val (bw, bh) = bitmapSize(lw, lh)
         return CarSnapshotSpec(
             centre = view.centre,
@@ -101,9 +120,13 @@ object CarSnapshots {
         return CarProjection.zoomFor(spec.centre.lat, bitmapMpp)
     }
 
-    /** True when [view] is still inside the area covered by [spec] (with its bearing/scale). */
-    fun covers(spec: CarSnapshotSpec, view: CarView, width: Int, height: Int): Boolean {
-        // Logical snapshot pixel of the live view's centre.
+    /**
+     * Smallest distance (logical snapshot pixels) between the live area's four corners (the
+     * visible viewport when set, else the whole surface) and the snapshot's edges; negative
+     * when any corner is outside the snapshot.
+     */
+    private fun minEdgePx(spec: CarSnapshotSpec, view: CarView, width: Int, height: Int): Float {
+        // Logical snapshot pixel of the live view's centre ground point.
         val eastC = (view.centre.lon - spec.centre.lon) *
             cos(Math.toRadians(spec.centre.lat)) * CarProjection.METERS_PER_DEG_LAT
         val northC = (view.centre.lat - spec.centre.lat) * CarProjection.METERS_PER_DEG_LAT
@@ -113,38 +136,67 @@ object CarSnapshots {
         val cx = spec.widthPx / 2f + (rightC / spec.metersPerPixel).toFloat()
         val cy = spec.heightPx / 2f - (forwardC / spec.metersPerPixel).toFloat()
 
+        val proj = CarProjection(
+            view.centre, view.bearingDeg, view.metersPerPixel,
+            width.toFloat(), height.toFloat(), viewport = view.viewport
+        )
+        val area = view.viewport ?: CarBox(0f, 0f, width.toFloat(), height.toFloat())
         val delta = Math.toRadians(view.bearingDeg - spec.bearingDeg)
         val cosD = cos(delta)
         val sinD = sin(delta)
-        val halfW = width / 2f
-        val halfH = height / 2f
         val corners = floatArrayOf(
-            -halfW, -halfH,
-            halfW, -halfH,
-            -halfW, halfH,
-            halfW, halfH
+            area.left, area.top, area.right, area.top,
+            area.left, area.bottom, area.right, area.bottom
         )
+        var best = Float.MAX_VALUE
         for (i in corners.indices step 2) {
-            val rightV = corners[i] * view.metersPerPixel
-            val forwardV = -corners[i + 1] * view.metersPerPixel
+            val rightV = (corners[i] - proj.anchorX) * view.metersPerPixel
+            val forwardV = -(corners[i + 1] - proj.anchorY) * view.metersPerPixel
             val rightS = rightV * cosD + forwardV * sinD
             val forwardS = -rightV * sinD + forwardV * cosD
             val bx = cx + (rightS / spec.metersPerPixel).toFloat()
             val by = cy - (forwardS / spec.metersPerPixel).toFloat()
-            if (bx < 0f || by < 0f || bx > spec.widthPx || by > spec.heightPx) return false
+            val edge = min(min(bx, spec.widthPx - bx), min(by, spec.heightPx - by))
+            if (edge < best) best = edge
         }
-        return true
+        return best
     }
 
+    /** True when [view] is still inside the area covered by [spec] (with its bearing/scale). */
+    fun covers(spec: CarSnapshotSpec, view: CarView, width: Int, height: Int): Boolean =
+        minEdgePx(spec, view, width, height) >= 0f
+
     /** True when the base map must be re-rendered for the live [view] at [width] × [height]. */
-    fun needsRefresh(spec: CarSnapshotSpec?, view: CarView, width: Int, height: Int): Boolean {
+    fun needsRefresh(spec: CarSnapshotSpec?, view: CarView, width: Int, height: Int, manual: Boolean = false): Boolean {
         if (spec == null) return true
-        val (lw, lh) = logicalSize(width, height)
+        val (aw, ah) = areaSize(view, width, height)
+        val (lw, lh) = logicalSize(aw, ah, manual)
         if (abs(spec.widthPx - lw) > 1f || abs(spec.heightPx - lh) > 1f) return true
         if (abs(Geo.angleDeltaDeg(spec.bearingDeg, view.bearingDeg)) > MAX_BEARING_DRIFT_DEG) return true
         val ratio = view.metersPerPixel / spec.metersPerPixel
         if (!ratio.isFinite() || ratio > MAX_SCALE_DRIFT || ratio < 1.0 / MAX_SCALE_DRIFT) return true
         return !covers(spec, view, width, height)
+    }
+
+    /**
+     * True when the current snapshot still covers the screen but is about to run out (a corner
+     * is inside the last [PREFETCH_MARGIN_FRACTION] of the overscan margin, or the bearing / scale
+     * moved more than half way to the refresh limit): a fresh snapshot can be requested now
+     * without freezing anything, since the old bitmap stays on screen until the new one lands.
+     */
+    fun prefetchDue(spec: CarSnapshotSpec?, view: CarView, width: Int, height: Int, manual: Boolean = false): Boolean {
+        if (spec == null) return false
+        if (needsRefresh(spec, view, width, height, manual)) return false
+        if (abs(Geo.angleDeltaDeg(spec.bearingDeg, view.bearingDeg)) > MAX_BEARING_DRIFT_DEG * 0.5) return true
+        val ratio = view.metersPerPixel / spec.metersPerPixel
+        if (!ratio.isFinite() || ratio > 1.0 + (MAX_SCALE_DRIFT - 1.0) * 0.5 ||
+            ratio < 1.0 / (1.0 + (MAX_SCALE_DRIFT - 1.0) * 0.5)
+        ) {
+            return true
+        }
+        val (aw, ah) = areaSize(view, width, height)
+        val band = marginPx(aw, ah, manual) * PREFETCH_MARGIN_FRACTION
+        return minEdgePx(spec, view, width, height) < band
     }
 
     /**
@@ -156,7 +208,7 @@ object CarSnapshots {
      * the same surface pixel as the live [CarProjection] does.
      */
     fun transform(spec: CarSnapshotSpec, view: CarView, width: Int, height: Int): CarSnapshotTransform {
-        val proj = CarProjection(view.centre, view.bearingDeg, view.metersPerPixel, width.toFloat(), height.toFloat())
+        val proj = view.projection()
         val anchor = proj.project(spec.centre)
         return CarSnapshotTransform(
             anchorX = anchor.x,

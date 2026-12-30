@@ -12,20 +12,23 @@ data class CarView(
     val bearingDeg: Double,
     val metersPerPixel: Double,
     val widthPx: Float,
-    val heightPx: Float
+    val heightPx: Float,
+    /** Visible area of the surface (multi-view window / insets), or null for the whole surface. */
+    val viewport: CarBox? = null
 ) {
     /** MapLibre Web-Mercator zoom of this view. */
     fun zoom(): Double = CarProjection.zoomFor(centre.lat, metersPerPixel)
 
-    /** Overlay projection: [centre] is drawn at the screen centre, the same as the snapshot. */
+    /** Overlay projection: [centre] is drawn at the anchor of the viewport, the same as the snapshot. */
     fun projection(): CarProjection =
-        CarProjection(centre, bearingDeg, metersPerPixel, widthPx, heightPx)
+        CarProjection(centre, bearingDeg, metersPerPixel, widthPx, heightPx, viewport = viewport)
 
     companion object {
         /**
          * Resolves the view from the car state and the user's [camera] choice. Follow mode
          * (no manual centre) anchors on [position], placing the car at
-         * [CarProjection.CAR_Y_FRACTION]; returns null while there is no position to anchor on.
+         * [CarProjection.CAR_Y_FRACTION] of the viewport's height; returns null while there is
+         * no position to anchor on.
          */
         fun resolve(
             position: LatLon?,
@@ -33,14 +36,16 @@ data class CarView(
             frameSpeedMps: Double?,
             camera: CarCamera,
             widthPx: Float,
-            heightPx: Float
+            heightPx: Float,
+            viewport: CarBox? = null
         ): CarView? {
             val heading = camera.bearingDeg ?: frameHeadingDeg
             val mpp = camera.metersPerPixel ?: CarProjection.metersPerPixelForSpeed(frameSpeedMps)
+            val viewportHeight = viewport?.height ?: heightPx
             val centre = camera.centre ?: position?.let {
-                CarProjection.centreFor(it, heading, mpp, heightPx, CarProjection.CAR_Y_FRACTION)
+                CarProjection.centreFor(it, heading, mpp, viewportHeight, CarProjection.CAR_Y_FRACTION)
             } ?: return null
-            return CarView(centre, heading, mpp, widthPx, heightPx)
+            return CarView(centre, heading, mpp, widthPx, heightPx, viewport)
         }
     }
 }
@@ -103,6 +108,7 @@ data class CarCamera(
             val newMpp = clampMpp(view.metersPerPixel / factor)
             // Effective factor after clamping, so the focus point still stays under the fingers.
             val applied = (view.metersPerPixel / newMpp).toFloat()
+            val proj = view.projection()
             val centre = CarProjection.zoomedAround(
                 centre = view.centre,
                 focusX = focusX,
@@ -111,7 +117,9 @@ data class CarCamera(
                 headingDeg = view.bearingDeg,
                 metersPerPixel = view.metersPerPixel,
                 widthPx = view.widthPx,
-                heightPx = view.heightPx
+                heightPx = view.heightPx,
+                anchorX = proj.anchorX,
+                anchorY = proj.anchorY
             )
             return CarCamera(
                 centre = centre,

@@ -8,6 +8,7 @@ import com.radarway.app.core.LatLon
 import com.radarway.app.core.ProximityLevel
 import com.radarway.app.core.Radar
 import com.radarway.app.core.SabreAlert
+import com.radarway.app.core.TrafficSegment
 import com.radarway.app.drive.NavHud
 import com.radarway.app.nav.RouteOption
 import com.radarway.app.ui.UiText
@@ -57,7 +58,13 @@ data class CarMapFrame(
     val alert: CarAlert? = null,
     val speedLimitKmh: Int? = null,
     val overSpeed: Boolean = false,
-    val navigating: Boolean = false
+    val navigating: Boolean = false,
+    /** Connector word before [nextInstruction], in the directions language ("then" / "puis" …). */
+    val thenLabel: String = "then",
+    /** Traffic-coloured road segments around the driver (empty when the setting is off). */
+    val traffic: List<TrafficSegment> = emptyList(),
+    /** Fuel price plates around the driver (empty when the setting is off / electric car). */
+    val fuel: List<CarFuelMarker> = emptyList()
 )
 
 /** Pure builders for the car map frame (no Android, unit-tested in `CarFramesTest`). */
@@ -182,7 +189,10 @@ object CarFrames {
         overSpeed: Boolean,
         routeStartIndex: Int = 0,
         proximityStates: List<ProximityState> = emptyList(),
-        markerCache: CarMarkerCache? = null
+        markerCache: CarMarkerCache? = null,
+        thenLabel: String = "then",
+        traffic: List<TrafficSegment> = emptyList(),
+        fuel: List<CarFuelMarker> = emptyList()
     ): CarMapFrame {
         val position = location?.let { LatLon(it.lat, it.lon) }
             ?.takeIf { it.lat.isFinite() && it.lon.isFinite() }
@@ -207,7 +217,10 @@ object CarFrames {
             alert = alertOf(proximityStates.firstOrNull()),
             speedLimitKmh = speedLimitKmh,
             overSpeed = overSpeed,
-            navigating = option != null
+            navigating = option != null,
+            thenLabel = thenLabel,
+            traffic = traffic,
+            fuel = fuel
         )
     }
 }

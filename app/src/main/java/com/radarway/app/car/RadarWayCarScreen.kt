@@ -90,11 +90,12 @@ class RadarWayCarScreen(
     private val redrawSignals = Channel<Unit>(Channel.CONFLATED)
     private var frameJob: Job? = null
 
-    /** Surface area not covered by host chrome (null until the host reports one). */
-    @Volatile
-    private var stableArea: android.graphics.Rect? = null
+    /** Visible area of the surface reported by the host (multi-view / insets); null = whole surface. */
     @Volatile
     private var visibleArea: android.graphics.Rect? = null
+    /** Host's "stable" area (excludes host chrome): logged only — the HUD sits in the visible corners. */
+    @Volatile
+    private var stableArea: android.graphics.Rect? = null
 
     @Volatile
     private var frame: CarMapFrame = CarMapFrame()
@@ -108,6 +109,11 @@ class RadarWayCarScreen(
     private var routeTrackSeen: RouteTrack? = null
     private var offRouteSeen = false
     private var lastFixTimestamp = Long.MIN_VALUE
+    private var lastTickPose: CarPose? = null
+
+    private var fuelStationsSeen: List<com.radarway.app.core.FuelStation>? = null
+    private var fuelKeySeen: String = ""
+    private var fuelMarkers: List<CarFuelMarker> = emptyList()
 
     private var routeStartIndex = 0
     private var destinationName: String? = null
@@ -133,8 +139,18 @@ class RadarWayCarScreen(
                 surface = newSurface
                 renderer.invalidateSnapshot()
             }
+            val sizeChanged = surfaceWidth != surfaceContainer.width || surfaceHeight != surfaceContainer.height
             surfaceWidth = surfaceContainer.width
             surfaceHeight = surfaceContainer.height
+            Log.d(
+                TAG,
+                "surface ${surfaceWidth}x$surfaceHeight changed=$sizeChanged " +
+                    "visible=$visibleArea stable=$stableArea"
+            )
+            if (sizeChanged) {
+                renderer.invalidateSnapshot()
+                lastFrameKey = ""
+            }
             scheduleRedraw()
         }
 
@@ -149,12 +165,14 @@ class RadarWayCarScreen(
 
         override fun onVisibleAreaChanged(visibleArea: android.graphics.Rect) {
             this@RadarWayCarScreen.visibleArea = android.graphics.Rect(visibleArea)
+            Log.d(TAG, "visibleArea=$visibleArea surface=${surfaceWidth}x$surfaceHeight")
+            lastFrameKey = ""
             scheduleRedraw()
         }
 
         override fun onStableAreaChanged(stableArea: android.graphics.Rect) {
             this@RadarWayCarScreen.stableArea = android.graphics.Rect(stableArea)
-            scheduleRedraw()
+            Log.d(TAG, "stableArea=$stableArea surface=${surfaceWidth}x$surfaceHeight")
         }
 
         /** Finger drag: pans the map (manual camera until tapped back or the car drives off). */
@@ -166,12 +184,12 @@ class RadarWayCarScreen(
             scheduleRedraw()
         }
 
-        /** Pinch zoom around the finger focus (a negative focus means unavailable: use the centre). */
+        /** Pinch zoom around the finger focus (a negative focus means unavailable: use the viewport centre). */
         override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
             val view = currentView() ?: return
-            val area = stableArea ?: visibleArea
-            val fx = if (focusX >= 0f) focusX else (area?.exactCenterX() ?: (surfaceWidth / 2f))
-            val fy = if (focusY >= 0f) focusY else (area?.exactCenterY() ?: (surfaceHeight / 2f))
+            val proj = view.projection()
+            val fx = if (focusX >= 0f) focusX else proj.anchorX
+            val fy = if (focusY >= 0f) focusY else proj.anchorY
             camera = CarCamera.afterScale(camera, view, fx, fy, scaleFactor, frame.position)
             scheduleRedraw()
         }
@@ -182,6 +200,16 @@ class RadarWayCarScreen(
             camera = CarCamera.FOLLOW
             scheduleRedraw()
         }
+    }
+
+    /** Visible area as a [CarBox] clamped to the surface; null = the whole surface. */
+    private fun viewportBox(): CarBox? {
+        val v = visibleArea ?: return null
+        if (v.width() <= 0 || v.height() <= 0) return null
+        val w = surfaceWidth
+        val h = surfaceHeight
+        if (w <= 0 || h <= 0) return null
+        return CarHudLayout.safeArea(w, h, v.left, v.top, v.right, v.bottom)
     }
 
     /** The camera view currently drawn at the surface size, or null before the first surface/size. */
@@ -195,7 +223,8 @@ class RadarWayCarScreen(
             frameSpeedMps = pose.speedMps ?: frame.speedMps,
             camera = camera,
             widthPx = w.toFloat(),
-            heightPx = h.toFloat()
+            heightPx = h.toFloat(),
+            viewport = viewportBox()
         )
     }
 
@@ -230,6 +259,8 @@ class RadarWayCarScreen(
             scope.launch { eng.speedLimit.collect { onEngineState() } }
             scope.launch { eng.overspeeding.collect { onEngineState() } }
             scope.launch { eng.settings.collect { onEngineState() } }
+            scope.launch { eng.fuelMapStations.collect { onEngineState() } }
+            scope.launch { eng.trafficMapSegments.collect { onEngineState() } }
         }
 
         // Single render worker consuming conflated redraw signals: frames never pile up.
@@ -272,11 +303,28 @@ class RadarWayCarScreen(
         if (frameJob?.isActive == true) return
         frameJob = scope.launch {
             while (isActive) {
-                pose = cursor.sample(System.currentTimeMillis())
-                if (surface != null) scheduleRedraw()
+                val now = System.currentTimeMillis()
+                val fresh = cursor.sample(now)
+                pose = fresh
+                // Only ask for a frame when the interpolated pose actually moved: while parked
+                // (or between sub-pixel moves) the surface is left untouched.
+                if (surface != null && poseMoved(lastTickPose, fresh)) scheduleRedraw()
+                lastTickPose = fresh
                 delay(FRAME_INTERVAL_MS)
             }
         }
+    }
+
+    /** True when the interpolated pose changed enough to be visible on the surface. */
+    private fun poseMoved(a: CarPose?, b: CarPose): Boolean {
+        if (a == null) return true
+        val pa = a.position
+        val pb = b.position
+        if (pa == null && pb == null) return false
+        if (pa == null || pb == null) return true
+        if (com.radarway.app.core.Geo.distanceMeters(pa, pb) > 0.25) return true
+        if (Math.abs(com.radarway.app.core.Geo.angleDeltaDeg(a.headingDeg, b.headingDeg)) > 0.5) return true
+        return a.speedMps != b.speedMps
     }
 
     // -- state ---------------------------------------------------------------------------------
@@ -336,6 +384,22 @@ class RadarWayCarScreen(
         }
         pose = cursor.sample(System.currentTimeMillis())
 
+        // Fuel price plates: rebuilt only when the station list or the enabled fuels / My Car
+        // changed (not on every fix / flow emission).
+        val settings = eng.settings.value
+        val fuelKey = settings.fuelTypesEnabled.joinToString(",") + "|" + settings.carEnergy
+        val stations = eng.fuelMapStations.value
+        if (stations !== fuelStationsSeen || fuelKey != fuelKeySeen) {
+            fuelStationsSeen = stations
+            fuelKeySeen = fuelKey
+            val ordered = com.radarway.app.core.CarEnergy.orderedFuels(
+                settings.fuelTypesEnabled, settings.carEnergy
+            )
+            fuelMarkers = CarMapLayers.fuelMarkers(
+                stations, ordered, location?.let { LatLon(it.lat, it.lon) }
+            )
+        }
+
         frame = CarFrames.build(
             location = location,
             hud = hud,
@@ -346,7 +410,10 @@ class RadarWayCarScreen(
             overSpeed = eng.overspeeding.value,
             routeStartIndex = routeStartIndex,
             proximityStates = eng.proximityStates.value,
-            markerCache = markerCache
+            markerCache = markerCache,
+            thenLabel = CarNav.thenWord(settings.directionsLanguage.languageCode),
+            traffic = eng.trafficMapSegments.value,
+            fuel = fuelMarkers
         )
         routeStartIndex = frame.routeStartIndex
         // A panned/pinched camera returns to the follow view once the car has driven away.
@@ -364,7 +431,7 @@ class RadarWayCarScreen(
     /** Template content signature: invalidate() only when what the host shows actually changed. */
     private fun templateSignature(eng: DriveEngine, navigating: Boolean, hud: NavHud?): String {
         if (!navigating || hud == null) {
-            return "idle|${eng.activeNav.value != null}|${isMuted(eng)}|$planning"
+            return "idle|${eng.activeNav.value != null}|$planning"
         }
         return listOf(
             "nav",
@@ -378,7 +445,6 @@ class RadarWayCarScreen(
             hud.lanes.lanes.size,
             hud.lanes.displayLanes.hashCode(),
             hud.offRoute,
-            isMuted(eng),
             destinationName
         ).joinToString("|")
     }
@@ -436,26 +502,23 @@ class RadarWayCarScreen(
         val nav = eng?.activeNav?.value
         val hud = eng?.navHud?.value
 
-        val strip = ActionStrip.Builder().apply {
-            if (nav != null) addAction(stopAction())
-            addAction(searchAction())
-            if (eng != null) addAction(muteAction(eng))
-        }.build()
-
+        // No titled main action strip: on this host its big "Stop | Search | Mute" pills sit in
+        // the top-right corner and would cover our own HUD (the 0.26-hotfix-6 ETA chip ended up
+        // tucked under the Search pill). Search / Recenter / Stop live in the icon-only map
+        // action strip instead, leaving the four screen corners to the surface HUD.
         if (eng == null || nav == null) {
             val info = MessageInfo.Builder(carContext.getString(R.string.app_name))
                 .setText(
                     if (planning) {
                         UiText.t("Planning the route…", "Calcul de l'itinéraire…")
                     } else {
-                        UiText.t("Say or search a destination", "Dites ou recherchez une destination")
+                        UiText.t("Search a destination", "Rechercher une destination")
                     }
                 )
                 .build()
             return NavigationTemplate.Builder()
                 .setNavigationInfo(info)
-                .setActionStrip(strip)
-                .also { b -> withMapActionStrip(b) }
+                .also { b -> withMapActionStrip(b, navigating = false) }
                 .build()
         }
         if (hud == null) {
@@ -464,18 +527,15 @@ class RadarWayCarScreen(
                 .build()
             return NavigationTemplate.Builder()
                 .setNavigationInfo(info)
-                .setActionStrip(strip)
-                .also { b -> withMapActionStrip(b) }
+                .also { b -> withMapActionStrip(b, navigating = true) }
                 .build()
         }
         val builder = NavigationTemplate.Builder()
             .setNavigationInfo(routingInfo(hud))
-            .setActionStrip(strip)
             .setPanModeListener { }
         // The map action strip (with Action.PAN) is what makes the host forward drag / pinch /
-        // tap gestures to our SurfaceCallback; zoom and recenter buttons also give
-        // rotary-controller users a way to zoom.
-        withMapActionStrip(builder)
+        // tap gestures to our SurfaceCallback; it also carries Search, Recenter and Stop.
+        withMapActionStrip(builder, navigating = true)
         return builder.build()
     }
 
@@ -484,9 +544,9 @@ class RadarWayCarScreen(
      * map constraints (no titled actions allowed) and throws on a violation, so the call is
      * guarded: without the strip the map stays drawn, it only loses the side buttons.
      */
-    private fun withMapActionStrip(builder: NavigationTemplate.Builder) {
+    private fun withMapActionStrip(builder: NavigationTemplate.Builder, navigating: Boolean) {
         val strip = try {
-            mapActionStrip()
+            mapActionStrip(navigating)
         } catch (t: Throwable) {
             Log.w(TAG, "map action strip unavailable", t)
             null
@@ -547,61 +607,34 @@ class RadarWayCarScreen(
     // -- actions -------------------------------------------------------------------------------
 
     /**
-     * Map action strip: Pan (required for gesture callbacks), zoom in/out, recenter. Icon-only
-     * actions: the library's map strip constraints allow no custom titles ([CarMapActions]).
+     * Map action strip: Pan (required for gesture callbacks), Search, Recenter and — while
+     * navigating — Stop. Icon-only (the library's map strip constraints allow no custom titles,
+     * [CarMapActions]); zoom is pinch-only on the surface.
      */
-    private fun mapActionStrip(): ActionStrip {
+    private fun mapActionStrip(navigating: Boolean): ActionStrip {
         val white = CarColor.createCustom(android.graphics.Color.WHITE, android.graphics.Color.BLACK)
         fun icon(bitmap: android.graphics.Bitmap): CarIcon =
             CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(bitmap))
                 .setTint(white)
                 .build()
-        return CarMapActions.strip(
-            zoomIn = icon(CarIcons.zoomIn()),
-            zoomOut = icon(CarIcons.zoomOut()),
-            recenter = icon(CarIcons.recenter()),
-            onZoomIn = { zoomAround(1.6f) },
-            onZoomOut = { zoomAround(1f / 1.6f) },
-            onRecenter = {
-                camera = CarCamera.FOLLOW
-                scheduleRedraw()
-            }
-        )
+        val actions = ArrayList<Action>(3)
+        actions += CarMapActions.iconAction(icon(CarIcons.search())) { openSearch() }
+        actions += CarMapActions.iconAction(icon(CarIcons.recenter())) {
+            camera = CarCamera.FOLLOW
+            scheduleRedraw()
+        }
+        if (navigating) {
+            actions += CarMapActions.iconAction(icon(CarIcons.stop())) { engine?.stopNavigation() }
+        }
+        return CarMapActions.strip(actions)
     }
 
-    /** Zoom button: scales around the centre of the surface, like a pinch there. */
+    /** Zoom button (not exposed on the strip today): scales around the viewport centre, like a pinch there. */
     private fun zoomAround(factor: Float) {
         val view = currentView() ?: return
-        camera = CarCamera.afterScale(camera, view, view.widthPx / 2f, view.heightPx / 2f, factor, frame.position)
+        val proj = view.projection()
+        camera = CarCamera.afterScale(camera, view, proj.anchorX, proj.anchorY, factor, frame.position)
         scheduleRedraw()
-    }
-
-    private fun stopAction(): Action = Action.Builder()
-        .setTitle(UiText.t("Stop", "Arrêter"))
-        .setOnClickListener { engine?.stopNavigation() }
-        .build()
-
-    private fun searchAction(): Action = Action.Builder()
-        .setTitle(UiText.t("Search", "Rechercher"))
-        .setOnClickListener { openSearch() }
-        .build()
-
-    private fun muteAction(eng: DriveEngine): Action = Action.Builder()
-        .setTitle(if (isMuted(eng)) UiText.t("Unmute", "Activer le son") else UiText.t("Mute", "Sourdine"))
-        .setOnClickListener {
-            val muted = isMuted(eng)
-            eng.updateSettings(
-                eng.settings.value.copy(
-                    beepEnabled = muted,
-                    vibrationEnabled = muted,
-                    alertVoiceEnabled = muted
-                )
-            )
-        }
-        .build()
-
-    private fun isMuted(eng: DriveEngine): Boolean = eng.settings.value.let {
-        !it.beepEnabled && !it.vibrationEnabled && !it.alertVoiceEnabled
     }
 
     private fun openSearch() {
@@ -679,17 +712,59 @@ class RadarWayCarScreen(
         redrawSignals.trySend(Unit)
     }
 
-    /** Runs on the single render worker, one queued frame at a time. */
+    /** Signature of the last drawn frame: identical frames are skipped on the render worker. */
+    @Volatile
+    private var lastFrameKey: String = ""
+
     private fun drawCurrentFrame() {
         val target = surface ?: return
         val w = surfaceWidth
         val h = surfaceHeight
         if (w <= 0 || h <= 0) return
+        // Skip re-drawing an identical frame (same pose / camera / viewport / HUD state): while
+        // parked or between sub-pixel changes this keeps the render worker idle.
+        val key = frameKey(w, h)
+        if (key == lastFrameKey && !renderer.snapshotPending()) return
+        lastFrameKey = key
         try {
-            renderer.draw(target, w, h, frame, pose, camera, stableArea ?: visibleArea)
+            renderer.draw(target, w, h, frame, pose, camera, visibleArea, viewportBox())
         } catch (t: Throwable) {
             Log.w(TAG, "render failed", t)
         }
+    }
+
+    /** Cheap signature of everything that influences one drawn frame. */
+    private fun frameKey(w: Int, h: Int): String {
+        val f = frame
+        val p = pose
+        val pos = p.position ?: f.position
+        val cam = camera
+        val key = StringBuilder(160)
+        key.append(w).append('x').append(h)
+        key.append('|').append(visibleArea?.toShortString())
+        if (pos != null) {
+            key.append('|').append(Math.round(pos.lat * 1e5))
+            key.append(',').append(Math.round(pos.lon * 1e5))
+        }
+        key.append('|').append(Math.round(p.headingDeg * 2))
+        key.append('|').append(Math.round((p.speedMps ?: f.speedMps ?: -1.0) * 10))
+        key.append('|').append(cam.centre?.let { "${Math.round(it.lat * 1e5)},${Math.round(it.lon * 1e5)}" })
+        key.append('|').append(cam.metersPerPixel?.let { Math.round(it * 1000) })
+        key.append('|').append(cam.bearingDeg?.let { Math.round(it * 2) })
+        key.append('|').append(f.instruction.hashCode())
+        key.append('|').append(Math.round(f.distanceToManeuverMeters))
+        key.append('|').append(Math.round(f.remainingMeters))
+        key.append('|').append(Math.round(f.remainingSeconds))
+        key.append('|').append(f.nextInstruction?.hashCode())
+        key.append('|').append(f.maneuverType).append(',').append(f.nextManeuverType)
+        key.append('|').append(f.offRoute).append(f.navigating)
+        key.append('|').append(f.alert?.let { "${it.kind}${it.title}${Math.round(it.distanceMeters)}${it.level}" })
+        key.append('|').append(f.speedLimitKmh).append(f.overSpeed)
+        key.append('|').append(f.markers.size).append(',').append(f.markers.firstOrNull()?.position?.hashCode())
+        key.append('|').append(f.routeStartIndex)
+        key.append('|').append(f.traffic.size).append(',').append(f.fuel.size)
+        key.append('|').append(f.thenLabel)
+        return key.toString()
     }
 
     private companion object {

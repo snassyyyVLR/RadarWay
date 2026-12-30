@@ -1,11 +1,70 @@
-# RadarWay — summary (v0.26-hotfix-6)
+# RadarWay — summary (v0.26-hotfix-7)
 
-**Artifact (0.26-hotfix-6):** two editions, same code base —
-`dist/RadarWay-0.26-hotfix-6-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.26-hotfix-6.apk` (the default **full** build) and
-`dist/RadarWay-0.26-hotfix-6-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.26-hotfix-6.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.26-hotfix-6` · versionCode 49 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26-hotfix-7):** two editions, same code base —
+`dist/RadarWay-0.26-hotfix-7-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26-hotfix-7.apk` (the default **full** build) and
+`dist/RadarWay-0.26-hotfix-7-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26-hotfix-7.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26-hotfix-7` · versionCode 50 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26-hotfix-7 — Android Auto: corners HUD in Signage plates, host strips gone, drag prefetch, traffic + fuel on the car map, multi-view centring
+
+Hotfix on 0.26-hotfix-6, from the user's second drive (photo of the head unit): lag while
+dragging, "still not Signage", turn card not top-left, ETA tucked under the host "Search" pill,
+"then" English with a French instruction, speed dock touching the host recenter button, and
+"no fuel prices, no traffic on map". Android Auto `car/` + one additive `DriveEngine` flow.
+
+- **Host chrome out of the HUD's way** (`RadarWayCarScreen`, `CarMapActions`, `CarIcons`): the
+  titled main action strip ("Stop | Search | Mute" pills that sat on the top-right corner) is
+  gone; Search (magnifier), Recenter and — while navigating — Stop (X) are icon-only actions in
+  the map strip (Pan + up to 3 icons, the 4-action limit). The four screen corners now belong
+  to the HUD.
+- **HUD anchored to the real screen corners** (`CarHudLayout`, `CarProjection`, `CarSnapshot`):
+  the layout now uses the host's **visible area** (the whole surface on this head unit; the
+  small window in multi-view) instead of `stableArea` (which excluded the action-strip row,
+  which is why the turn card floated a quarter of the way down). `visibleArea` / `stableArea` /
+  surface size are logged on every change (`RadarWayCar`).
+- **Signage HUD** (`CarSurfaceRenderer`): the phone's plate language on the surface — ink
+  plates #171B1F with cream #EDE6D6 outline + hard offset shadow, small radii, sign-blue
+  instruction board #6E9BFF with ink text #04123A, cream text #F2ECDD / dim #B9AF9C, level
+  colours D93025 / E8641B / E9B100 / 1E8E4E, Roboto Black/sans-serif-black type hierarchy:
+  - top-left **turn board**: blue board, dark tile with cream glyph, big distance, instruction,
+    divider and a small uppercase "THEN / PUIS" label + next glyph + next instruction inside the
+    same plate; OFF ROUTE / HORS ITINÉRAIRE error chip instead of the distance;
+  - top-right **ETA plate**: "ETA / ARRIVÉE" label, arrival clock, "8.6 km · 10 min";
+  - bottom-left **alert banner**: ink plate, level-coloured tile (red/orange/yellow/green) with
+    ink outline, uppercase title, distance; bottom-right **speed dock**: ink plate with speed
+    (red over limit) + km/h + the round European speed-limit roundel (white disc, red ring, ink
+    number, "—" when unknown); attribution strip below the panels.
+- **"then" in the directions language**: `CarNav.thenWord(directionsLanguage)` → "puis" for fr,
+  "then" en, "dann", "luego", "poi", "depois", "dan", "potem" — matches the Valhalla instruction.
+- **Drag lag**: manual camera uses a **38 % overscan** (vs 16 % in follow) and a fresh snapshot
+  is **prefetched** when the last 30 % of the margin is reached (the old bitmap stays on screen
+  until the new one lands); no re-render of the frame when pose/camera/state did not change
+  (pose threshold 0.25 m / 0.5° + frame signature), the frame ticker skips redraws while
+  parked; the base-map blit is clipped to the visible area; text wrap/measure and the turn /
+  ETA / speed layouts are cached between frames; Path objects are reused. `draw()` logs
+  `lock/blit/overlays/hud/post/total ms` when a frame exceeds 14 ms or every 40 frames, and
+  every snapshot logs its size + latency.
+- **Traffic and fuel on the car map** (`CarMapLayers`, `CarFrame`, `DriveEngine`):
+  - `DriveEngine.trafficMapSegments` — additive StateFlow of the same `TrafficData.near`
+    selection the phone map draws (empty while `AppSettings.trafficColoursOnMap` is off);
+    the car surface draws those segments under the route in the phone colours
+    (FREE 2E9E5B / SLOW F2A03D / JAM E53935 / CLOSED 8E1B1B), bbox-culled before projection;
+  - fuel: the existing `DriveEngine.fuelMapStations` flow (empty when `fuelPriceOnMap` is off
+    or the car is electric) → `CarMapLayers.fuelMarkers` (first enabled fuel the station sells
+    leads, same "Gazole 1.879" label as the phone, nearest 12) → Signage chips on the surface.
+  - Both settings are honoured as-is (the toggles are off by default for traffic: with
+    Settings › Map › traffic colours off, no traffic data exists to draw).
+- **Multi-view centring**: `CarProjection` / `CarView` anchor on the visible area's centre (the
+  car at 62 % of the visible height); snapshot coverage, blit transform and HUD all use that
+  area, so the cursor is centred in a 720×400 / 400×720 split window and in an offset window
+  of a full-display surface (unit-tested).
+- 11 new unit tests (`CarMapLayersTest`, viewport anchoring, manual overscan / prefetch,
+  visible-area snapshot coverage, `thenWord`, frame pass-through, strip cap) — 937 tests /
+  81 suites per edition, 0 failed. Release + debug APKs built for both editions; **no head
+  unit in this environment** — the visual result needs a drive check (the user is the visual
+  tester); draw timings are in logcat under `RadarWayCar`.
 
 ## v0.26-hotfix-6 — Android Auto: smooth interpolated cursor, reusable overscan snapshot, coherent surface HUD
 

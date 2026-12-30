@@ -18,6 +18,8 @@ import com.radarway.app.core.LatLon
 import com.radarway.app.core.ProximityLevel
 import com.radarway.app.map.SignageStyle
 import com.radarway.app.ui.UiText
+import java.util.Locale
+import kotlin.math.max
 import kotlin.math.min
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
@@ -27,26 +29,28 @@ import org.maplibre.android.snapshotter.MapSnapshotter
 /**
  * Draws the Android Auto map surface: a MapLibre snapshot (the Signage night style, without the
  * library's baked-in logo/attribution banner) as the base layer, then — with plain [Canvas]
- * drawing — the route, markers, the animated car cursor, and the app's own HUD.
+ * drawing — traffic-coloured road segments, fuel price plates, the route, markers, the animated
+ * car cursor, and the app's own Signage HUD.
  *
  * **Base map pipeline.** One [MapSnapshotter] is created on the main thread and re-used for the
- * whole session (MapLibre's supported reuse pattern: `setCameraPosition` + `start` again; the
- * style is parsed once). Each snapshot covers the surface plus an overscan margin
- * ([CarSnapshots]) and is rendered at most [CarSnapshots.LONG_SIDE_CAP_PX] pixels on its long
- * side. Every frame the bitmap is drawn translated / rotated / scaled so it stays aligned with
- * the live view ([CarSnapshots.transform]); a fresh snapshot is requested only when the view
- * leaves the covered area or the bearing/scale drifted too far, i.e. every few seconds of
- * driving instead of on every GPS fix — so the base map moves smoothly between snapshots and
- * there is no per-fix snapshotter/bitmap churn. Overlays are projected with the live
- * [CarView] itself, so they are exact and interpolated (the screen samples [CarPose] at the
- * render loop rate).
+ * whole session ([CarSnapshots]); each snapshot covers the surface plus an overscan margin
+ * (bigger while the user is panning) and is rendered at most [CarSnapshots.LONG_SIDE_CAP_PX]
+ * pixels on its long side. Every frame the bitmap is blitted translated / rotated / scaled to
+ * the live view; the next snapshot is *prefetched* before the current one runs out
+ * ([CarSnapshots.prefetchDue]) so drags rarely wait on a render, and the old bitmap stays on
+ * screen until the new one lands.
  *
- * **HUD.** Drawn on the surface because this head unit renders no Car App navigation card or
- * action strip: top-left turn card (manoeuvre tile, distance, instruction, and the "then …"
- * next manoeuvre as a second line of the same card), top-right ETA chip (arrival clock +
- * distance · duration), bottom-left proximity alert banner, bottom-right speed-limit roundel +
- * current speed, and one small attribution line. All geometry comes from [CarHudMetrics] so
- * the layout scales coherently with the surface and stays inside the host safe area.
+ * **HUD.** The phone's Signage plate language on the map surface: ink plates (#171B1F) with a
+ * cream outline + hard offset shadow, the sign-blue instruction board (#6E9BFF, ink #04123A),
+ * level colours (red D93025 / orange E8641B / yellow E9B100 / green 1E8E4E) and one type
+ * hierarchy. Anchored to the four corners of the host's visible area: top-left turn board
+ * (manoeuvre tile, distance, instruction, "then …" row), top-right ETA plate (ETA label, arrival
+ * clock, distance · duration), bottom-left proximity alert banner, bottom-right speed dock
+ * (speed, km/h, speed-limit roundel), attribution strip.
+ *
+ * Text measuring/wrapping and the card layouts are cached between frames (keys change only when
+ * the text or the surface metrics change), Path/Rect objects are reused, and draw() logs its
+ * per-stage timings when a frame is slow or every 40 frames.
  */
 class CarSurfaceRenderer(
     private val context: Context,
@@ -74,13 +78,16 @@ class CarSurfaceRenderer(
     /** MapLibre's MapSnapshotter only accepts being constructed and started on the main thread. */
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    @Volatile
-    private var lastSurfaceLog = ""
+    private var frameCounter = 0L
+
+    /** True while a snapshot request is in flight (the screen keeps redrawing to pick it up). */
+    fun snapshotPending(): Boolean = synchronized(lock) { inFlight }
 
     /**
-     * Draws one frame. [safe] is the part of the surface not covered by host chrome (null or
-     * empty = the whole surface). [frame] carries the engine state, [pose] the interpolated car
-     * pose for this frame, [camera] the user's pan/zoom.
+     * Draws one frame. [visibleArea] is the host's visible area of the surface (null = the whole
+     * surface); [viewport] the same area as a clamped [CarBox] used to anchor the projection and
+     * the HUD (multi-view windows, insets). [pose] is the interpolated car pose, [camera] the
+     * user's pan/zoom.
      */
     fun draw(
         surface: Surface,
@@ -89,7 +96,8 @@ class CarSurfaceRenderer(
         frame: CarMapFrame,
         pose: CarPose,
         camera: CarCamera,
-        safe: Rect?
+        visibleArea: Rect?,
+        viewport: CarBox?
     ) {
         if (width <= 0 || height <= 0 || !surface.isValid) return
         val posePosition = pose.position ?: frame.position
@@ -99,35 +107,47 @@ class CarSurfaceRenderer(
             frameSpeedMps = pose.speedMps ?: frame.speedMps,
             camera = camera,
             widthPx = width.toFloat(),
-            heightPx = height.toFloat()
+            heightPx = height.toFloat(),
+            viewport = viewport
         )
-        if (view != null) ensureSnapshot(view, width, height)
+        val manual = camera.manual
+        if (view != null) ensureSnapshot(view, width, height, manual)
         val proj = view?.projection()
         val metrics = CarHudLayout.metrics(
             width, height,
-            safe?.left ?: 0, safe?.top ?: 0, safe?.right ?: width, safe?.bottom ?: height
+            visibleArea?.left ?: 0, visibleArea?.top ?: 0,
+            visibleArea?.right ?: width, visibleArea?.bottom ?: height
         )
+        fuelChipRadius = metrics.chipRadius
 
+        val t0 = System.nanoTime()
         val canvas: Canvas = try {
             surface.lockCanvas(null)
         } catch (t: Throwable) {
             Log.w(TAG, "lockCanvas failed", t)
             return
         } ?: return
+        val t1 = System.nanoTime()
+        var t2 = t1
+        var t3 = t1
+        var t4 = t1
         try {
             canvas.drawColor(BACKGROUND)
             val spec = snapshotSpec
             val bmp = snapshot
             if (view != null && proj != null && spec != null && bmp != null && !bmp.isRecycled) {
-                drawBaseMap(canvas, bmp, spec, view, proj, width, height)
+                drawBaseMap(canvas, bmp, spec, view, width, height)
             }
+            t2 = System.nanoTime()
             if (proj != null && posePosition != null) {
                 drawOverlays(canvas, proj, frame, pose, width, height, metrics.unit)
             }
+            t3 = System.nanoTime()
             if (posePosition == null) {
                 drawHint(canvas, metrics, UiText.t("Waiting for GPS…", "En attente du GPS…"))
             }
             drawHud(canvas, frame, metrics)
+            t4 = System.nanoTime()
         } catch (t: Throwable) {
             Log.w(TAG, "drawing the car map failed", t)
         } finally {
@@ -136,6 +156,21 @@ class CarSurfaceRenderer(
             } catch (t: Throwable) {
                 Log.w(TAG, "unlockCanvasAndPost failed", t)
             }
+        }
+        val t5 = System.nanoTime()
+        frameCounter++
+        val totalMs = (t5 - t0) / 1_000_000.0
+        if (totalMs > SLOW_FRAME_MS || frameCounter % TIMING_EVERY_FRAMES == 0L) {
+            Log.d(
+                TAG,
+                String.format(
+                    Locale.ROOT,
+                    "frame %dx%d lock=%.1f blit=%.1f overlays=%.1f hud=%.1f post=%.1f total=%.1f ms",
+                    width, height,
+                    (t1 - t0) / 1e6, (t2 - t1) / 1e6, (t3 - t2) / 1e6,
+                    (t4 - t3) / 1e6, (t5 - t4) / 1e6, totalMs
+                )
+            )
         }
     }
 
@@ -167,34 +202,35 @@ class CarSurfaceRenderer(
         bmp: Bitmap,
         spec: CarSnapshotSpec,
         view: CarView,
-        proj: CarProjection,
         width: Int,
         height: Int
     ) {
         val t = CarSnapshots.transform(spec, view, width, height)
         canvas.save()
-        canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
+        val vp = view.viewport
+        if (vp != null) {
+            canvas.clipRect(vp.left, vp.top, vp.right, vp.bottom)
+        } else {
+            canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
+        }
         canvas.translate(t.anchorX, t.anchorY)
         if (t.rotationDeg != 0f) canvas.rotate(t.rotationDeg)
         if (t.scale != 1f) canvas.scale(t.scale, t.scale)
         mapDst.set(-spec.widthPx / 2f, -spec.heightPx / 2f, spec.widthPx / 2f, spec.heightPx / 2f)
         canvas.drawBitmap(bmp, null, mapDst, mapPaint)
         canvas.restore()
-        if (Log.isLoggable(TAG, Log.VERBOSE)) {
-            val log = "${width}x$height spec=${spec.bitmapWidth}x${spec.bitmapHeight}"
-            if (log != lastSurfaceLog) {
-                lastSurfaceLog = log
-                Log.d(TAG, "drawing base map $log rot=${t.rotationDeg} scale=${t.scale}")
-            }
-        }
     }
 
-    /** Requests a fresh snapshot when the live view left the covered area (never while one is in flight). */
-    private fun ensureSnapshot(view: CarView, width: Int, height: Int) {
+    /**
+     * Requests a fresh snapshot when the current one ran out (urgent) or is about to
+     * ([CarSnapshots.prefetchDue] — requested while the old bitmap still covers the screen).
+     */
+    private fun ensureSnapshot(view: CarView, width: Int, height: Int, manual: Boolean) {
         val current = snapshotSpec
-        if (!CarSnapshots.needsRefresh(current, view, width, height)) return
+        val urgent = CarSnapshots.needsRefresh(current, view, width, height, manual)
+        if (!urgent && !CarSnapshots.prefetchDue(current, view, width, height, manual)) return
         if (SystemClock.elapsedRealtime() < retryAfterMs) return
-        val spec = CarSnapshots.specFor(view, width, height)
+        val spec = CarSnapshots.specFor(view, width, height, manual)
         synchronized(lock) {
             if (inFlight) return
             inFlight = true
@@ -316,18 +352,36 @@ class CarSurfaceRenderer(
         height: Int,
         unit: Float
     ) {
+        // Traffic colours first: under the route, markers and fuel plates (like the phone map).
+        if (frame.traffic.isNotEmpty()) {
+            val radiusM = Math.hypot(width.toDouble(), height.toDouble()) * 0.5 * proj.metersPerPixel
+            trafficPaint.strokeWidth = unit * 0.011f
+            for (segment in frame.traffic) {
+                if (!CarMapLayers.segmentNear(segment, proj.center, radiusM)) continue
+                val pts = segment.points
+                if (pts.size < 2) continue
+                trafficPath.reset()
+                for (i in pts.indices) {
+                    val p = proj.project(pts[i])
+                    if (i == 0) trafficPath.moveTo(p.x, p.y) else trafficPath.lineTo(p.x, p.y)
+                }
+                trafficPaint.color = CarMapLayers.trafficColor(segment.level)
+                canvas.drawPath(trafficPath, trafficPaint)
+            }
+        }
+
         val route = frame.route
         if (route.size >= 2) {
-            val path = Path()
+            routePath.reset()
             val from = frame.routeStartIndex.coerceIn(0, route.size - 1)
             for (i in from until route.size) {
                 val p = proj.project(route[i])
-                if (i == from) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                if (i == from) routePath.moveTo(p.x, p.y) else routePath.lineTo(p.x, p.y)
             }
             routeCasing.strokeWidth = unit * 0.026f
             routePaint.strokeWidth = unit * 0.015f
-            canvas.drawPath(path, routeCasing)
-            canvas.drawPath(path, routePaint)
+            canvas.drawPath(routePath, routeCasing)
+            canvas.drawPath(routePath, routePaint)
 
             // Destination: the last route point, a blue disc with a white ring, like the phone map.
             val dest = proj.project(route.last())
@@ -371,36 +425,72 @@ class CarSurfaceRenderer(
             }
         }
 
+        // Fuel price plates: Signage chips ("Gazole 1.879") beside a small station dot.
+        if (frame.fuel.isNotEmpty()) drawFuelPlates(canvas, proj, frame, unit)
+
         // Ring around the alerting marker, coloured by the proximity level.
         frame.alert?.let { alert ->
             val colour = when (alert.level) {
-                ProximityLevel.RED -> CAMERA
-                ProximityLevel.ORANGE -> HAZARD
-                ProximityLevel.YELLOW -> YELLOW
-                ProximityLevel.GREEN -> 0
+                ProximityLevel.RED -> LEVEL_RED
+                ProximityLevel.ORANGE -> LEVEL_ORANGE
+                ProximityLevel.YELLOW -> LEVEL_YELLOW
+                ProximityLevel.GREEN -> LEVEL_GREEN
             }
-            if (colour != 0) {
-                val p = proj.project(alert.position)
-                if (proj.onScreen(p, unit * 0.06f)) {
-                    alertRing.color = colour
-                    alertRing.strokeWidth = unit * 0.006f
-                    canvas.drawCircle(p.x, p.y, unit * 0.036f, alertRing)
-                }
+            val p = proj.project(alert.position)
+            if (proj.onScreen(p, unit * 0.06f)) {
+                alertRing.color = colour
+                alertRing.strokeWidth = unit * 0.006f
+                canvas.drawCircle(p.x, p.y, unit * 0.036f, alertRing)
             }
         }
 
         // Car cursor: an upward-pointing arrow at the animated (interpolated) position.
         val anchor = proj.project(pose.position ?: frame.position ?: return)
         val c = unit * 0.028f
-        val cursor = Path()
-        cursor.moveTo(anchor.x, anchor.y - c)
-        cursor.lineTo(anchor.x - c * 0.72f, anchor.y + c * 0.85f)
-        cursor.lineTo(anchor.x, anchor.y + c * 0.45f)
-        cursor.lineTo(anchor.x + c * 0.72f, anchor.y + c * 0.85f)
-        cursor.close()
+        cursorPath.reset()
+        cursorPath.moveTo(anchor.x, anchor.y - c)
+        cursorPath.lineTo(anchor.x - c * 0.72f, anchor.y + c * 0.85f)
+        cursorPath.lineTo(anchor.x, anchor.y + c * 0.45f)
+        cursorPath.lineTo(anchor.x + c * 0.72f, anchor.y + c * 0.85f)
+        cursorPath.close()
         cursorStroke.strokeWidth = unit * 0.010f
-        canvas.drawPath(cursor, cursorStroke)
-        canvas.drawPath(cursor, cursorFill)
+        canvas.drawPath(cursorPath, cursorStroke)
+        canvas.drawPath(cursorPath, cursorFill)
+    }
+
+    private fun drawFuelPlates(canvas: Canvas, proj: CarProjection, frame: CarMapFrame, unit: Float) {
+        val textSize = unit * 0.026f
+        fuelText.textSize = textSize
+        val padX = unit * 0.012f
+        val padY = unit * 0.007f
+        val dot = unit * 0.0065f
+        val plateH = textSize * 1.15f + padY * 2f
+        val outline = max(1.5f, unit * 0.0022f)
+        val shadow = max(1.5f, unit * 0.003f)
+        for (fm in frame.fuel) {
+            val p = proj.project(fm.position)
+            if (!proj.onScreen(p, unit * 0.14f)) continue
+            val textW = fuelText.measureText(fm.label)
+            val w = textW + padX * 2f
+            // Anchor the chip above-right of the station dot.
+            val left = p.x + unit * 0.009f
+            val bottom = p.y - unit * 0.009f
+            val top = bottom - plateH
+            val right = left + w
+            // Dot with ink ring.
+            canvas.drawCircle(p.x, p.y, dot + outline, inkFill)
+            canvas.drawCircle(p.x, p.y, dot, fuelDotFill)
+            // Chip: dark plate, ink outline, small hard shadow.
+            plateShadow.color = SIGN_INK
+            canvas.drawRoundRect(left + shadow, top + shadow, right + shadow, bottom + shadow, fuelChipRadius, fuelChipRadius, plateShadow)
+            plateFill.color = PLATE_2
+            canvas.drawRoundRect(left, top, right, bottom, fuelChipRadius, fuelChipRadius, plateFill)
+            plateStroke.color = INK
+            plateStroke.strokeWidth = outline
+            canvas.drawRoundRect(left, top, right, bottom, fuelChipRadius, fuelChipRadius, plateStroke)
+            fuelText.color = TEXT
+            canvas.drawText(fm.label, left + padX, bottom - padY - textSize * 0.18f, fuelText)
+        }
     }
 
     // -- HUD ------------------------------------------------------------------------------------
@@ -418,198 +508,407 @@ class CarSurfaceRenderer(
         drawAttribution(canvas, m)
     }
 
-    /**
-     * Top-left turn card: manoeuvre tile, distance and instruction, and — inside the same card
-     * as its second line — the next manoeuvre ("then …") with its own small glyph.
-     */
-    private fun drawTurnCard(canvas: Canvas, frame: CarMapFrame, m: CarHudMetrics, maxWidth: Float) {
-        val pad = m.pad
-        val tile = m.tile
-        val gap = m.gap
-        val off = frame.offRoute
-        val contentMax = (maxWidth - pad * 2f - tile - gap).coerceAtLeast(m.unit * 0.10f)
+    /** Signage plate: hard ink shadow, solid fill, ink outline with the shared small radius. */
+    private fun drawPlate(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, fill: Int, radius: Float, m: CarHudMetrics) {
+        plateShadow.color = SIGN_INK
+        canvas.drawRoundRect(left + m.shadowPx, top + m.shadowPx, right + m.shadowPx, bottom + m.shadowPx, radius, radius, plateShadow)
+        plateFill.color = fill
+        canvas.drawRoundRect(left, top, right, bottom, radius, radius, plateFill)
+        if (fill != SIGN_INK) {
+            plateStroke.color = INK
+            plateStroke.strokeWidth = m.outlinePx
+            canvas.drawRoundRect(left, top, right, bottom, radius, radius, plateStroke)
+        }
+    }
 
+    // -- turn board ----------------------------------------------------------------------------
+
+    private data class TurnCardKey(
+        val instruction: String,
+        val next: String,
+        val distanceTenths: Int,
+        val maneuverType: Int,
+        val nextType: Int,
+        val offRoute: Boolean,
+        val thenLabel: String,
+        val maxWidth: Int,
+        val unit: Int
+    )
+
+    private class TurnCardLayout(
+        val distance: String,
+        val offRouteChip: String,
+        val lines: List<String>,
+        val thenText: String,
+        val instrW: Float,
+        val thenW: Float,
+        val cardW: Float,
+        val cardH: Float
+    )
+
+    private var turnCardKey: TurnCardKey? = null
+    private var turnCardLayout: TurnCardLayout? = null
+
+    private fun turnCardLayout(frame: CarMapFrame, m: CarHudMetrics, maxWidth: Float): TurnCardLayout {
+        val instruction = frame.instruction
+        val next = frame.nextInstruction?.trim().orEmpty()
+        val key = TurnCardKey(
+            instruction, next, Math.round(frame.distanceToManeuverMeters * 10).toInt().coerceIn(-1, 1_000_000),
+            frame.maneuverType, frame.nextManeuverType, frame.offRoute, frame.thenLabel,
+            maxWidth.toInt(), m.unit.toInt()
+        )
+        turnCardKey?.let { if (it == key) turnCardLayout?.let { cached -> return cached } }
+
+        val pad = m.pad
+        val gap = m.gap
+        val tile = m.tile
+        val contentMax = (maxWidth - pad * 2f - tile - gap).coerceAtLeast(m.unit * 0.10f)
+        val off = frame.offRoute
         distancePaint.textSize = m.distanceText
         instructionPaint.textSize = m.instructionText
+        thenPaint.textSize = m.thenText
+        thenLabelPaint.textSize = m.thenLabelText
         val distance = CarNav.formatDistance(frame.distanceToManeuverMeters)
         val lines = if (off) {
             listOf(UiText.t("Off route — rerouting…", "Hors itinéraire — recalcul…"))
         } else {
-            wrapLines(frame.instruction, instructionPaint, contentMax, 2)
+            wrapLines(instruction, instructionPaint, contentMax, 2)
         }
-
-        val next = frame.nextInstruction?.trim().orEmpty()
         val thenPresent = next.isNotEmpty() && !off
-        val thenGlyph = m.thenText * 1.45f
-        val thenGapX = m.unit * 0.012f
-        thenPaint.textSize = m.thenText
+        val thenGlyph = m.thenText * 1.30f
+        val thenGapX = m.unit * 0.010f
+        val labelW = thenLabelPaint.measureText(thenLabel(frame.thenLabel))
+        val thenLabelGap = m.unit * 0.012f
         val thenText = if (thenPresent) {
-            val label = UiText.t("then", "puis")
-            ellipsize("$label $next", thenPaint, (contentMax - thenGlyph - thenGapX).coerceAtLeast(m.unit * 0.05f))
+            val textMax = (contentMax - labelW - thenLabelGap - thenGlyph - thenGapX * 2f).coerceAtLeast(m.unit * 0.05f)
+            ellipsize(next, thenPaint, textMax)
         } else ""
-
-        val distW = if (off) 0f else distancePaint.measureText(distance)
+        val thenW = if (thenPresent) {
+            labelW + thenLabelGap + thenGlyph + thenGapX + thenPaint.measureText(thenText)
+        } else 0f
         val instrW = lines.maxOfOrNull { instructionPaint.measureText(it) } ?: 0f
-        val thenW = if (thenPresent) thenGlyph + thenGapX + thenPaint.measureText(thenText) else 0f
+        val chipText = offRouteChip()
+        offRouteChipPaint.textSize = m.thenLabelText
+        val chipW = offRouteChipPaint.measureText(chipText) + m.unit * 0.028f
+        val distW = if (off) chipW else distancePaint.measureText(distance)
         val contentW = maxOf(distW, instrW, thenW)
         val cardW = (pad * 2f + tile + gap + contentW).coerceAtMost(maxWidth)
 
-        val distLineH = if (off) 0f else m.distanceText * 1.08f
+        val distLineH = if (off) m.thenLabelText * 1.75f else m.distanceText * 1.08f
         val instrLineH = m.instructionText * 1.28f
-        val thenRowH = if (thenPresent) m.thenText * 1.35f else 0f
+        val thenRowH = if (thenPresent) maxOf(m.thenText * 1.35f, m.thenLabelText * 1.3f) else 0f
         val thenBlockGap = if (thenPresent) m.unit * 0.020f else 0f
         val textH = distLineH + lines.size * instrLineH + thenBlockGap + thenRowH
         val cardH = pad * 2f + maxOf(tile, textH)
 
+        val layout = TurnCardLayout(
+            distance = distance,
+            offRouteChip = chipText,
+            lines = lines,
+            thenText = thenText,
+            instrW = instrW,
+            thenW = thenW,
+            cardW = cardW,
+            cardH = cardH
+        )
+        turnCardKey = key
+        turnCardLayout = layout
+        return layout
+    }
+
+    private fun thenLabel(word: String): String = word.uppercase(Locale.ROOT)
+
+    private fun offRouteChip(): String = UiText.t("OFF ROUTE", "HORS ITINÉRAIRE")
+
+    /**
+     * Top-left navigation board (Signage): sign-blue board, dark manoeuvre tile with the cream
+     * glyph, distance + instruction, and the "THEN / PUIS" row with the next manoeuvre's glyph
+     * and text inside the same plate.
+     */
+    private fun drawTurnCard(canvas: Canvas, frame: CarMapFrame, m: CarHudMetrics, maxWidth: Float) {
+        val layout = turnCardLayout(frame, m, maxWidth)
         val left = m.contentLeft
         val top = m.contentTop
-        val card = CarBox(left, top, left + cardW, top + cardH)
-        canvas.drawRoundRect(RectF(card.left, card.top, card.right, card.bottom), m.radius, m.radius, panelFill)
+        val cardW = layout.cardW
+        val cardH = layout.cardH
+        drawPlate(canvas, left, top, left + cardW, top + cardH, BOARD, m.radius, m)
 
-        val tileLeft = left + pad
+        // Manoeuvre tile: dark plate, cream outline + cream shadow, cream glyph.
+        val tile = m.tile
+        val tileLeft = left + m.pad
         val tileTop = top + (cardH - tile) / 2f
-        val tileRect = RectF(tileLeft, tileTop, tileLeft + tile, tileTop + tile)
-        canvas.drawRoundRect(tileRect, m.radius * 0.85f, m.radius * 0.85f, tileFill)
-        drawManeuverGlyph(canvas, frame.maneuverType, tileRect.centerX(), tileRect.centerY(), tile * 0.70f)
+        tileShadow.color = SIGN_INK
+        canvas.drawRoundRect(
+            tileLeft + m.shadowPx * 0.6f, tileTop + m.shadowPx * 0.6f,
+            tileLeft + tile + m.shadowPx * 0.6f, tileTop + tile + m.shadowPx * 0.6f,
+            m.tileRadius, m.tileRadius, tileShadow
+        )
+        tileFill.color = ON_BOARD
+        canvas.drawRoundRect(tileLeft, tileTop, tileLeft + tile, tileTop + tile, m.tileRadius, m.tileRadius, tileFill)
+        tileStroke.color = INK
+        tileStroke.strokeWidth = m.outlinePx
+        canvas.drawRoundRect(tileLeft, tileTop, tileLeft + tile, tileTop + tile, m.tileRadius, m.tileRadius, tileStroke)
+        drawManeuverGlyph(canvas, frame.maneuverType, tileLeft + tile / 2f, tileTop + tile / 2f, tile * 0.62f, INK)
 
-        val textLeft = tileLeft + tile + gap
+        val pad = m.pad
+        val textLeft = tileLeft + tile + m.gap
+        val textRight = left + cardW - pad
+        val distLineH = if (frame.offRoute) m.thenLabelText * 1.75f else m.distanceText * 1.08f
+        val instrLineH = m.instructionText * 1.28f
+        val thenRowH = if (layout.thenText.isNotEmpty()) maxOf(m.thenText * 1.35f, m.thenLabelText * 1.3f) else 0f
+        val thenBlockGap = if (layout.thenText.isNotEmpty()) m.unit * 0.020f else 0f
+        val textH = distLineH + layout.lines.size * instrLineH + thenBlockGap + thenRowH
         var y = top + (cardH - textH) / 2f
-        if (!off) {
-            distancePaint.color = Color.WHITE
-            canvas.drawText(distance, textLeft, y + m.distanceText * 0.88f, distancePaint)
+
+        if (frame.offRoute) {
+            // Error chip instead of the distance.
+            offRouteChipPaint.textSize = m.thenLabelText
+            val chipW = offRouteChipPaint.measureText(layout.offRouteChip) + m.unit * 0.028f
+            val chipH = m.thenLabelText * 1.55f
+            val chipTop = y + (distLineH - chipH) / 2f
+            drawPlate(canvas, textLeft, chipTop, textLeft + chipW, chipTop + chipH, ERROR, m.chipRadius, m)
+            offRouteChipPaint.color = ON_ERROR
+            canvas.drawText(
+                layout.offRouteChip, textLeft + m.unit * 0.014f,
+                chipTop + chipH / 2f + m.thenLabelText * 0.34f, offRouteChipPaint
+            )
+            y += distLineH
+        } else {
+            distancePaint.color = ON_BOARD
+            canvas.drawText(layout.distance, textLeft, y + m.distanceText * 0.86f, distancePaint)
             y += distLineH
         }
-        instructionPaint.color = if (off) HAZARD else Color.argb(235, 226, 232, 240)
-        for (line in lines) {
+
+        instructionPaint.color = ON_BOARD
+        for (line in layout.lines) {
             canvas.drawText(line, textLeft, y + m.instructionText * 0.92f, instructionPaint)
             y += instrLineH
         }
-        if (thenPresent) {
+
+        if (layout.thenText.isNotEmpty()) {
             val divY = y + thenBlockGap * 0.45f
-            dividerPaint.color = Color.argb(40, 255, 255, 255)
-            canvas.drawRect(textLeft, divY, card.right - pad, divY + maxOf(1f, m.unit * 0.0016f), dividerPaint)
+            dividerPaint.color = withAlpha(ON_BOARD, 0x59)
+            canvas.drawRect(textLeft, divY, textRight, divY + max(1f, m.unit * 0.0016f), dividerPaint)
             y += thenBlockGap
             val rowCy = y + thenRowH / 2f
-            drawManeuverGlyph(canvas, frame.nextManeuverType, textLeft + thenGlyph / 2f, rowCy, thenGlyph)
-            thenPaint.color = Color.argb(225, 226, 232, 240)
-            canvas.drawText(thenText, textLeft + thenGlyph + thenGapX, rowCy + m.thenText * 0.35f, thenPaint)
+            val dim = withAlpha(ON_BOARD, 0xD1)
+            thenLabelPaint.color = dim
+            canvas.drawText(thenLabel(frame.thenLabel), textLeft, rowCy + m.thenLabelText * 0.35f, thenLabelPaint)
+            val labelW = thenLabelPaint.measureText(thenLabel(frame.thenLabel))
+            val glyph = m.thenText * 1.30f
+            val glyphCx = textLeft + labelW + m.unit * 0.012f + glyph / 2f
+            drawManeuverGlyph(canvas, frame.nextManeuverType, glyphCx, rowCy, glyph, dim)
+            thenPaint.color = dim
+            canvas.drawText(
+                layout.thenText,
+                textLeft + labelW + m.unit * 0.012f + glyph + m.unit * 0.010f,
+                rowCy + m.thenText * 0.35f,
+                thenPaint
+            )
         }
     }
 
-    /**
-     * Top-right ETA chip: arrival clock ("18:56") over "8.6 km · 10 min". Returns its box so the
-     * turn card can stop short of it.
-     */
-    private fun drawEtaChip(canvas: Canvas, frame: CarMapFrame, m: CarHudMetrics): CarBox? {
-        if (!frame.remainingMeters.isFinite()) return null
+    // -- ETA chip ------------------------------------------------------------------------------
+
+    private data class EtaKey(val clock: String?, val detail: String, val unit: Int, val maxW: Int)
+    private class EtaLayout(val clock: String?, val detail: String, val chipW: Float, val chipH: Float)
+    private var etaKey: EtaKey? = null
+    private var etaLayout: EtaLayout? = null
+
+    private fun etaLayout(frame: CarMapFrame, m: CarHudMetrics): EtaLayout {
         val hasTime = frame.remainingSeconds.isFinite() && frame.remainingSeconds > 0.0
         val clock = if (hasTime) CarNav.arrivalClock(System.currentTimeMillis(), frame.remainingSeconds) else null
         val detailParts = ArrayList<String>(2)
         detailParts += CarNav.formatDistance(frame.remainingMeters)
         if (hasTime) detailParts += CarNav.formatDuration(frame.remainingSeconds)
+        val rawDetail = detailParts.joinToString(" · ")
+        val key = EtaKey(clock, rawDetail, m.unit.toInt(), m.etaMaxWidth.toInt())
+        etaKey?.let { if (it == key) etaLayout?.let { cached -> return cached } }
 
-        val padX = m.pad
-        val padY = m.unit * 0.016f
-        val lineGap = m.unit * 0.004f
-        val contentMax = (m.etaMaxWidth - padX * 2f).coerceAtLeast(m.unit * 0.10f)
         etaDetailPaint.textSize = m.etaDetailText
         etaClockPaint.textSize = m.etaClockText
-        val detail = ellipsize(detailParts.joinToString(" · "), etaDetailPaint, contentMax)
+        etaLabelPaint.textSize = m.etaLabelText
+        val contentMax = (m.etaMaxWidth - m.pad * 2f).coerceAtLeast(m.unit * 0.10f)
+        val detail = ellipsize(rawDetail, etaDetailPaint, contentMax)
+        val labelW = etaLabelPaint.measureText(etaLabel())
         val clockW = clock?.let { etaClockPaint.measureText(it) } ?: 0f
         val detailW = etaDetailPaint.measureText(detail)
-        val contentW = maxOf(clockW, detailW).coerceAtMost(contentMax)
+        val contentW = maxOf(labelW, clockW, detailW).coerceAtMost(contentMax)
+        val padY = m.unit * 0.014f
+        val lineGap = m.unit * 0.002f
+        val labelH = m.etaLabelText * 1.25f
         val clockH = if (clock != null) m.etaClockText * 1.0f else 0f
-        val detailH = m.etaDetailText * 1.08f
-        val chipW = contentW + padX * 2f
-        val chipH = padY * 2f + clockH + (if (clock != null) lineGap else 0f) + detailH
-        val right = m.contentRight
-        val top = m.contentTop
-        val box = CarBox(right - chipW, top, right, top + chipH)
-        canvas.drawRoundRect(RectF(box.left, box.top, box.right, box.bottom), m.radius, m.radius, panelFill)
-
-        val textX = box.left + padX
-        var baseline = top + padY + m.etaDetailText * 0.87f
-        if (clock != null) {
-            canvas.drawText(clock, textX, top + padY + m.etaClockText * 0.87f, etaClockPaint)
-            baseline = top + padY + clockH + lineGap + m.etaDetailText * 0.87f
-        }
-        canvas.drawText(detail, textX, baseline, etaDetailPaint)
-        return box
+        val detailH = m.etaDetailText * 1.10f
+        val chipW = contentW + m.pad * 2f
+        val chipH = padY * 2f + labelH + clockH + detailH + (if (clock != null) lineGap else 0f)
+        val layout = EtaLayout(clock, detail, chipW, chipH)
+        etaKey = key
+        etaLayout = layout
+        return layout
     }
 
-    /** Bottom-left proximity banner: coloured by kind, white glyph + title + distance. */
-    private fun drawAlertBanner(canvas: Canvas, alert: CarAlert, m: CarHudMetrics) {
-        val colour = when (alert.kind) {
-            CarMarkerKind.CAMERA -> CAMERA
-            CarMarkerKind.POLICE -> POLICE_BANNER
-            CarMarkerKind.HAZARD -> HAZARD
+    private fun etaLabel(): String = UiText.t("ETA", "ARRIVÉE")
+
+    /** Top-right ETA plate: "ETA / ARRIVÉE" label, arrival clock, "8.6 km · 10 min". */
+    private fun drawEtaChip(canvas: Canvas, frame: CarMapFrame, m: CarHudMetrics): CarBox? {
+        if (!frame.remainingMeters.isFinite()) return null
+        val layout = etaLayout(frame, m)
+        val right = m.contentRight
+        val top = m.contentTop
+        val left = right - layout.chipW
+        val bottom = top + layout.chipH
+        drawPlate(canvas, left, top, right, bottom, PLATE, m.radius, m)
+
+        val padY = m.unit * 0.014f
+        val lineGap = m.unit * 0.002f
+        val labelH = m.etaLabelText * 1.25f
+        val clockH = if (layout.clock != null) m.etaClockText * 1.0f else 0f
+        val x = left + m.pad
+        var blockTop = top + padY
+        etaLabelPaint.color = TEXT_DIM
+        canvas.drawText(etaLabel(), x, blockTop + m.etaLabelText * 0.95f, etaLabelPaint)
+        blockTop += labelH
+        if (layout.clock != null) {
+            etaClockPaint.color = TEXT
+            canvas.drawText(layout.clock, x, blockTop + m.etaClockText * 0.88f, etaClockPaint)
+            blockTop += clockH + lineGap
         }
+        etaDetailPaint.color = TEXT_DIM
+        canvas.drawText(layout.detail, x, blockTop + m.etaDetailText * 0.88f, etaDetailPaint)
+        return CarBox(left, top, right, bottom)
+    }
+
+    // -- alert banner --------------------------------------------------------------------------
+
+    /** Bottom-left proximity banner (Signage): ink plate, level-coloured glyph tile, title + distance. */
+    private fun drawAlertBanner(canvas: Canvas, alert: CarAlert, m: CarHudMetrics) {
+        val levelColour = when (alert.level) {
+            ProximityLevel.RED -> LEVEL_RED
+            ProximityLevel.ORANGE -> LEVEL_ORANGE
+            ProximityLevel.YELLOW -> LEVEL_YELLOW
+            ProximityLevel.GREEN -> LEVEL_GREEN
+        }
+        val tileInk = if (alert.level == ProximityLevel.RED || alert.level == ProximityLevel.ORANGE) Color.WHITE else SIGN_INK
         val h = m.bannerHeight
-        val padX = m.unit * 0.020f
+        val padX = m.unit * 0.018f
         val gap = m.unit * 0.016f
         val tile = h * 0.62f
         val distance = CarNav.formatDistance(alert.distanceMeters)
+        val title = alert.title.uppercase(Locale.ROOT)
         distancePaint.textSize = m.bannerText * 1.05f
         bannerTitlePaint.textSize = m.bannerText
         val distW = distancePaint.measureText(distance)
         val maxTitleW = (m.bannerMaxWidth - padX * 2f - tile - gap * 2f - distW).coerceAtLeast(m.unit * 0.06f)
-        val title = ellipsize(alert.title, bannerTitlePaint, maxTitleW)
-        val titleW = bannerTitlePaint.measureText(title)
+        val fitted = ellipsize(title, bannerTitlePaint, maxTitleW)
+        val titleW = bannerTitlePaint.measureText(fitted)
         val w = (padX * 2f + tile + gap + titleW + gap + distW).coerceAtMost(m.bannerMaxWidth)
         val left = m.contentLeft
         val bottom = m.contentBottom
-        val banner = RectF(left, bottom - h, left + w, bottom)
-        bannerPaint.color = colour
-        canvas.drawRoundRect(banner, m.radius, m.radius, bannerPaint)
+        val top = bottom - h
+        drawPlate(canvas, left, top, left + w, bottom, PLATE, m.radius, m)
 
-        drawAlertGlyph(canvas, alert.kind, left + padX + tile / 2f, banner.centerY(), tile * 0.86f)
+        // Level-coloured tile with ink outline + small hard shadow.
+        val tileLeft = left + padX
+        val tileTop = top + (h - tile) / 2f
+        tileShadow.color = SIGN_INK
+        canvas.drawRoundRect(
+            tileLeft + m.shadowPx * 0.5f, tileTop + m.shadowPx * 0.5f,
+            tileLeft + tile + m.shadowPx * 0.5f, tileTop + tile + m.shadowPx * 0.5f,
+            m.tileRadius, m.tileRadius, tileShadow
+        )
+        tileFill.color = levelColour
+        canvas.drawRoundRect(tileLeft, tileTop, tileLeft + tile, tileTop + tile, m.tileRadius, m.tileRadius, tileFill)
+        tileStroke.color = INK
+        tileStroke.strokeWidth = m.outlinePx
+        canvas.drawRoundRect(tileLeft, tileTop, tileLeft + tile, tileTop + tile, m.tileRadius, m.tileRadius, tileStroke)
+        drawAlertGlyph(canvas, alert.kind, tileLeft + tile / 2f, tileTop + tile / 2f, tile * 0.78f, tileInk, levelColour)
 
-        bannerTitlePaint.color = Color.WHITE
-        val baseline = banner.centerY() + bannerTitlePaint.textSize * 0.35f
-        canvas.drawText(title, banner.left + padX + tile + gap, baseline, bannerTitlePaint)
-        distancePaint.color = Color.WHITE
-        canvas.drawText(distance, banner.right - padX - distW, banner.centerY() + distancePaint.textSize * 0.35f, distancePaint)
+        bannerTitlePaint.color = TEXT
+        val baseline = top + h / 2f + bannerTitlePaint.textSize * 0.35f
+        canvas.drawText(fitted, tileLeft + tile + gap, baseline, bannerTitlePaint)
+        distancePaint.color = TEXT
+        canvas.drawText(distance, left + w - padX - distW, top + h / 2f + distancePaint.textSize * 0.35f, distancePaint)
     }
 
-    /**
-     * Bottom-right speed dock: the speed-limit roundel and the current speed ("53 km/h", red
-     * while over the limit), compact like the phone dock.
-     */
-    private fun drawSpeedDock(canvas: Canvas, frame: CarMapFrame, m: CarHudMetrics) {
-        val radius = m.speedRadius
-        val cx = m.contentRight - radius
-        val cy = m.contentBottom - radius
-        val kmh = frame.speedLimitKmh
-        var rightEdge = m.contentRight
-        if (kmh != null) {
-            canvas.drawCircle(cx, cy, radius, if (frame.overSpeed) overSpeedFill else signFill)
-            signRing.strokeWidth = radius * 0.17f
-            canvas.drawCircle(cx, cy, radius - signRing.strokeWidth / 2f, signRing)
-            signText.textSize = radius * 0.95f
-            signText.color = if (frame.overSpeed) Color.WHITE else SIGN_INK
-            canvas.drawText(kmh.toString(), cx, cy + signText.textSize * 0.35f, signText)
-            rightEdge = cx - radius - m.unit * 0.018f
-        }
+    // -- speed dock ----------------------------------------------------------------------------
+
+    private data class SpeedKey(val speed: Int?, val limit: Int?, val over: Boolean, val unit: Int)
+    private class SpeedLayout(val speedText: String, val plateW: Float, val plateH: Float)
+    private var speedKey: SpeedKey? = null
+    private var speedLayout: SpeedLayout? = null
+
+    private fun speedLayout(frame: CarMapFrame, m: CarHudMetrics): SpeedLayout {
         val speed = frame.speedMps
             ?.takeIf { it.isFinite() && it >= 0.0 }
             ?.let { Math.round(it * 3.6).toInt() }
-        if (speed != null) {
-            unitPaint.textSize = m.speedUnitText
-            val unitLabel = "km/h"
-            val unitW = unitPaint.measureText(unitLabel)
-            unitPaint.color = Color.argb(220, 226, 232, 240)
-            val baseline = cy + unitPaint.textSize * 0.35f
-            val unitLeft = rightEdge - unitW
-            drawOutlinedText(canvas, unitLabel, unitLeft, baseline, unitPaint, unitOutline)
-            speedPaint.textSize = m.speedText
-            speedPaint.color = if (frame.overSpeed) CAMERA else Color.WHITE
-            val label = speed.toString()
-            val speedRight = unitLeft - m.unit * 0.012f
-            drawOutlinedText(
-                canvas, label, speedRight - speedPaint.measureText(label),
-                cy + speedPaint.textSize * 0.35f, speedPaint, speedOutline
-            )
+        val key = SpeedKey(speed, frame.speedLimitKmh, frame.overSpeed, m.unit.toInt())
+        speedKey?.let { if (it == key) speedLayout?.let { cached -> return cached } }
+        speedPaint.textSize = m.speedText
+        unitPaint.textSize = m.speedUnitText
+        val speedText = speed?.toString() ?: "—"
+        val speedW = speedPaint.measureText(speedText)
+        val unitW = unitPaint.measureText("km/h")
+        val padX = m.unit * 0.016f
+        val padY = m.unit * 0.012f
+        val contentH = maxOf(m.speedRadius * 2f, m.speedText * 1.0f)
+        val plateW = padX * 2f + speedW + m.unit * 0.008f + unitW + m.unit * 0.016f + m.speedRadius * 2f
+        val plateH = contentH + padY * 2f
+        val layout = SpeedLayout(speedText, plateW, plateH)
+        speedKey = key
+        speedLayout = layout
+        return layout
+    }
+
+    /**
+     * Bottom-right speed dock (Signage plate): current speed + "km/h", then the round European
+     * speed-limit sign (white disc, red ring, ink number; "—" plate when unknown) like the phone.
+     */
+    private fun drawSpeedDock(canvas: Canvas, frame: CarMapFrame, m: CarHudMetrics) {
+        val layout = speedLayout(frame, m)
+        val padX = m.unit * 0.016f
+        val padY = m.unit * 0.012f
+        val right = m.contentRight
+        val bottom = m.contentBottom
+        val left = right - layout.plateW
+        val top = bottom - layout.plateH
+        drawPlate(canvas, left, top, right, bottom, PLATE, m.radius, m)
+
+        val cy = (top + bottom) / 2f
+        val radius = m.speedRadius
+        val cx = right - padX - radius
+
+        // Roundel.
+        val limit = frame.speedLimitKmh
+        if (limit != null) {
+            signFill.color = Color.WHITE
+            canvas.drawCircle(cx, cy, radius, signFill)
+            signRing.color = LEVEL_RED
+            signRing.strokeWidth = radius * 0.20f
+            canvas.drawCircle(cx, cy, radius - signRing.strokeWidth / 2f, signRing)
+            signText.textSize = radius * (if (limit >= 100) 0.86f else 0.98f)
+            signText.color = SIGN_INK
+            canvas.drawText(limit.toString(), cx, cy + signText.textSize * 0.35f, signText)
+        } else {
+            signFill.color = SURFACE_HIGH
+            canvas.drawCircle(cx, cy, radius, signFill)
+            signRing.color = OUTLINE_VARIANT
+            signRing.strokeWidth = radius * 0.16f
+            canvas.drawCircle(cx, cy, radius - signRing.strokeWidth / 2f, signRing)
+            signText.textSize = radius * 0.86f
+            signText.color = TEXT_DIM
+            canvas.drawText("—", cx, cy + signText.textSize * 0.35f, signText)
         }
+
+        // "km/h" then the speed number, right-aligned to the roundel.
+        val unitW = unitPaint.measureText("km/h")
+        val unitRight = cx - radius - m.unit * 0.016f
+        unitPaint.color = TEXT_DIM
+        val unitBaseline = cy + m.speedUnitText * 0.35f
+        canvas.drawText("km/h", unitRight - unitW, unitBaseline, unitPaint)
+
+        speedPaint.color = if (frame.overSpeed) LEVEL_RED else TEXT
+        val speedW = speedPaint.measureText(layout.speedText)
+        canvas.drawText(layout.speedText, unitRight - unitW - m.unit * 0.008f - speedW, cy + m.speedText * 0.35f, speedPaint)
     }
 
     private fun drawAttribution(canvas: Canvas, m: CarHudMetrics) {
@@ -631,14 +930,7 @@ class CarSurfaceRenderer(
         chromeText.textAlign = Paint.Align.LEFT
     }
 
-    /** Text with a dark outline so it stays readable over bright roads (speed, km/h). */
-    private fun drawOutlinedText(canvas: Canvas, text: String, x: Float, baseline: Float, fill: Paint, outline: Paint) {
-        outline.textSize = fill.textSize
-        outline.textAlign = fill.textAlign
-        outline.strokeWidth = fill.textSize * 0.14f
-        canvas.drawText(text, x, baseline, outline)
-        canvas.drawText(text, x, baseline, fill)
-    }
+    private fun withAlpha(argb: Int, alpha: Int): Int = (alpha shl 24) or (argb and 0x00FFFFFF)
 
     /** Word-wraps [text] to [maxWidth], at most [maxLines]; the last line is ellipsized. */
     private fun wrapLines(text: String, paint: Paint, maxWidth: Float, maxLines: Int): List<String> {
@@ -678,10 +970,11 @@ class CarSurfaceRenderer(
 
     // -- glyphs ---------------------------------------------------------------------------------
 
-    /** Manoeuvre arrow glyph, Valhalla DirectionsType codes (white strokes). */
-    private fun drawManeuverGlyph(canvas: Canvas, type: Int, cx: Float, cy: Float, size: Float) {
+    /** Manoeuvre arrow glyph, Valhalla DirectionsType codes, drawn in [colour]. */
+    private fun drawManeuverGlyph(canvas: Canvas, type: Int, cx: Float, cy: Float, size: Float, colour: Int) {
         val s = size
         val p = glyphPaint
+        p.color = colour
         p.strokeWidth = s * 0.14f
         val path = Path()
         val right = Path()
@@ -773,19 +1066,30 @@ class CarSurfaceRenderer(
         canvas.drawPath(target, p)
     }
 
-    /** Banner glyph: white camera / shield / warning triangle. */
-    private fun drawAlertGlyph(canvas: Canvas, kind: CarMarkerKind, cx: Float, cy: Float, size: Float) {
+    /** Banner glyph in [fillColour], cut-outs in [cutColour]: camera / shield / warning triangle. */
+    private fun drawAlertGlyph(
+        canvas: Canvas,
+        kind: CarMarkerKind,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        fillColour: Int,
+        cutColour: Int
+    ) {
         val s = size
+        glyphFillPaint.color = fillColour
+        glyphCutPaint.color = cutColour
         when (kind) {
             CarMarkerKind.CAMERA -> {
                 val w = s * 0.72f
                 val h = s * 0.50f
-                val body = RectF(cx - w / 2f, cy - h / 2f + s * 0.06f, cx + w / 2f, cy + h / 2f + s * 0.06f)
-                canvas.drawRoundRect(body, s * 0.10f, s * 0.10f, glyphFill)
-                canvas.drawRect(cx - w * 0.22f, cy - h * 0.5f - s * 0.02f, cx + w * 0.10f, cy - h * 0.5f + s * 0.10f, glyphFill)
-                glyphCut.color = bannerPaint.color
-                canvas.drawCircle(cx, body.centerY(), s * 0.17f, glyphCut)
-                canvas.drawCircle(cx, body.centerY(), s * 0.07f, glyphFill)
+                val bodyTop = cy - h / 2f + s * 0.06f
+                val bodyBottom = cy + h / 2f + s * 0.06f
+                canvas.drawRoundRect(cx - w / 2f, bodyTop, cx + w / 2f, bodyBottom, s * 0.10f, s * 0.10f, glyphFillPaint)
+                canvas.drawRect(cx - w * 0.22f, cy - h * 0.5f - s * 0.02f, cx + w * 0.10f, cy - h * 0.5f + s * 0.10f, glyphFillPaint)
+                val bodyCy = (bodyTop + bodyBottom) / 2f
+                canvas.drawCircle(cx, bodyCy, s * 0.17f, glyphCutPaint)
+                canvas.drawCircle(cx, bodyCy, s * 0.07f, glyphFillPaint)
             }
             CarMarkerKind.POLICE -> {
                 val path = Path()
@@ -796,7 +1100,7 @@ class CarSurfaceRenderer(
                 path.lineTo(cx - s * 0.26f, cy + s * 0.10f)
                 path.lineTo(cx - s * 0.30f, cy - s * 0.22f)
                 path.close()
-                canvas.drawPath(path, glyphFill)
+                canvas.drawPath(path, glyphFillPaint)
             }
             CarMarkerKind.HAZARD -> {
                 val path = Path()
@@ -804,10 +1108,9 @@ class CarSurfaceRenderer(
                 path.lineTo(cx + s * 0.36f, cy + s * 0.32f)
                 path.lineTo(cx - s * 0.36f, cy + s * 0.32f)
                 path.close()
-                canvas.drawPath(path, glyphFill)
-                glyphCut.color = bannerPaint.color
-                canvas.drawRect(cx - s * 0.045f, cy - s * 0.14f, cx + s * 0.045f, cy + s * 0.10f, glyphCut)
-                canvas.drawCircle(cx, cy + s * 0.21f, s * 0.05f, glyphCut)
+                canvas.drawPath(path, glyphFillPaint)
+                canvas.drawRect(cx - s * 0.045f, cy - s * 0.14f, cx + s * 0.045f, cy + s * 0.10f, glyphCutPaint)
+                canvas.drawCircle(cx, cy + s * 0.21f, s * 0.05f, glyphCutPaint)
             }
         }
     }
@@ -816,6 +1119,12 @@ class CarSurfaceRenderer(
 
     private val mapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val mapDst = RectF()
+    private val routePath = Path()
+    private val trafficPath = Path()
+    private val cursorPath = Path()
+
+    private val black = Typeface.create("sans-serif-black", Typeface.BOLD)
+    private val regularBold = Typeface.create("sans-serif", Typeface.BOLD)
 
     private val routeCasing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -831,11 +1140,17 @@ class CarSurfaceRenderer(
         strokeJoin = Paint.Join.ROUND
         strokeWidth = 10f
     }
+    private val trafficPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 10f
+    }
     private val markerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.WHITE }
     private val destFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = ROUTE }
-    private val cameraFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = CAMERA }
-    private val policeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = POLICE }
-    private val hazardFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = HAZARD }
+    private val cameraFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = LEVEL_RED }
+    private val policeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.rgb(59, 130, 246) }
+    private val hazardFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = LEVEL_ORANGE }
     private val alertRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val maneuverRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -845,107 +1160,135 @@ class CarSurfaceRenderer(
     private val cursorFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.WHITE }
     private val cursorStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = CURSOR_INK
+        color = SIGN_INK
         strokeWidth = 5f
         strokeJoin = Paint.Join.ROUND
     }
-    private val panelFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = PANEL }
-    private val tileFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = TILE }
+    private val plateFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val plateShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val plateStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val tileFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val tileShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val tileStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val bannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.WHITE
+        color = INK
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val glyphFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.WHITE }
-    private val glyphCut = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val glyphFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val glyphCutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val inkFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = SIGN_INK }
+    private val fuelDotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = LEVEL_YELLOW }
+    private var fuelChipRadius = 6f
+    private val fuelText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = regularBold
+        color = TEXT
+    }
     private val distancePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
-        typeface = Typeface.DEFAULT_BOLD
-        color = Color.WHITE
+        typeface = black
+        color = TEXT
     }
     private val instructionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
-        typeface = Typeface.DEFAULT
-        color = Color.argb(235, 226, 232, 240)
-    }
-    private val etaClockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.LEFT
-        typeface = Typeface.DEFAULT_BOLD
-        color = Color.WHITE
-    }
-    private val etaDetailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.LEFT
-        typeface = Typeface.DEFAULT
-        color = Color.argb(225, 226, 232, 240)
+        typeface = regularBold
+        color = TEXT
     }
     private val thenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
-        typeface = Typeface.DEFAULT
-        color = Color.argb(225, 226, 232, 240)
+        typeface = regularBold
+        color = TEXT_DIM
+    }
+    private val thenLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = black
+        letterSpacing = 0.12f
+        color = TEXT_DIM
+    }
+    private val offRouteChipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = black
+        letterSpacing = 0.10f
+        color = ON_ERROR
+    }
+    private val etaLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = black
+        letterSpacing = 0.12f
+        color = TEXT_DIM
+    }
+    private val etaClockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = black
+        color = TEXT
+    }
+    private val etaDetailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = regularBold
+        color = TEXT_DIM
     }
     private val bannerTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
-        typeface = Typeface.DEFAULT_BOLD
-        color = Color.WHITE
+        typeface = black
+        letterSpacing = 0.06f
+        color = TEXT
     }
     private val signFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.WHITE }
-    private val overSpeedFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = CAMERA }
     private val signRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = CAMERA
+        color = LEVEL_RED
         strokeWidth = 7f
     }
     private val signText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = black
         color = SIGN_INK
     }
     private val speedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
-        typeface = Typeface.DEFAULT_BOLD
-        color = Color.WHITE
+        typeface = black
+        color = TEXT
     }
     private val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
-        typeface = Typeface.DEFAULT_BOLD
-        color = Color.argb(220, 226, 232, 240)
-    }
-    private val speedOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.LEFT
-        typeface = Typeface.DEFAULT_BOLD
-        style = Paint.Style.STROKE
-        color = OUTLINE
-    }
-    private val unitOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.LEFT
-        typeface = Typeface.DEFAULT_BOLD
-        style = Paint.Style.STROKE
-        color = OUTLINE
+        typeface = regularBold
+        color = TEXT_DIM
     }
     private val chromeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(150, 226, 232, 240)
-        typeface = Typeface.DEFAULT_BOLD
+        color = TEXT_DIM
+        typeface = regularBold
     }
 
     companion object {
         const val TAG = "RadarWayCar"
         const val RETRY_BACKOFF_MS = 3_000L
+        const val SLOW_FRAME_MS = 14.0
+        const val TIMING_EVERY_FRAMES = 40L
 
         val BACKGROUND: Int = Color.rgb(11, 18, 24)
-        val ROUTE: Int = Color.rgb(110, 155, 255)       // Signage night route blue
+
+        // Signage palette tokens (ui/Theme.kt, night scheme).
+        val PLATE: Int = Color.rgb(0x17, 0x1B, 0x1F)        // surface
+        val PLATE_2: Int = Color.rgb(0x1F, 0x24, 0x29)      // surfaceVariant
+        val SURFACE_HIGH: Int = Color.rgb(0x25, 0x2B, 0x31) // surfaceContainerHighest
+        val INK: Int = Color.rgb(0xED, 0xE6, 0xD6)          // outline (cream ink)
+        val TEXT: Int = Color.rgb(0xF2, 0xEC, 0xDD)         // onSurface
+        val TEXT_DIM: Int = Color.rgb(0xB9, 0xAF, 0x9C)     // onSurfaceVariant
+        val BOARD: Int = Color.rgb(0x6E, 0x9B, 0xFF)        // primary (sign blue board)
+        val ON_BOARD: Int = Color.rgb(0x04, 0x12, 0x3A)     // onPrimary (ink on the board)
+        val ERROR: Int = Color.rgb(0xF2, 0x6D, 0x5E)        // error
+        val ON_ERROR: Int = Color.rgb(0x2A, 0x07, 0x03)     // onError
+        val OUTLINE_VARIANT: Int = Color.rgb(0x3A, 0x41, 0x48)
+        val LEVEL_RED: Int = Color.rgb(0xD9, 0x30, 0x25)
+        val LEVEL_ORANGE: Int = Color.rgb(0xE8, 0x64, 0x1B)
+        val LEVEL_YELLOW: Int = Color.rgb(0xE9, 0xB1, 0x00)
+        val LEVEL_GREEN: Int = Color.rgb(0x1E, 0x8E, 0x4E)
+        val SIGN_INK: Int = Color.rgb(0x10, 0x14, 0x18)     // sign plate ink / hard shadow
+
+        val ROUTE: Int = Color.rgb(110, 155, 255)           // Signage night route blue
         val ROUTE_CASING: Int = Color.rgb(8, 11, 14)
-        val CAMERA: Int = Color.rgb(217, 48, 37)        // Signage red
-        val POLICE: Int = Color.rgb(59, 130, 246)       // readable blue on the night map
-        val POLICE_BANNER: Int = Color.rgb(37, 99, 235)
-        val HAZARD: Int = Color.rgb(232, 100, 27)       // Signage orange
-        val YELLOW: Int = Color.rgb(255, 214, 10)
-        val SIGN_INK: Int = Color.rgb(16, 20, 24)
-        val CURSOR_INK: Int = Color.rgb(8, 11, 14)
-        val OUTLINE: Int = Color.rgb(10, 14, 18)
-        val PANEL: Int = Color.argb(214, 13, 17, 23)
-        val TILE: Int = Color.rgb(46, 98, 233)
     }
 }

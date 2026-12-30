@@ -292,6 +292,15 @@ class DriveEngine(context: Context) {
     private val _fuelMapStations = MutableStateFlow<List<FuelStation>>(emptyList())
     val fuelMapStations: StateFlow<List<FuelStation>> = _fuelMapStations.asStateFlow()
 
+    /**
+     * Traffic segments currently drawn by the phone map (the same [TrafficData.near] selection
+     * as `RadarWayMapController.showTraffic`): empty while `AppSettings.trafficColoursOnMap` is
+     * off or no flow sheet is loaded. Read by the Android Auto surface to draw the same colours.
+     */
+    private val _trafficMapSegments = MutableStateFlow<List<com.radarway.app.core.TrafficSegment>>(emptyList())
+    val trafficMapSegments: StateFlow<List<com.radarway.app.core.TrafficSegment>> =
+        _trafficMapSegments.asStateFlow()
+
     /** Where the last map fuel fetch was made, and when — throttles the feed (move + interval). */
     private var fuelFetchPoint: LatLon? = null
     private var fuelFetchAtMs: Long = 0L
@@ -1162,6 +1171,7 @@ class DriveEngine(context: Context) {
                             sheetAt = -1L
                             lastSheetMs = 0L
                             mapController?.showTraffic(emptyList())
+                            _trafficMapSegments.value = emptyList()
                         }
                         cacheChecked = false
                         lastPollMs = 0L
@@ -1204,6 +1214,7 @@ class DriveEngine(context: Context) {
                                 sheet.near(here, TRAFFIC_RADIUS_M, TRAFFIC_MAX_SEGMENTS)
                             }
                             mapController?.showTraffic(near)
+                            _trafficMapSegments.value = near
                             drewAnything = true
                         }
                     }

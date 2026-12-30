@@ -42,6 +42,23 @@ internal object CarIcons {
         paint.style = Paint.Style.STROKE
     }
 
+    /** Magnifier for search. */
+    fun search(): Bitmap = icon { canvas, paint ->
+        val c = SIZE * 0.43f
+        val r = SIZE * 0.23f
+        canvas.drawCircle(c, c, r, paint)
+        val start = c + r * 0.701f
+        canvas.drawLine(start, start, SIZE * 0.82f, SIZE * 0.82f, paint)
+    }
+
+    /** Stop navigation: an X. */
+    fun stop(): Bitmap = icon { canvas, paint ->
+        val a = SIZE * 0.28f
+        val b = SIZE * 0.72f
+        canvas.drawLine(a, a, b, b, paint)
+        canvas.drawLine(b, a, a, b, paint)
+    }
+
     private fun icon(draw: (Canvas, Paint) -> Unit): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)

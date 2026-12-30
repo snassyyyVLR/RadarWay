@@ -177,4 +177,18 @@ class CarNavTest {
         assertEquals(14.83, zoom, 0.05)
         assertTrue(CarProjection.zoomFor(48.0, 3.6) < zoom)
     }
+
+    @Test
+    fun thenWord_followsTheDirectionsLanguage() {
+        assertEquals("puis", CarNav.thenWord("fr"))
+        assertEquals("puis", CarNav.thenWord("fr-FR"))
+        assertEquals("then", CarNav.thenWord("en-US"))
+        assertEquals("dann", CarNav.thenWord("de-DE"))
+        assertEquals("luego", CarNav.thenWord("es-ES"))
+        assertEquals("poi", CarNav.thenWord("it-IT"))
+        assertEquals("depois", CarNav.thenWord("pt-PT"))
+        assertEquals("dan", CarNav.thenWord("nl-NL"))
+        assertEquals("potem", CarNav.thenWord("pl-PL"))
+        assertEquals("then", CarNav.thenWord(null))
+    }
 }

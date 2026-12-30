@@ -36,10 +36,18 @@ data class CarProjection(
      * [CAR_Y_FRACTION] and a centre computed by [centreFor], which puts the car itself at
      * [CAR_Y_FRACTION] and leaves more road ahead; a manually panned camera keeps [CENTER_Y_FRACTION].
      */
-    val anchorYFraction: Double = CENTER_Y_FRACTION
+    val anchorYFraction: Double = CENTER_Y_FRACTION,
+    /**
+     * The area of the surface the app actually shows (the host's visible area when it reports
+     * one, e.g. a small multi-view window on a full-display surface). The projection anchor is
+     * the centre of this area (or of the surface when null), at [anchorYFraction] vertically, so
+     * the car is centred inside the visible window and not on a clipped surface.
+     */
+    val viewport: CarBox? = null
 ) {
-    val anchorX: Float get() = widthPx * 0.5f
-    val anchorY: Float get() = (heightPx * anchorYFraction).toFloat()
+    val anchorX: Float get() = viewport?.centerX ?: (widthPx * 0.5f)
+    val anchorY: Float get() =
+        viewport?.let { (it.top + it.height * anchorYFraction).toFloat() } ?: (heightPx * anchorYFraction).toFloat()
 
     /** Heading in radians, clockwise from north. */
     private val headingRad: Double get() = Math.toRadians(headingDeg)
@@ -131,12 +139,14 @@ data class CarProjection(
             headingDeg: Double,
             metersPerPixel: Double,
             widthPx: Float,
-            heightPx: Float
+            heightPx: Float,
+            anchorX: Float = widthPx / 2f,
+            anchorY: Float = heightPx / 2f
         ): LatLon {
             val factor = scaleFactor.takeIf { it.isFinite() && it > 0f }?.toDouble() ?: 1.0
             val newMpp = metersPerPixel / factor
-            val dxPx = focusX - widthPx / 2f
-            val dyPx = focusY - heightPx / 2f
+            val dxPx = focusX - anchorX
+            val dyPx = focusY - anchorY
             // The ground point under the focus, measured from the centre.
             val right = dxPx * metersPerPixel
             val forward = -dyPx * metersPerPixel
