@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** HUD metrics: proportionate scaling, safe-area clamping and non-overlapping regions. */
+/** HUD metrics: proportionate scaling, visible-area clamping and non-overlapping regions. */
 class CarHudLayoutTest {
 
     @Test
@@ -16,16 +16,16 @@ class CarHudLayoutTest {
             assertEquals(unit, m.unit, 0.01f)
             assertTrue(m.margin > 0f)
 
-            // Turn card (left) and ETA chip (right) fit side by side inside the safe area.
+            // The turn board (top-left) stays inside the area; the top-right corner is the
+            // host's (icon-only action strip), so the ETA lives inside the board.
             assertTrue(
-                "turn card + eta chip overflow at ${w}x$h",
-                m.turnCardMaxWidth + m.gap + m.etaMaxWidth + 2f * m.margin <= w.toFloat() + 0.01f
+                "turn board overflow at ${w}x$h",
+                m.turnCardMaxWidth + 2f * m.margin <= w.toFloat() + 0.01f
             )
             // Alert banner (left) and speed dock (right) fit side by side.
-            val speedDock = m.speedRadius * 2f + m.unit * 0.175f
             assertTrue(
                 "banner + speed dock overflow at ${w}x$h",
-                m.bannerMaxWidth + m.gap + speedDock + 2f * m.margin <= w.toFloat() + 0.01f
+                m.bannerMaxWidth + m.gap + m.speedDockWidth + 2f * m.margin <= w.toFloat() + 0.01f
             )
             // HUD panels sit above the attribution strip, which is inside the surface.
             assertTrue(m.contentBottom > h / 2f)
@@ -38,9 +38,12 @@ class CarHudLayoutTest {
             // One consistent text hierarchy across all panel sizes.
             assertTrue(m.distanceText > m.instructionText)
             assertTrue(m.instructionText > m.thenText)
-            assertTrue(m.etaClockText > m.etaDetailText)
+            assertTrue(m.thenLabelText < m.thenText)
+            assertTrue(m.etaDurationText > m.etaDetailText)
             assertTrue(m.speedText > m.speedUnitText)
-            assertEquals(m.radius, m.radius) // single shared corner radius
+            // Signage radii hierarchy: cards > tiles > chips, one outline / shadow per frame.
+            assertTrue(m.radius > m.tileRadius && m.tileRadius > m.chipRadius && m.chipRadius > 0f)
+            assertTrue(m.outlinePx >= 2f && m.shadowPx >= 2f)
         }
     }
 
@@ -55,18 +58,19 @@ class CarHudLayoutTest {
         val empty = CarHudLayout.safeArea(1920, 1080, 500, 500, 500, 500)
         assertTrue(empty.right > empty.left && empty.bottom > empty.top)
 
-        // Host chrome at the top pushes the whole HUD down by at least that offset.
-        val m = CarHudLayout.metrics(2320, 1358, 0, 80, 2320, 1358)
+        // A multi-view window: the HUD anchors on the window's edges, not the surface's.
+        val m = CarHudLayout.metrics(2320, 1358, 1160, 80, 2320, 759)
+        assertTrue(m.contentLeft >= 1160f + m.margin - 0.01f)
         assertTrue(m.contentTop >= 80f + m.margin - 0.01f)
-        assertTrue(m.contentBottom <= 1358f)
+        assertTrue(m.contentRight <= 2320f + 0.01f)
+        assertTrue(m.contentBottom <= 759f + 0.01f)
     }
 
     @Test
     fun narrowSurface_survivesWithPositiveWidths() {
         val m = CarHudLayout.metrics(480, 800, 0, 0, 480, 800)
         assertTrue(m.turnCardMaxWidth > 0f)
-        assertTrue(m.etaMaxWidth > 0f)
         assertTrue(m.bannerMaxWidth > 0f)
-        assertTrue(m.turnCardMaxWidth + m.gap + m.etaMaxWidth + 2f * m.margin <= 480f + 0.01f)
+        assertTrue(m.turnCardMaxWidth + 2f * m.margin <= 480f + 0.01f)
     }
 }

@@ -7,6 +7,29 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26-hotfix-8 — 2026-12-30 (Android Auto crash fix: NavigationTemplate requires a main action strip)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-hotfix-8-arm64-v8a.apk` (16 051 229 B, `4D502E7B…988DAB86`) · `dist/RadarWay-0.26-hotfix-8-armeabi-v7a.apk` (12 625 609 B, `15544685…88BA84B2`) · `dist/RadarWay-0.26-hotfix-8-x86_64.apk` (16 637 424 B, `AC1E73B5…8BC1A996`) · `dist/RadarWay-0.26-hotfix-8-universal.apk` (52 913 110 B, `5120492F…DE0C4D22`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-hotfix-8-legal-arm64-v8a.apk` (16 702 786 B, `9EAE75F7…634CEEFF`) · `dist/RadarWay-0.26-hotfix-8-legal-armeabi-v7a.apk` (13 277 182 B, `042E2647…44666C35`) · `dist/RadarWay-0.26-hotfix-8-legal-x86_64.apk` (17 288 987 B, `CD056B0B…B5B29257`) · `dist/RadarWay-0.26-hotfix-8-legal-universal.apk` (53 564 671 B, `DE3C31CD…BA6E2155`) |
+| Debug APKs | `dist/RadarWay-dev-0.26-hotfix-8.apk` (73 974 791 B, `C80995E6…7E88E73D`) · `dist/RadarWay-legal-dev-0.26-hotfix-8.apk` (74 758 576 B, `BFDDB140…053A1FC6`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26-hotfix-8` · versionCode 51 · minSdk 23 · target/compileSdk 36 |
+| Tests | 939 unit tests (81 suites) per edition, 0 failed |
+
+- The head unit showed "Navigation unavailable / Stop": 0.26-hotfix-7 removed the main action
+  strip from `NavigationTemplate`, whose `build()` requires one (`IllegalStateException("Action
+  strip for this template must be set")`), so `onGetTemplate()` fell back to the
+  `MessageTemplate`. Restored as an **icon-only** main strip (`CarMapActions.mainStrip`:
+  Search, + Stop while navigating), keeping the host's top-right buttons small.
+- Map strip back to Pan + Zoom in + Zoom out + Recenter. The ETA moved into the turn board as
+  a bottom row ("10 min · 8.6 km · ETA 18:56" / "arrivée"), like the phone's navigation board;
+  the separate top-right ETA plate is gone, so the host's top-right strip has nothing of ours
+  under it. Signage HUD, drag prefetch, traffic/fuel and multi-view anchoring from
+  hotfix-7 are unchanged.
+- 2 new unit tests (939 total per edition). Superseded 0.26-hotfix-7 APKs removed from
+  `dist/` (still on their GitHub release). Not verified on a head unit.
+
 ## 0.26-hotfix-7 — 2026-12-30 (Android Auto: Signage corner HUD, host strips gone, drag prefetch, traffic + fuel, multi-view centring)
 
 | | |

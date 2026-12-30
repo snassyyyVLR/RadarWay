@@ -30,6 +30,20 @@ internal object CarMapActions {
         return builder.build()
     }
 
+    /**
+     * Main action strip of [androidx.car.app.navigation.model.NavigationTemplate]. The template
+     * **requires** one (`build()` throws "Action strip for this template must be set" without
+     * it — 0.26-hotfix-7 shipped without it and the head unit showed the "Navigation
+     * unavailable" fallback). `ACTIONS_CONSTRAINTS_NAVIGATION` allows up to 4 actions and
+     * accepts icon-only actions, so the strip is kept to small icon buttons instead of the
+     * host's big titled pills that used to cover the HUD's top-right corner.
+     */
+    fun mainStrip(actions: List<Action>): ActionStrip {
+        val builder = ActionStrip.Builder()
+        for (action in actions.take(4)) builder.addAction(action)
+        return builder.build()
+    }
+
     /** Icon-only custom action: the map strip has no room for titles. */
     fun iconAction(icon: CarIcon, onClick: () -> Unit): Action =
         Action.Builder()

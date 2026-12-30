@@ -64,4 +64,41 @@ class CarMapActionsTest {
         val strip = CarMapActions.strip(listOf(action, action, action, action))
         assertEquals(4, strip.actions.size)
     }
+
+    /**
+     * 0.26-hotfix-7 dropped setActionStrip altogether to get the host's titled pills off the
+     * HUD corner; NavigationTemplate.Builder.build() then threw "Action strip for this template
+     * must be set" and the head unit showed the "Navigation unavailable" fallback.
+     */
+    @Test
+    fun navigationTemplateWithoutAMainActionStripIsRejectedByTheLibrary() {
+        assertThrows(IllegalStateException::class.java) {
+            NavigationTemplate.Builder()
+                .setNavigationInfo(
+                    androidx.car.app.navigation.model.MessageInfo.Builder("RadarWay").setText("Idle").build()
+                )
+                .build()
+        }
+    }
+
+    @Test
+    fun anIconOnlyMainActionStripIsAcceptedByTheNavigationTemplate() {
+        val search = CarMapActions.iconAction(CarIcon.APP_ICON) {}
+        val stop = CarMapActions.iconAction(CarIcon.APP_ICON) {}
+        val main = CarMapActions.mainStrip(listOf(search, stop))
+        assertEquals(2, main.actions.size)
+        for (a in main.actions) assertNull(a.title)
+        val map = CarMapActions.strip(
+            listOf(CarMapActions.iconAction(CarIcon.APP_ICON) {}, CarMapActions.iconAction(CarIcon.APP_ICON) {})
+        )
+        val template = NavigationTemplate.Builder()
+            .setNavigationInfo(
+                androidx.car.app.navigation.model.MessageInfo.Builder("RadarWay").setText("Idle").build()
+            )
+            .setActionStrip(main)
+            .setMapActionStrip(map)
+            .build()
+        assertEquals(main, template.actionStrip)
+        assertEquals(map, template.mapActionStrip)
+    }
 }

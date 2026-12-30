@@ -502,10 +502,11 @@ class RadarWayCarScreen(
         val nav = eng?.activeNav?.value
         val hud = eng?.navHud?.value
 
-        // No titled main action strip: on this host its big "Stop | Search | Mute" pills sit in
-        // the top-right corner and would cover our own HUD (the 0.26-hotfix-6 ETA chip ended up
-        // tucked under the Search pill). Search / Recenter / Stop live in the icon-only map
-        // action strip instead, leaving the four screen corners to the surface HUD.
+        // The main action strip is REQUIRED by NavigationTemplate (build() throws "Action strip
+        // for this template must be set" without it) but it accepts icon-only actions: one
+        // small Search button (plus Stop while navigating) instead of the host's big titled
+        // "Stop | Search | Mute" pills that covered the HUD's top-right corner. The ETA lives
+        // inside the turn board, so nothing of ours sits under the host strip.
         if (eng == null || nav == null) {
             val info = MessageInfo.Builder(carContext.getString(R.string.app_name))
                 .setText(
@@ -518,6 +519,7 @@ class RadarWayCarScreen(
                 .build()
             return NavigationTemplate.Builder()
                 .setNavigationInfo(info)
+                .setActionStrip(mainActionStrip(navigating = false))
                 .also { b -> withMapActionStrip(b, navigating = false) }
                 .build()
         }
@@ -527,14 +529,17 @@ class RadarWayCarScreen(
                 .build()
             return NavigationTemplate.Builder()
                 .setNavigationInfo(info)
+                .setActionStrip(mainActionStrip(navigating = true))
                 .also { b -> withMapActionStrip(b, navigating = true) }
                 .build()
         }
         val builder = NavigationTemplate.Builder()
             .setNavigationInfo(routingInfo(hud))
+            .setActionStrip(mainActionStrip(navigating = true))
             .setPanModeListener { }
         // The map action strip (with Action.PAN) is what makes the host forward drag / pinch /
-        // tap gestures to our SurfaceCallback; it also carries Search, Recenter and Stop.
+        // tap gestures to our SurfaceCallback; zoom and recenter also give rotary users a way
+        // to zoom.
         withMapActionStrip(builder, navigating = true)
         return builder.build()
     }
@@ -546,7 +551,7 @@ class RadarWayCarScreen(
      */
     private fun withMapActionStrip(builder: NavigationTemplate.Builder, navigating: Boolean) {
         val strip = try {
-            mapActionStrip(navigating)
+            mapActionStrip()
         } catch (t: Throwable) {
             Log.w(TAG, "map action strip unavailable", t)
             null
@@ -607,26 +612,41 @@ class RadarWayCarScreen(
     // -- actions -------------------------------------------------------------------------------
 
     /**
-     * Map action strip: Pan (required for gesture callbacks), Search, Recenter and — while
-     * navigating — Stop. Icon-only (the library's map strip constraints allow no custom titles,
-     * [CarMapActions]); zoom is pinch-only on the surface.
+     * Main navigation action strip (required by [NavigationTemplate]): icon-only Search, plus
+     * Stop while navigating. Icon-only keeps the host's top-right buttons small (the titled
+     * pills of 0.26-hotfix-6 covered the HUD corner).
      */
-    private fun mapActionStrip(navigating: Boolean): ActionStrip {
+    private fun mainActionStrip(navigating: Boolean): ActionStrip {
         val white = CarColor.createCustom(android.graphics.Color.WHITE, android.graphics.Color.BLACK)
         fun icon(bitmap: android.graphics.Bitmap): CarIcon =
             CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(bitmap))
                 .setTint(white)
                 .build()
-        val actions = ArrayList<Action>(3)
+        val actions = ArrayList<Action>(2)
         actions += CarMapActions.iconAction(icon(CarIcons.search())) { openSearch() }
-        actions += CarMapActions.iconAction(icon(CarIcons.recenter())) {
-            camera = CarCamera.FOLLOW
-            scheduleRedraw()
-        }
         if (navigating) {
             actions += CarMapActions.iconAction(icon(CarIcons.stop())) { engine?.stopNavigation() }
         }
-        return CarMapActions.strip(actions)
+        return CarMapActions.mainStrip(actions)
+    }
+
+    /** Map action strip: Pan (required for gesture callbacks), zoom in / out and recenter. */
+    private fun mapActionStrip(): ActionStrip {
+        val white = CarColor.createCustom(android.graphics.Color.WHITE, android.graphics.Color.BLACK)
+        fun icon(bitmap: android.graphics.Bitmap): CarIcon =
+            CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(bitmap))
+                .setTint(white)
+                .build()
+        return CarMapActions.strip(
+            listOf(
+                CarMapActions.iconAction(icon(CarIcons.zoomIn())) { zoomAround(1.6f) },
+                CarMapActions.iconAction(icon(CarIcons.zoomOut())) { zoomAround(1f / 1.6f) },
+                CarMapActions.iconAction(icon(CarIcons.recenter())) {
+                    camera = CarCamera.FOLLOW
+                    scheduleRedraw()
+                }
+            )
+        )
     }
 
     /** Zoom button (not exposed on the strip today): scales around the viewport centre, like a pinch there. */

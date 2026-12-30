@@ -1,11 +1,34 @@
-# RadarWay — summary (v0.26-hotfix-7)
+# RadarWay — summary (v0.26-hotfix-8)
 
-**Artifact (0.26-hotfix-7):** two editions, same code base —
-`dist/RadarWay-0.26-hotfix-7-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.26-hotfix-7.apk` (the default **full** build) and
-`dist/RadarWay-0.26-hotfix-7-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.26-hotfix-7.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.26-hotfix-7` · versionCode 50 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26-hotfix-8):** two editions, same code base —
+`dist/RadarWay-0.26-hotfix-8-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26-hotfix-8.apk` (the default **full** build) and
+`dist/RadarWay-0.26-hotfix-8-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26-hotfix-8.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26-hotfix-8` · versionCode 51 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26-hotfix-8 — Android Auto crash fix: NavigationTemplate requires a main action strip (was "Navigation unavailable")
+
+Hotfix on 0.26-hotfix-7. The head unit showed the fallback "Navigation unavailable / Stop"
+screen: 0.26-hotfix-7 removed the main action strip to get the host's "Stop | Search | Mute"
+pills off the HUD corner, but `NavigationTemplate.Builder.build()` requires one and throws
+`IllegalStateException("Action strip for this template must be set")` (verified in the
+`androidx.car.app:app:1.7.0` bytecode), which `onGetTemplate()`'s safety net turned into the
+fallback `MessageTemplate`.
+
+- **Main action strip restored, icon-only** (`CarMapActions.mainStrip`): one small Search icon
+  button (plus Stop while navigating) — `ACTIONS_CONSTRAINTS_NAVIGATION` allows 4 actions / 4
+  titles and accepts icon-only custom actions with icons. No titled pills on the HUD corner.
+- **Map action strip** back to Pan + Zoom in + Zoom out + Recenter (zoom buttons return).
+- **ETA moved into the turn board** (like the phone's navigation board): a divider + row
+  `"10 min · 8.6 km · ETA 18:56"` ("arrivée" in French) at the bottom of the Signage board;
+  the separate top-right ETA plate is gone, so the top-right corner only holds the host's
+  small icon buttons and nothing of ours sits there. `CarHudLayout` metrics updated
+  (`etaDurationText`, `etaDetailText`, no `etaMaxWidth` — the board is capped at 60 % width).
+- 2 new unit tests in `CarMapActionsTest`: a `NavigationTemplate` without a main action strip
+  is rejected by the library, and an icon-only main strip is accepted — 939 tests / 81 suites
+  per edition, 0 failed. Release + debug APKs built for both editions; **still not verified on
+  a head unit** here.
 
 ## v0.26-hotfix-7 — Android Auto: corners HUD in Signage plates, host strips gone, drag prefetch, traffic + fuel on the car map, multi-view centring
 

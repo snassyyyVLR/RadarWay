@@ -497,11 +497,8 @@ class CarSurfaceRenderer(
 
     private fun drawHud(canvas: Canvas, frame: CarMapFrame, m: CarHudMetrics) {
         val navigating = frame.navigating && (frame.instruction.isNotBlank() || frame.offRoute)
-        val eta = if (navigating) drawEtaChip(canvas, frame, m) else null
         if (navigating) {
-            val limitRight = eta?.left ?: m.contentRight
-            val cardMaxW = min(m.turnCardMaxWidth, (limitRight - m.gap - m.contentLeft).coerceAtLeast(m.unit * 0.20f))
-            drawTurnCard(canvas, frame, m, cardMaxW)
+            drawTurnCard(canvas, frame, m, m.turnCardMaxWidth)
         }
         frame.alert?.let { drawAlertBanner(canvas, it, m) }
         drawSpeedDock(canvas, frame, m)
@@ -531,6 +528,8 @@ class CarSurfaceRenderer(
         val nextType: Int,
         val offRoute: Boolean,
         val thenLabel: String,
+        val etaDuration: String,
+        val etaDetail: String,
         val maxWidth: Int,
         val unit: Int
     )
@@ -540,6 +539,8 @@ class CarSurfaceRenderer(
         val offRouteChip: String,
         val lines: List<String>,
         val thenText: String,
+        val etaDuration: String,
+        val etaDetail: String,
         val instrW: Float,
         val thenW: Float,
         val cardW: Float,
@@ -552,10 +553,22 @@ class CarSurfaceRenderer(
     private fun turnCardLayout(frame: CarMapFrame, m: CarHudMetrics, maxWidth: Float): TurnCardLayout {
         val instruction = frame.instruction
         val next = frame.nextInstruction?.trim().orEmpty()
+        val hasTime = frame.remainingSeconds.isFinite() && frame.remainingSeconds > 0.0
+        val etaDuration = if (hasTime && frame.remainingMeters.isFinite()) {
+            CarNav.formatDuration(frame.remainingSeconds)
+        } else ""
+        val rawEtaDetail = buildString {
+            if (frame.remainingMeters.isFinite()) append(CarNav.formatDistance(frame.remainingMeters))
+            if (hasTime) {
+                if (isNotEmpty()) append(" · ")
+                append(UiText.t("ETA", "arrivée")).append(' ')
+                append(CarNav.arrivalClock(System.currentTimeMillis(), frame.remainingSeconds))
+            }
+        }
         val key = TurnCardKey(
             instruction, next, Math.round(frame.distanceToManeuverMeters * 10).toInt().coerceIn(-1, 1_000_000),
             frame.maneuverType, frame.nextManeuverType, frame.offRoute, frame.thenLabel,
-            maxWidth.toInt(), m.unit.toInt()
+            etaDuration, rawEtaDetail, maxWidth.toInt(), m.unit.toInt()
         )
         turnCardKey?.let { if (it == key) turnCardLayout?.let { cached -> return cached } }
 
@@ -568,6 +581,8 @@ class CarSurfaceRenderer(
         instructionPaint.textSize = m.instructionText
         thenPaint.textSize = m.thenText
         thenLabelPaint.textSize = m.thenLabelText
+        etaDurationPaint.textSize = m.etaDurationText
+        etaDetailPaint.textSize = m.etaDetailText
         val distance = CarNav.formatDistance(frame.distanceToManeuverMeters)
         val lines = if (off) {
             listOf(UiText.t("Off route — rerouting…", "Hors itinéraire — recalcul…"))
@@ -591,14 +606,25 @@ class CarSurfaceRenderer(
         offRouteChipPaint.textSize = m.thenLabelText
         val chipW = offRouteChipPaint.measureText(chipText) + m.unit * 0.028f
         val distW = if (off) chipW else distancePaint.measureText(distance)
-        val contentW = maxOf(distW, instrW, thenW)
+        // ETA row: "<duration> · <distance> · ETA <clock>" (like the phone's navigation board).
+        val etaDurationW = if (etaDuration.isNotEmpty()) etaDurationPaint.measureText(etaDuration) else 0f
+        val etaDetailMax = (contentMax - etaDurationW - (if (etaDuration.isNotEmpty()) m.unit * 0.010f else 0f))
+            .coerceAtLeast(m.unit * 0.05f)
+        etaDetailPaint.textSize = m.etaDetailText
+        val etaDetail = if (rawEtaDetail.isNotEmpty()) ellipsize(rawEtaDetail, etaDetailPaint, etaDetailMax) else ""
+        val etaRowW = if (etaDetail.isNotEmpty()) {
+            etaDurationW + (if (etaDuration.isNotEmpty()) m.unit * 0.010f else 0f) + etaDetailPaint.measureText(etaDetail)
+        } else 0f
+        val contentW = maxOf(distW, instrW, thenW, etaRowW)
         val cardW = (pad * 2f + tile + gap + contentW).coerceAtMost(maxWidth)
 
         val distLineH = if (off) m.thenLabelText * 1.75f else m.distanceText * 1.08f
         val instrLineH = m.instructionText * 1.28f
         val thenRowH = if (thenPresent) maxOf(m.thenText * 1.35f, m.thenLabelText * 1.3f) else 0f
         val thenBlockGap = if (thenPresent) m.unit * 0.020f else 0f
-        val textH = distLineH + lines.size * instrLineH + thenBlockGap + thenRowH
+        val etaRowH = if (etaDetail.isNotEmpty()) maxOf(m.etaDurationText, m.etaDetailText) * 1.35f else 0f
+        val etaBlockGap = if (etaDetail.isNotEmpty()) m.unit * 0.020f else 0f
+        val textH = distLineH + lines.size * instrLineH + thenBlockGap + thenRowH + etaBlockGap + etaRowH
         val cardH = pad * 2f + maxOf(tile, textH)
 
         val layout = TurnCardLayout(
@@ -606,6 +632,8 @@ class CarSurfaceRenderer(
             offRouteChip = chipText,
             lines = lines,
             thenText = thenText,
+            etaDuration = etaDuration,
+            etaDetail = etaDetail,
             instrW = instrW,
             thenW = thenW,
             cardW = cardW,
@@ -657,7 +685,9 @@ class CarSurfaceRenderer(
         val instrLineH = m.instructionText * 1.28f
         val thenRowH = if (layout.thenText.isNotEmpty()) maxOf(m.thenText * 1.35f, m.thenLabelText * 1.3f) else 0f
         val thenBlockGap = if (layout.thenText.isNotEmpty()) m.unit * 0.020f else 0f
-        val textH = distLineH + layout.lines.size * instrLineH + thenBlockGap + thenRowH
+        val etaRowH = if (layout.etaDetail.isNotEmpty()) maxOf(m.etaDurationText, m.etaDetailText) * 1.35f else 0f
+        val etaBlockGap = if (layout.etaDetail.isNotEmpty()) m.unit * 0.020f else 0f
+        val textH = distLineH + layout.lines.size * instrLineH + thenBlockGap + thenRowH + etaBlockGap + etaRowH
         var y = top + (cardH - textH) / 2f
 
         if (frame.offRoute) {
@@ -706,76 +736,22 @@ class CarSurfaceRenderer(
                 thenPaint
             )
         }
-    }
 
-    // -- ETA chip ------------------------------------------------------------------------------
-
-    private data class EtaKey(val clock: String?, val detail: String, val unit: Int, val maxW: Int)
-    private class EtaLayout(val clock: String?, val detail: String, val chipW: Float, val chipH: Float)
-    private var etaKey: EtaKey? = null
-    private var etaLayout: EtaLayout? = null
-
-    private fun etaLayout(frame: CarMapFrame, m: CarHudMetrics): EtaLayout {
-        val hasTime = frame.remainingSeconds.isFinite() && frame.remainingSeconds > 0.0
-        val clock = if (hasTime) CarNav.arrivalClock(System.currentTimeMillis(), frame.remainingSeconds) else null
-        val detailParts = ArrayList<String>(2)
-        detailParts += CarNav.formatDistance(frame.remainingMeters)
-        if (hasTime) detailParts += CarNav.formatDuration(frame.remainingSeconds)
-        val rawDetail = detailParts.joinToString(" · ")
-        val key = EtaKey(clock, rawDetail, m.unit.toInt(), m.etaMaxWidth.toInt())
-        etaKey?.let { if (it == key) etaLayout?.let { cached -> return cached } }
-
-        etaDetailPaint.textSize = m.etaDetailText
-        etaClockPaint.textSize = m.etaClockText
-        etaLabelPaint.textSize = m.etaLabelText
-        val contentMax = (m.etaMaxWidth - m.pad * 2f).coerceAtLeast(m.unit * 0.10f)
-        val detail = ellipsize(rawDetail, etaDetailPaint, contentMax)
-        val labelW = etaLabelPaint.measureText(etaLabel())
-        val clockW = clock?.let { etaClockPaint.measureText(it) } ?: 0f
-        val detailW = etaDetailPaint.measureText(detail)
-        val contentW = maxOf(labelW, clockW, detailW).coerceAtMost(contentMax)
-        val padY = m.unit * 0.014f
-        val lineGap = m.unit * 0.002f
-        val labelH = m.etaLabelText * 1.25f
-        val clockH = if (clock != null) m.etaClockText * 1.0f else 0f
-        val detailH = m.etaDetailText * 1.10f
-        val chipW = contentW + m.pad * 2f
-        val chipH = padY * 2f + labelH + clockH + detailH + (if (clock != null) lineGap else 0f)
-        val layout = EtaLayout(clock, detail, chipW, chipH)
-        etaKey = key
-        etaLayout = layout
-        return layout
-    }
-
-    private fun etaLabel(): String = UiText.t("ETA", "ARRIVÉE")
-
-    /** Top-right ETA plate: "ETA / ARRIVÉE" label, arrival clock, "8.6 km · 10 min". */
-    private fun drawEtaChip(canvas: Canvas, frame: CarMapFrame, m: CarHudMetrics): CarBox? {
-        if (!frame.remainingMeters.isFinite()) return null
-        val layout = etaLayout(frame, m)
-        val right = m.contentRight
-        val top = m.contentTop
-        val left = right - layout.chipW
-        val bottom = top + layout.chipH
-        drawPlate(canvas, left, top, right, bottom, PLATE, m.radius, m)
-
-        val padY = m.unit * 0.014f
-        val lineGap = m.unit * 0.002f
-        val labelH = m.etaLabelText * 1.25f
-        val clockH = if (layout.clock != null) m.etaClockText * 1.0f else 0f
-        val x = left + m.pad
-        var blockTop = top + padY
-        etaLabelPaint.color = TEXT_DIM
-        canvas.drawText(etaLabel(), x, blockTop + m.etaLabelText * 0.95f, etaLabelPaint)
-        blockTop += labelH
-        if (layout.clock != null) {
-            etaClockPaint.color = TEXT
-            canvas.drawText(layout.clock, x, blockTop + m.etaClockText * 0.88f, etaClockPaint)
-            blockTop += clockH + lineGap
+        if (layout.etaDetail.isNotEmpty()) {
+            val divY = y + etaBlockGap * 0.45f
+            dividerPaint.color = withAlpha(ON_BOARD, 0x59)
+            canvas.drawRect(textLeft, divY, textRight, divY + max(1f, m.unit * 0.0016f), dividerPaint)
+            y += etaBlockGap
+            val rowCy = y + etaRowH / 2f
+            var x = textLeft
+            if (layout.etaDuration.isNotEmpty()) {
+                etaDurationPaint.color = ON_BOARD
+                canvas.drawText(layout.etaDuration, x, rowCy + m.etaDurationText * 0.35f, etaDurationPaint)
+                x += etaDurationPaint.measureText(layout.etaDuration) + m.unit * 0.010f
+            }
+            etaDetailPaint.color = withAlpha(ON_BOARD, 0xD1)
+            canvas.drawText(layout.etaDetail, x, rowCy + m.etaDetailText * 0.35f, etaDetailPaint)
         }
-        etaDetailPaint.color = TEXT_DIM
-        canvas.drawText(layout.detail, x, blockTop + m.etaDetailText * 0.88f, etaDetailPaint)
-        return CarBox(left, top, right, bottom)
     }
 
     // -- alert banner --------------------------------------------------------------------------
@@ -1214,21 +1190,15 @@ class CarSurfaceRenderer(
         letterSpacing = 0.10f
         color = ON_ERROR
     }
-    private val etaLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val etaDurationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
         typeface = black
-        letterSpacing = 0.12f
-        color = TEXT_DIM
-    }
-    private val etaClockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.LEFT
-        typeface = black
-        color = TEXT
+        color = ON_BOARD
     }
     private val etaDetailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
         typeface = regularBold
-        color = TEXT_DIM
+        color = ON_BOARD
     }
     private val bannerTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT

@@ -41,10 +41,8 @@ data class CarHudMetrics(
     val instructionText: Float,
     val thenLabelText: Float,
     val thenText: Float,
-    val etaLabelText: Float,
-    val etaClockText: Float,
+    val etaDurationText: Float,
     val etaDetailText: Float,
-    val etaMaxWidth: Float,
     val turnCardMaxWidth: Float,
     val bannerHeight: Float,
     val bannerMaxWidth: Float,
@@ -86,18 +84,9 @@ object CarHudLayout {
         val contentBottom = attributionBaseline - attributionText * 1.40f
         val safeWidth = safe.right - safe.left
 
-        val etaClockText = unit * 0.062f
-        val etaDetailText = unit * 0.030f
-        val etaLabelText = unit * 0.019f
-        // Longest realistic content ("00:00" Black, "888.8 km · 88 min" bold), padded; the
-        // renderer ellipsizes to this width so the chip can never be wider.
-        val etaMaxWidth = min(
-            safeWidth * 0.32f,
-            maxOf(etaClockText * 3.2f, etaDetailText * 10.4f, etaLabelText * 5f) + pad * 2f
-        )
-
-        val availableForTurnCard = (safeWidth - margin * 2f - etaMaxWidth - gap).coerceAtLeast(unit * 0.30f)
-        val turnCardMaxWidth = min(safeWidth * 0.58f, availableForTurnCard)
+        val etaDurationText = unit * 0.034f
+        val etaDetailText = unit * 0.028f
+        val turnCardMaxWidth = min(safeWidth * 0.60f, safeWidth - margin * 2f)
 
         val speedRadius = unit * 0.062f
         val speedDockWidth = speedRadius * 2f + unit * 0.185f
@@ -126,10 +115,8 @@ object CarHudLayout {
             instructionText = unit * 0.038f,
             thenLabelText = unit * 0.020f,
             thenText = unit * 0.030f,
-            etaLabelText = etaLabelText,
-            etaClockText = etaClockText,
+            etaDurationText = etaDurationText,
             etaDetailText = etaDetailText,
-            etaMaxWidth = etaMaxWidth,
             turnCardMaxWidth = turnCardMaxWidth,
             bannerHeight = bannerHeight,
             bannerMaxWidth = bannerMaxWidth,
