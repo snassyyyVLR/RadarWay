@@ -43,7 +43,6 @@ import com.radarway.app.nav.TravelMode
 import com.radarway.app.ui.UiText
 import java.util.TimeZone
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +50,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -81,11 +83,12 @@ class RadarWayCarScreen(
     private var surface: Surface? = null
     private var surfaceWidth = 0
     private var surfaceHeight = 0
-    private val redrawPending = AtomicBoolean(false)
-
-    /** User camera of the map surface: follow mode by default, manual after a pan/pinch. */
     @Volatile
     private var camera: CarCamera = CarCamera.FOLLOW
+
+    /** Conflated redraw signal: at most one queued frame while the worker is drawing. */
+    private val redrawSignals = Channel<Unit>(Channel.CONFLATED)
+    private var frameJob: Job? = null
 
     /** Surface area not covered by host chrome (null until the host reports one). */
     @Volatile
@@ -95,6 +98,16 @@ class RadarWayCarScreen(
 
     @Volatile
     private var frame: CarMapFrame = CarMapFrame()
+
+    /** Interpolated car pose for the current render frame (fed by the 1 Hz fixes). */
+    @Volatile
+    private var pose: CarPose = CarPose(null, 0.0, null)
+    private val cursor = CarCursorAnimator()
+    private val markerCache = CarMarkerCache()
+    private var routeTrack: RouteTrack? = null
+    private var routeTrackSeen: RouteTrack? = null
+    private var offRouteSeen = false
+    private var lastFixTimestamp = Long.MIN_VALUE
 
     private var routeStartIndex = 0
     private var destinationName: String? = null
@@ -177,9 +190,9 @@ class RadarWayCarScreen(
         val h = surfaceHeight
         if (w <= 0 || h <= 0) return null
         return CarView.resolve(
-            position = frame.position,
-            frameHeadingDeg = frame.headingDeg,
-            frameSpeedMps = frame.speedMps,
+            position = pose.position ?: frame.position,
+            frameHeadingDeg = if (pose.position != null) pose.headingDeg else frame.headingDeg,
+            frameSpeedMps = pose.speedMps ?: frame.speedMps,
             camera = camera,
             widthPx = w.toFloat(),
             heightPx = h.toFloat()
@@ -219,17 +232,51 @@ class RadarWayCarScreen(
             scope.launch { eng.settings.collect { onEngineState() } }
         }
 
+        // Single render worker consuming conflated redraw signals: frames never pile up.
+        renderScope.launch {
+            for (ignored in redrawSignals) {
+                drawCurrentFrame()
+            }
+        }
+
         lifecycle.addObserver(object : LifecycleEventObserver {
             override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
-                if (event == Lifecycle.Event.ON_DESTROY) {
-                    planJob?.cancel()
-                    scope.cancel()
-                    renderScope.cancel()
-                    runCatching { navigationManager?.clearNavigationManagerCallback() }
-                    runCatching { carContext.getCarService(AppManager::class.java).setSurfaceCallback(null) }
+                when (event) {
+                    Lifecycle.Event.ON_START -> startFrameLoop()
+                    Lifecycle.Event.ON_STOP -> {
+                        frameJob?.cancel()
+                        frameJob = null
+                    }
+                    Lifecycle.Event.ON_DESTROY -> {
+                        planJob?.cancel()
+                        frameJob?.cancel()
+                        scope.cancel()
+                        redrawSignals.close()
+                        renderScope.cancel()
+                        renderer.release()
+                        runCatching { navigationManager?.clearNavigationManagerCallback() }
+                        runCatching { carContext.getCarService(AppManager::class.java).setSurfaceCallback(null) }
+                    }
+                    else -> Unit
                 }
             }
         })
+    }
+
+    /**
+     * Continuous render loop while the screen is started: samples the interpolated cursor pose
+     * and asks the render worker for a frame (~25 fps) so the map and cursor move smoothly
+     * between the 1 Hz GPS fixes instead of jumping at each fix.
+     */
+    private fun startFrameLoop() {
+        if (frameJob?.isActive == true) return
+        frameJob = scope.launch {
+            while (isActive) {
+                pose = cursor.sample(System.currentTimeMillis())
+                if (surface != null) scheduleRedraw()
+                delay(FRAME_INTERVAL_MS)
+            }
+        }
     }
 
     // -- state ---------------------------------------------------------------------------------
@@ -256,6 +303,39 @@ class RadarWayCarScreen(
             runCatching { navigationManager?.navigationStarted() }
         }
 
+        // Route track for the cursor (rebuilt only when the route geometry changes).
+        val geometry = nav?.option?.geometry
+        val track: RouteTrack? = if (geometry != null && geometry.size >= 2) {
+            if (routeTrack?.points === geometry) routeTrack else RouteTrack(geometry).also { routeTrack = it }
+        } else {
+            routeTrack = null
+            null
+        }
+        val offRoute = hud?.offRoute == true
+        if (track !== routeTrackSeen || offRoute != offRouteSeen) {
+            routeTrackSeen = track
+            offRouteSeen = offRoute
+            cursor.onRoute(track, offRoute)
+        }
+
+        // Feed the cursor once per new GPS fix; the render loop interpolates between fixes.
+        if (location != null && location.timestampMs != lastFixTimestamp) {
+            lastFixTimestamp = location.timestampMs
+            cursor.onFix(
+                position = LatLon(location.lat, location.lon),
+                headingDeg = location.headingDeg,
+                speedMps = location.speedMps?.toDouble(),
+                timestampMs = System.currentTimeMillis(),
+                route = track,
+                offRoute = offRoute
+            )
+            Log.d(
+                TAG,
+                "fix ${location.lat},${location.lon} speed=${location.speedMps} route=${track != null} offRoute=$offRoute"
+            )
+        }
+        pose = cursor.sample(System.currentTimeMillis())
+
         frame = CarFrames.build(
             location = location,
             hud = hud,
@@ -265,7 +345,8 @@ class RadarWayCarScreen(
             speedLimitKmh = eng.speedLimit.value?.limitKmh,
             overSpeed = eng.overspeeding.value,
             routeStartIndex = routeStartIndex,
-            proximityStates = eng.proximityStates.value
+            proximityStates = eng.proximityStates.value,
+            markerCache = markerCache
         )
         routeStartIndex = frame.routeStartIndex
         // A panned/pinched camera returns to the follow view once the car has driven away.
@@ -595,23 +676,25 @@ class RadarWayCarScreen(
     // -- surface -------------------------------------------------------------------------------
 
     private fun scheduleRedraw() {
-        if (!redrawPending.compareAndSet(false, true)) return
-        renderScope.launch {
-            redrawPending.set(false)
-            val target = surface ?: return@launch
-            val w = surfaceWidth
-            val h = surfaceHeight
-            if (w <= 0 || h <= 0) return@launch
-            try {
-                renderer.draw(target, w, h, frame, camera, stableArea ?: visibleArea)
-            } catch (t: Throwable) {
-                Log.w(TAG, "render failed", t)
-            }
+        redrawSignals.trySend(Unit)
+    }
+
+    /** Runs on the single render worker, one queued frame at a time. */
+    private fun drawCurrentFrame() {
+        val target = surface ?: return
+        val w = surfaceWidth
+        val h = surfaceHeight
+        if (w <= 0 || h <= 0) return
+        try {
+            renderer.draw(target, w, h, frame, pose, camera, stableArea ?: visibleArea)
+        } catch (t: Throwable) {
+            Log.w(TAG, "render failed", t)
         }
     }
 
     private companion object {
         const val TAG = "RadarWayCar"
         const val TOAST_SHORT = 0
+        const val FRAME_INTERVAL_MS = 40L
     }
 }

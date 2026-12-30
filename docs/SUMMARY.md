@@ -1,11 +1,52 @@
-# RadarWay — summary (v0.26-hotfix-5)
+# RadarWay — summary (v0.26-hotfix-6)
 
-**Artifact (0.26-hotfix-5):** two editions, same code base —
-`dist/RadarWay-0.26-hotfix-5-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.26-hotfix-5.apk` (the default **full** build) and
-`dist/RadarWay-0.26-hotfix-5-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.26-hotfix-5.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.26-hotfix-5` · versionCode 48 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26-hotfix-6):** two editions, same code base —
+`dist/RadarWay-0.26-hotfix-6-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26-hotfix-6.apk` (the default **full** build) and
+`dist/RadarWay-0.26-hotfix-6-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26-hotfix-6.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26-hotfix-6` · versionCode 49 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26-hotfix-6 — Android Auto: smooth interpolated cursor, reusable overscan snapshot, coherent surface HUD
+
+Hotfix on 0.26-hotfix-5, from the user's driving report ("laggy", "no on-road interpolation so the
+cursor teleports", "ugly + UI all over the place, Then text in the wrong spot"). Android Auto /
+`car/` only — the phone UI, engine and navigation behaviour are unchanged.
+
+- **Base map no longer re-rendered per GPS fix** (`CarSurfaceRenderer` + pure `CarSnapshot`):
+  one `MapSnapshotter` is created and re-used for the whole session (MapLibre's supported reuse
+  pattern — `setCameraPosition` + `start`, style parsed once), and released on screen destroy.
+  Each snapshot covers the surface **plus a 16 % overscan margin** and is rendered at most
+  1600 px on its long side (was a fresh full-surface 2320×1358 ≈ 12 MB bitmap per request).
+  Every frame the bitmap is blitted translated / rotated / scaled so it stays aligned with the
+  live view (`CarSnapshots.transform`); a new snapshot is only requested when the live view
+  leaves the covered area, or the bearing (7°) / scale (×1.22) drifted too far — seconds of
+  driving between snapshots instead of every fix, and the map moves continuously between them.
+  Guards: one request in flight, 3 s retry back-off on failure, cancelled on release.
+- **Smooth cursor** (pure `CarCursor.kt`: `RouteTrack` + `CarCursorAnimator`, unit-tested):
+  a 25 fps render loop samples the pose between the 1 Hz fixes. While navigating the cursor is
+  snapped onto the route polyline and advances **along it** by `speed × dt`, heading from the
+  route tangent (averaged ±4 m so corners turn smoothly), falling back to dead-reckoning
+  along the last heading off-route / free driving, tapering to a stop after 3 s. Each new fix
+  keeps the predicted pose and decays the correction over 0.7 s (no 1 Hz jump); first fix /
+  teleports (> 1 km) snap. The camera anchor and arc-length route drawing use the same pose.
+- **Cheaper frame rebuild** (`CarMapFrame`): markers are pre-filtered by bounding box before
+  any haversine, and `CarMarkerCache` memoises the 20 km marker selection on the radar/alert
+  list identity + a ≈ 500 m position cell (was rebuilt on every one of the 10+ flow emissions).
+- **HUD laid out as one coherent panel system** (`CarHudLayout` metrics, pure):
+  - top-left **turn card**: manoeuvre tile + distance + instruction (≤ 2 lines); the **"then …"
+    next manoeuvre is now a second row inside the same card** (subtle divider, small arrow
+    glyph, left-aligned under the instruction) — no longer floating under the ETA chip;
+  - top-right **ETA chip**: arrival clock over "distance · duration", sized to content and
+    capped so the turn card stops short of it;
+  - bottom-left alert banner, bottom-right speed-limit roundel + speed, one attribution strip
+    below the panels; every size / margin / radius / text size derives from the surface's
+    smaller side and the host safe area.
+- 23 new unit tests (`CarCursorTest`, `CarSnapshotTest`, `CarHudLayoutTest`, `CarFramesTest`
+  cache) — 926 tests / 80 suites per edition, 0 failed. Release + debug APKs built for both
+  editions; **not verified on a head unit** (none attached in this environment) — the surface
+  rendering and snapshot reuse need a drive check; the phone side logs snapshot timings and
+  fixes under `RadarWayCar`.
 
 ## v0.26-hotfix-5 — Android Auto crash: the map action strip carried titles the Car App Library
 does not allow ("RadarWay has encountered an unexpected error")

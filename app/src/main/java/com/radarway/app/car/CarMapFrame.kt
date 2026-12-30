@@ -88,15 +88,35 @@ object CarFrames {
         maxMeters: Double = MARKER_HORIZON_METERS
     ): List<CarMarker> {
         val out = ArrayList<CarMarker>(min(radars.size + alerts.size, 512))
+        // Cheap bounding box first: most cameras / alerts are far outside the horizon, so a
+        // pair of degree comparisons rejects them without any trigonometry.
+        val dLat = if (position != null) maxMeters / CarProjection.METERS_PER_DEG_LAT else 0.0
+        val dLon = if (position != null) {
+            dLat / kotlin.math.cos(Math.toRadians(position.lat)).coerceAtLeast(0.02)
+        } else 0.0
         for (r in radars) {
             val p = r.latLon
-            val d = position?.let { CarProjection.distanceMeters(it, p) } ?: Double.MAX_VALUE
-            if (position == null || d <= maxMeters) out += CarMarker(p, CarMarkerKind.CAMERA, d)
+            if (position != null) {
+                if (kotlin.math.abs(p.lat - position.lat) > dLat ||
+                    kotlin.math.abs(p.lon - position.lon) > dLon
+                ) continue
+                val d = CarProjection.distanceMeters(position, p)
+                if (d <= maxMeters) out += CarMarker(p, CarMarkerKind.CAMERA, d)
+            } else {
+                out += CarMarker(p, CarMarkerKind.CAMERA, Double.MAX_VALUE)
+            }
         }
         for (a in alerts) {
             val p = a.latLon
-            val d = position?.let { CarProjection.distanceMeters(it, p) } ?: Double.MAX_VALUE
-            if (position == null || d <= maxMeters) out += CarMarker(p, markerKind(a.category), d)
+            if (position != null) {
+                if (kotlin.math.abs(p.lat - position.lat) > dLat ||
+                    kotlin.math.abs(p.lon - position.lon) > dLon
+                ) continue
+                val d = CarProjection.distanceMeters(position, p)
+                if (d <= maxMeters) out += CarMarker(p, markerKind(a.category), d)
+            } else {
+                out += CarMarker(p, markerKind(a.category), Double.MAX_VALUE)
+            }
         }
         return out.sortedBy { it.distanceMeters }
     }
@@ -161,7 +181,8 @@ object CarFrames {
         speedLimitKmh: Int?,
         overSpeed: Boolean,
         routeStartIndex: Int = 0,
-        proximityStates: List<ProximityState> = emptyList()
+        proximityStates: List<ProximityState> = emptyList(),
+        markerCache: CarMarkerCache? = null
     ): CarMapFrame {
         val position = location?.let { LatLon(it.lat, it.lon) }
             ?.takeIf { it.lat.isFinite() && it.lon.isFinite() }
@@ -182,11 +203,51 @@ object CarFrames {
             remainingMeters = hud?.remainingMeters ?: Double.NaN,
             remainingSeconds = hud?.remainingSeconds ?: Double.NaN,
             offRoute = hud?.offRoute ?: false,
-            markers = markers(radars, alerts, position),
+            markers = markerCache?.markers(radars, alerts, position) ?: markers(radars, alerts, position),
             alert = alertOf(proximityStates.firstOrNull()),
             speedLimitKmh = speedLimitKmh,
             overSpeed = overSpeed,
             navigating = option != null
         )
+    }
+}
+
+/**
+ * Memoises the horizon marker selection of [CarFrames.markers] for the car screen, which builds
+ * a frame on every collected engine flow emission (10+ flows, mostly at 1 Hz, some faster).
+ *
+ * The cache is keyed on the identity of the radar / alert lists and on the car position cell
+ * (≈ 500 m): the list is rebuilt only when one of them changes. Distances in a cached list are
+ * measured from the cell centre, which is fine because the renderer only uses position and kind.
+ *
+ * Pure Kotlin, unit-tested in `CarFramesTest`.
+ */
+class CarMarkerCache(
+    private val cellDeg: Double = 0.005,
+    private val maxMeters: Double = CarFrames.MARKER_HORIZON_METERS
+) {
+    private var cachedRadars: List<Radar>? = null
+    private var cachedAlerts: List<SabreAlert>? = null
+    private var cachedCellLat: Double = Double.NaN
+    private var cachedCellLon: Double = Double.NaN
+    private var cached: List<CarMarker>? = null
+
+    fun markers(radars: List<Radar>, alerts: List<SabreAlert>, position: LatLon?): List<CarMarker> {
+        if (position == null) return CarFrames.markers(radars, alerts, null, maxMeters)
+        val cellLat = Math.round(position.lat / cellDeg) * cellDeg
+        val cellLon = Math.round(position.lon / cellDeg) * cellDeg
+        val hit = cached != null &&
+            radars === cachedRadars &&
+            alerts === cachedAlerts &&
+            cellLat == cachedCellLat &&
+            cellLon == cachedCellLon
+        if (hit) return cached!!
+        val list = CarFrames.markers(radars, alerts, LatLon(cellLat, cellLon), maxMeters)
+        cachedRadars = radars
+        cachedAlerts = alerts
+        cachedCellLat = cellLat
+        cachedCellLon = cellLon
+        cached = list
+        return list
     }
 }

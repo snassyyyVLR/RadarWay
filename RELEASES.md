@@ -7,6 +7,33 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26-hotfix-6 — 2026-12-30 (Android Auto: smooth interpolated on-route cursor, reusable overscan snapshot, coherent HUD)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-hotfix-6-arm64-v8a.apk` (16 034 836 B, `672CA30F…CEEA7393`) · `dist/RadarWay-0.26-hotfix-6-armeabi-v7a.apk` (12 609 217 B, `05922EF3…02836F7E`) · `dist/RadarWay-0.26-hotfix-6-x86_64.apk` (16 621 028 B, `ECD2326F…DCB990EA`) · `dist/RadarWay-0.26-hotfix-6-universal.apk` (52 896 716 B, `FFBA2632…B4E58E81`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-hotfix-6-legal-arm64-v8a.apk` (16 686 404 B, `4E83CC1F…7F94383D`) · `dist/RadarWay-0.26-hotfix-6-legal-armeabi-v7a.apk` (13 260 791 B, `8B895FD9…6179363B`) · `dist/RadarWay-0.26-hotfix-6-legal-x86_64.apk` (17 272 596 B, `4FE98CDA…CBF77996`) · `dist/RadarWay-0.26-hotfix-6-legal-universal.apk` (53 548 281 B, `211138F3…C35BE67D`) |
+| Debug APKs | `dist/RadarWay-dev-0.26-hotfix-6.apk` (73 958 410 B, `E5CA525E…3A1D868C`) · `dist/RadarWay-legal-dev-0.26-hotfix-6.apk` (74 742 186 B, `85D3B9E2…02C0014C`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26-hotfix-6` · versionCode 49 · minSdk 23 · target/compileSdk 36 |
+| Tests | 926 unit tests (80 suites) per edition, 0 failed |
+
+- **Android Auto smoothness** (user report: laggy, cursor teleports between fixes, HUD scattered):
+  the base map is now one re-used `MapSnapshotter` (style parsed once) rendering an overscan
+  snapshot capped at 1600 px, blitted every frame translated/rotated/scaled against the live
+  view; a new snapshot is requested only when the view leaves the covered area or bearing/scale
+  drift exceeds 7° / ×1.22 — no more full-surface 12 MB bitmap + fresh snapshotter per fix.
+- **Cursor interpolation**: 25 fps render loop over a pure `CarCursorAnimator` — on-route arc
+  walk at `speed × dt` with the route tangent as heading (smoothed through corners), straight
+  dead-reckoning off route, 0.7 s correction decay on new fixes, 3 s extrapolation taper.
+- **HUD**: single metrics system (`CarHudLayout`); the "then …" next manoeuvre is a second row
+  **inside** the top-left turn card (under the instruction, with its own glyph); ETA chip is a
+  two-line clock + distance · duration chip whose width bounds the turn card; alert banner,
+  speed dock and attribution strip share one margin/radius/text hierarchy in the host safe area.
+- **Frame rebuild**: markers pre-filtered by bounding box and memoised (`CarMarkerCache`) on
+  list identity + ≈ 500 m position cell instead of rebuilt on every engine flow emission.
+- 23 new unit tests (926 total per edition). Superseded 0.26-hotfix-5 APKs removed from
+  `dist/` (still on their GitHub release). Not verified on a head unit.
+
 ## 0.26-hotfix-5 — 2026-12-29 (Android Auto crash fix: the map action strip must be icon-only)
 
 | | |

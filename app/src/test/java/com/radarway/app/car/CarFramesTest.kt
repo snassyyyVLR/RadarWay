@@ -208,6 +208,45 @@ class CarFramesTest {
     }
 
     @Test
+    fun markerCache_reusesTheSelectionUntilListsOrCellChange() {
+        val cache = CarMarkerCache()
+        val radars = listOf(radar(48.6295, 2.441), radar(48.95, 2.441)) // near + ~35 km away
+        val alerts = listOf(alert(48.6305, 2.4415, AlertType.HAZARD_ON_ROAD))
+        val first = cache.markers(radars, alerts, LatLon(48.629, 2.441))
+        assertEquals(2, first.size)
+        // Same list instances, same ~500 m cell: the cached list is returned as-is.
+        assertTrue(first === cache.markers(radars, alerts, LatLon(48.6294, 2.4411)))
+        // Moved to another cell: recomputed (the far radar is still outside the horizon).
+        val moved = cache.markers(radars, alerts, LatLon(48.65, 2.441))
+        assertTrue(moved !== first)
+        assertEquals(2, moved.size)
+        // Changed alert list: recomputed from the new list.
+        val second = cache.markers(radars, emptyList(), LatLon(48.65, 2.441))
+        assertTrue(second !== moved)
+        assertEquals(1, second.size)
+        // No position: every marker (no cache).
+        assertEquals(3, cache.markers(radars, alerts, null).size)
+    }
+
+    @Test
+    fun build_usesTheMarkerCacheWhenProvided() {
+        val cache = CarMarkerCache()
+        val radars = listOf(radar(48.0005, 3.0))
+        val first = CarFrames.build(
+            location = DriverLocation(48.0, 3.0, headingDeg = 0.0, speedMps = 5f, altitudeM = null, accuracyM = 5f, timestampMs = 0L),
+            hud = null, option = null, radars = radars, alerts = emptyList(),
+            speedLimitKmh = null, overSpeed = false, markerCache = cache
+        )
+        assertEquals(1, first.markers.size)
+        val second = CarFrames.build(
+            location = DriverLocation(48.0001, 3.0001, headingDeg = 0.0, speedMps = 5f, altitudeM = null, accuracyM = 5f, timestampMs = 1000L),
+            hud = null, option = null, radars = radars, alerts = emptyList(),
+            speedLimitKmh = null, overSpeed = false, markerCache = cache
+        )
+        assertTrue(first.markers === second.markers)
+    }
+
+    @Test
     fun build_withoutNavigationHasNoRouteAndIsIdle() {
         val frame = CarFrames.build(
             location = DriverLocation(48.0, 3.0, headingDeg = null, speedMps = null, altitudeM = null, accuracyM = null, timestampMs = 0L),
