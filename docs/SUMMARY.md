@@ -1,11 +1,34 @@
-# RadarWay — summary (v0.26-hotfix-9)
+# RadarWay — summary (v0.26-hotfix-10)
 
-**Artifact (0.26-hotfix-9):** two editions, same code base —
-`dist/RadarWay-0.26-hotfix-9-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.26-hotfix-9.apk` (the default **full** build) and
-`dist/RadarWay-0.26-hotfix-9-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.26-hotfix-9.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.26-hotfix-9` · versionCode 52 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26-hotfix-10):** two editions, same code base —
+`dist/RadarWay-0.26-hotfix-10-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26-hotfix-10.apk` (the default **full** build) and
+`dist/RadarWay-0.26-hotfix-10-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26-hotfix-10.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26-hotfix-10` · versionCode 53 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26-hotfix-10 — Android Auto crash fix: SearchTemplate "loading state but a list is set"
+
+Hotfix on 0.26-hotfix-9 ("crashes when using nav / looking up a destination"): the destination
+search screen failed as soon as a query was in flight. `CarSearchScreen` always built its
+template with `.setLoading(searching)` **and** `.setItemList(...)`, and the Car App Library
+rejects that combination — `SearchTemplate.Builder.build()` throws
+`IllegalArgumentException("Template is in a loading state but a list is set")` (verified in the
+`androidx.car.app:app:1.7.0` bytecode), which reached the host as a failure response on the
+first keystroke.
+
+- **Fix**: while a query is searching and no results are shown yet the template sets only
+  `setLoading(true)` (no item list); otherwise it sets the list (with the "Searching…" no-items
+  message when applicable). `onGetTemplate()` also got the same `MessageTemplate` safety net as
+  the root screen.
+- **Hardening of the new 0.26-hotfix-9 screens**: `CarFuelScreen` / `CarOptionsScreen`
+  `onGetTemplate()` wrapped in the same fallback; `CarFuelScreen` no longer uses a header
+  end-action for "Start" — a first row "Start navigation / Démarrer la navigation" (with the
+  destination name) always starts navigation, even while fuel prices are still loading.
+- 5 new regression tests (`CarScreensTemplateTest`): the SearchTemplate loading+list combination
+  is rejected by the library, loading alone and list alone are accepted, and the fuel / options
+  / navigation templates the screens build are accepted — 947 tests / 82 suites per edition,
+  0 failed.
 
 ## v0.26-hotfix-9 — Android Auto polish: turn-board overlap fixed, full-screen map in idle, fuel prices (map + pre-start screen), Options screen
 

@@ -7,6 +7,27 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26-hotfix-10 — 2026-12-31 (Android Auto crash fix: SearchTemplate loading state with an item list)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-hotfix-10-arm64-v8a.apk` (16 051 215 B, `88A93988…C33273A0`) · `dist/RadarWay-0.26-hotfix-10-armeabi-v7a.apk` (12 625 603 B, `BDEF8794…8E9658F7`) · `dist/RadarWay-0.26-hotfix-10-x86_64.apk` (16 637 418 B, `8028DA6E…159DC939`) · `dist/RadarWay-0.26-hotfix-10-universal.apk` (52 913 095 B, `91CCA71B…833025DD`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-hotfix-10-legal-arm64-v8a.apk` (16 702 798 B, `2A3416A8…261CB210`) · `dist/RadarWay-0.26-hotfix-10-legal-armeabi-v7a.apk` (13 277 181 B, `4F39EAEC…67C9DF92`) · `dist/RadarWay-0.26-hotfix-10-legal-x86_64.apk` (17 289 000 B, `B44BB86F…4819A767`) · `dist/RadarWay-0.26-hotfix-10-legal-universal.apk` (53 564 680 B, `2ADF55F0…AB1954F1`) |
+| Debug APKs | `dist/RadarWay-dev-0.26-hotfix-10.apk` (73 991 183 B, `264DDF30…6D71260D`) · `dist/RadarWay-legal-dev-0.26-hotfix-10.apk` (74 774 965 B, `FFF18B10…6BD30CFE`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26-hotfix-10` · versionCode 53 · minSdk 23 · target/compileSdk 36 |
+| Tests | 947 unit tests (82 suites) per edition, 0 failed |
+
+- Crash when looking up a destination: `CarSearchScreen` set `setLoading(true)` together with
+  `setItemList(...)`; `SearchTemplate.Builder.build()` throws `IllegalArgumentException("Template
+  is in a loading state but a list is set")` on the first keystroke. Fixed: only one of the two
+  is set (loading alone while no results yet), with a `MessageTemplate` fallback in
+  `onGetTemplate()`.
+- `CarFuelScreen` / `CarOptionsScreen` got the same fallback; the fuel screen's "Start" is now
+  the first row ("Start navigation / Démarrer la navigation" + destination) instead of a header
+  end-action, so navigation can always start even while fuel prices load.
+- 5 new regression tests (947 total per edition). Superseded 0.26-hotfix-9 APKs removed from
+  `dist/` (still on their GitHub release). Not verified on a head unit.
+
 ## 0.26-hotfix-9 — 2026-12-31 (Android Auto polish: turn-board overlap, full map in idle, fuel prices on AA, Options screen)
 
 | | |

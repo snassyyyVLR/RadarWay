@@ -736,6 +736,7 @@ class RadarWayCarScreen(
                             carContext = carContext,
                             engine = eng,
                             option = best,
+                            destinationName = place.name,
                             onStart = {
                                 val p = pendingPlan
                                 val o = pendingOption

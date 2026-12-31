@@ -6,6 +6,7 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.Header
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.lifecycle.Lifecycle
@@ -38,6 +39,7 @@ class CarFuelScreen(
     carContext: CarContext,
     private val engine: DriveEngine,
     private val option: RouteOption,
+    private val destinationName: String?,
     private val onStart: () -> Unit,
     private val onCancel: () -> Unit
 ) : Screen(carContext) {
@@ -129,8 +131,29 @@ class CarFuelScreen(
         screenManager.pop()
     }
 
-    override fun onGetTemplate(): Template {
+    override fun onGetTemplate(): Template = try {
+        buildTemplate()
+    } catch (t: Throwable) {
+        android.util.Log.e(TAG, "fuel template failed", t)
+        MessageTemplate.Builder(UiText.t("Fuel prices unavailable", "Prix des carburants indisponibles"))
+            .setHeader(Header.Builder().setTitle(UiText.t("Fuel prices", "Prix des carburants")).build())
+            .addAction(
+                Action.Builder()
+                    .setTitle(UiText.t("Start", "Démarrer"))
+                    .setOnClickListener { start() }
+                    .build()
+            )
+            .build()
+    }
+
+    private fun buildTemplate(): Template {
         val list = ItemList.Builder()
+        // First row always starts the navigation (works while loading / without stations).
+        val startRow = Row.Builder()
+            .setTitle(UiText.t("Start navigation", "Démarrer la navigation"))
+            .setOnClickListener { start() }
+        if (!destinationName.isNullOrBlank()) startRow.addText(destinationName)
+        list.addItem(startRow.build())
         for (row in rows) {
             list.addItem(
                 Row.Builder()
@@ -142,22 +165,21 @@ class CarFuelScreen(
             )
         }
         if (rows.isEmpty()) {
-            list.setNoItemsMessage(
-                when {
-                    loading -> UiText.t("Loading fuel prices…", "Chargement des prix des carburants…")
-                    else -> UiText.t("No fuel prices nearby", "Aucun prix de carburant à proximité")
-                }
+            list.addItem(
+                Row.Builder()
+                    .setTitle(
+                        if (loading) {
+                            UiText.t("Loading fuel prices…", "Chargement des prix des carburants…")
+                        } else {
+                            UiText.t("No fuel prices nearby", "Aucun prix de carburant à proximité")
+                        }
+                    )
+                    .build()
             )
         }
         val header = Header.Builder()
             .setTitle(UiText.t("Fuel prices", "Prix des carburants"))
             .setStartHeaderAction(Action.BACK)
-            .addEndHeaderAction(
-                Action.Builder()
-                    .setTitle(UiText.t("Start", "Démarrer"))
-                    .setOnClickListener { start() }
-                    .build()
-            )
             .build()
         return ListTemplate.Builder()
             .setHeader(header)
@@ -166,6 +188,7 @@ class CarFuelScreen(
     }
 
     private companion object {
+        const val TAG = "RadarWayCar"
         const val CORRIDOR_M = 3_000.0
         const val MAX_ROUTE_ROWS = 3
         const val MAX_NEAR_ROWS = 4

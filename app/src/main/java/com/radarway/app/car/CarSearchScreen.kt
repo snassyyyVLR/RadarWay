@@ -3,7 +3,9 @@ package com.radarway.app.car
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
+import androidx.car.app.model.Header
 import androidx.car.app.model.ItemList
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.SearchTemplate
 import androidx.car.app.model.Template
@@ -112,7 +114,18 @@ class CarSearchScreen(
         }
     }
 
-    override fun onGetTemplate(): Template {
+    override fun onGetTemplate(): Template = try {
+        buildTemplate()
+    } catch (t: Throwable) {
+        // Same safety net as the root screen: never hand the host a failure response.
+        android.util.Log.e(TAG, "search template failed", t)
+        MessageTemplate.Builder(UiText.t("Search unavailable", "Recherche indisponible"))
+            .setHeader(Header.Builder().setTitle(UiText.t("Search", "Rechercher")).build())
+            .addAction(Action.BACK)
+            .build()
+    }
+
+    private fun buildTemplate(): Template {
         val trimmed = query.trim()
         val items = if (trimmed.length < 2) quick else results
         val list = ItemList.Builder()
@@ -137,17 +150,23 @@ class CarSearchScreen(
                 }
             )
         }
-        return SearchTemplate.Builder(callback)
+        val builder = SearchTemplate.Builder(callback)
             .setSearchHint(UiText.t("Search address or place", "Rechercher une adresse ou un lieu"))
             .setInitialSearchText(query)
             .setShowKeyboardByDefault(false)
-            .setLoading(searching)
             .setHeaderAction(Action.BACK)
-            .setItemList(list.build())
-            .build()
+        // SearchTemplate.Builder.build() rejects setLoading(true) together with an item list
+        // ("Template is in a loading state but a list is set"): only one of the two may be set.
+        if (searching && items.isEmpty()) {
+            builder.setLoading(true)
+        } else {
+            builder.setItemList(list.build())
+        }
+        return builder.build()
     }
 
     private companion object {
+        const val TAG = "RadarWayCar"
         const val DEBOUNCE_MS = 350L
         const val SEARCH_LIMIT = 10
         const val MAX_QUICK = 6

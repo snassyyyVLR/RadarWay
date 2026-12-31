@@ -6,6 +6,7 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.Header
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.model.Toggle
@@ -46,7 +47,17 @@ class CarOptionsScreen(
         })
     }
 
-    override fun onGetTemplate(): Template {
+    override fun onGetTemplate(): Template = try {
+        buildTemplate()
+    } catch (t: Throwable) {
+        android.util.Log.e(TAG, "options template failed", t)
+        MessageTemplate.Builder(UiText.t("Options unavailable", "Options indisponibles"))
+            .setHeader(Header.Builder().setTitle(UiText.t("Options", "Options")).build())
+            .addAction(Action.BACK)
+            .build()
+    }
+
+    private fun buildTemplate(): Template {
         val eng = engine
         if (eng == null) {
             return ListTemplate.Builder()
@@ -112,5 +123,9 @@ class CarOptionsScreen(
 
     private fun update(eng: DriveEngine, settings: AppSettings) {
         eng.updateSettings(settings)
+    }
+
+    private companion object {
+        const val TAG = "RadarWayCar"
     }
 }
