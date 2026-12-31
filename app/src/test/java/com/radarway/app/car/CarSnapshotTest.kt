@@ -151,14 +151,16 @@ class CarSnapshotTest {
             viewport = win
         )
         val spec = CarSnapshots.specFor(v, w, h)
+        // The snapshot still backs the whole surface (the base map fills the screen behind any
+        // host card), centred on the surface centre, while the car stays centred in the window.
         assertTrue(CarSnapshots.covers(spec, v, w, h))
         assertFalse(CarSnapshots.needsRefresh(spec, v, w, h))
         val carPx = v.projection().project(car)
         assertEquals(win.centerX, carPx.x, 0.5f)
         assertEquals(win.top + win.height * 0.62f, carPx.y, 0.5f)
         val t = CarSnapshots.transform(spec, v, w, h)
-        assertEquals(win.centerX, t.anchorX, 0.5f)
-        assertEquals(win.centerY, t.anchorY, 0.5f)
+        assertEquals(w / 2f, t.anchorX, 0.5f)
+        assertEquals(h / 2f, t.anchorY, 0.5f)
     }
 
     @Test

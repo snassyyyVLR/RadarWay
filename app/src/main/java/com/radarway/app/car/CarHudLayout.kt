@@ -130,3 +130,53 @@ object CarHudLayout {
         )
     }
 }
+
+/** Vertical rows of the turn board, relative to the board's text block (top = 0). */
+data class CarTurnBoardRows(
+    val distanceTop: Float,
+    val distanceHeight: Float,
+    val instructionTop: Float,
+    val instructionLineHeight: Float,
+    val thenTop: Float,
+    val thenHeight: Float,
+    val etaTop: Float,
+    val etaHeight: Float,
+    val totalHeight: Float
+)
+
+/**
+ * Pure vertical layout of the Signage turn board: distance chip/line, instruction lines, the
+ * "then" row and the ETA row, in that order, each starting after the previous one ended.
+ * Extracted so row overlap (0.26-hotfix-8's then-row / ETA-row collision) is unit-tested.
+ */
+object CarTurnBoardLayout {
+    fun rows(
+        offRoute: Boolean,
+        instructionLines: Int,
+        hasThen: Boolean,
+        hasEta: Boolean,
+        m: CarHudMetrics
+    ): CarTurnBoardRows {
+        val distH = if (offRoute) m.thenLabelText * 1.75f else m.distanceText * 1.08f
+        val lineH = m.instructionText * 1.28f
+        val instrH = instructionLines.coerceAtLeast(1) * lineH
+        val thenGap = if (hasThen) m.unit * 0.020f else 0f
+        val thenH = if (hasThen) maxOf(m.thenText * 1.35f, m.thenLabelText * 1.3f) else 0f
+        val etaGap = if (hasEta) m.unit * 0.020f else 0f
+        val etaH = if (hasEta) maxOf(m.etaDurationText, m.etaDetailText) * 1.35f else 0f
+        val instrTop = distH
+        val thenTop = instrTop + instrH + thenGap
+        val etaTop = thenTop + thenH + etaGap
+        return CarTurnBoardRows(
+            distanceTop = 0f,
+            distanceHeight = distH,
+            instructionTop = instrTop,
+            instructionLineHeight = lineH,
+            thenTop = thenTop,
+            thenHeight = thenH,
+            etaTop = etaTop,
+            etaHeight = etaH,
+            totalHeight = etaTop + etaH
+        )
+    }
+}

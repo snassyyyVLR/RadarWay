@@ -7,6 +7,32 @@ POI-index download read `api.github.com/repos/snassyyyVLR/RadarWay/releases` (ol
 read the fork repository, which keeps a copy of 0.17-hotfix-3 as a bridge). Every release from 0.9
 on is listed below.
 
+## 0.26-hotfix-9 — 2026-12-31 (Android Auto polish: turn-board overlap, full map in idle, fuel prices on AA, Options screen)
+
+| | |
+|---|---|
+| Full release APKs (signed) | `dist/RadarWay-0.26-hotfix-9-arm64-v8a.apk` (16 051 220 B, `CE64C503…C426A9F8`) · `dist/RadarWay-0.26-hotfix-9-armeabi-v7a.apk` (12 625 606 B, `4241140B…76302218`) · `dist/RadarWay-0.26-hotfix-9-x86_64.apk` (16 637 422 B, `B147281A…FA580B1D`) · `dist/RadarWay-0.26-hotfix-9-universal.apk` (52 913 112 B, `AA3020F5…5CD6CC0B`) |
+| Serein (legal) release APKs (signed) | `dist/RadarWay-0.26-hotfix-9-legal-arm64-v8a.apk` (16 702 794 B, `F333ED68…B20E00BE`) · `dist/RadarWay-0.26-hotfix-9-legal-armeabi-v7a.apk` (13 277 180 B, `7A572814…342A6744`) · `dist/RadarWay-0.26-hotfix-9-legal-x86_64.apk` (17 288 993 B, `FBD32190…61A9F321`) · `dist/RadarWay-0.26-hotfix-9-legal-universal.apk` (53 564 679 B, `2607483D…F966B6AB`) |
+| Debug APKs | `dist/RadarWay-dev-0.26-hotfix-9.apk` (73 991 177 B, `BBD56D73…6FD362D4`) · `dist/RadarWay-legal-dev-0.26-hotfix-9.apk` (74 774 953 B, `B65FF9D8…1CEF86D8`) |
+| Package | full `com.radarway.app` ("RadarWay") · legal `com.radarway.app.legal` ("Serein") · versionName `0.26-hotfix-9` · versionCode 52 · minSdk 23 · target/compileSdk 36 |
+| Tests | 942 unit tests (81 suites) per edition, 0 failed |
+
+- **Turn-board overlap** (then row over the ETA row in the 23:39 photo): vertical rows now come
+  from a pure `CarTurnBoardLayout.rows` and the ETA row starts below the then row; unit-tested.
+- **Idle map half blank**: the snapshot spec was sized to the host's visible area (smaller in
+  idle because of the host's message card); it now always covers the whole surface centred on
+  the surface centre. Projection/HUD still anchor on the visible area (multi-view unchanged).
+- **Fuel prices on AA**: on-map price plates (logged) + new `CarFuelScreen` before navigation
+  starts (cheapest along-route stations + nearest stations, every enabled fuel's price, Start
+  in the header, tap a station to start; Back cancels).
+- **Options screen**: `CarOptionsScreen` (ListTemplate toggles) from the main strip "Options"
+  action — alert sounds, alert voice, guidance voice, vibration, avoid tolls, avoid road
+  closures, lowest-risk route (same AppSettings as the phone).
+- Main strip back to short titled actions ("Search"/"Stop" + "Options"): the host ignored
+  icon-only main-strip actions (hotfix-8 photos showed no host buttons).
+- 3 new unit tests (942 total per edition). Superseded 0.26-hotfix-8 APKs removed from
+  `dist/` (still on their GitHub release). Not verified on a head unit.
+
 ## 0.26-hotfix-8 — 2026-12-30 (Android Auto crash fix: NavigationTemplate requires a main action strip)
 
 | | |

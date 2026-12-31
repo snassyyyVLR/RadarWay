@@ -67,6 +67,36 @@ class CarHudLayoutTest {
     }
 
     @Test
+    fun turnBoardRows_neverOverlapAndFollowTheSignageOrder() {
+        for ((w, h) in listOf(1920 to 1080, 2320 to 1358, 720 to 400, 400 to 720)) {
+            val m = CarHudLayout.metrics(w, h, 0, 0, w, h)
+            for (lines in 1..2) {
+                for (offRoute in listOf(false, true)) {
+                    val rows = CarTurnBoardLayout.rows(
+                        offRoute = offRoute,
+                        instructionLines = lines,
+                        hasThen = true,
+                        hasEta = true,
+                        m = m
+                    )
+                    assertTrue(rows.distanceHeight > 0f)
+                    assertEquals(rows.distanceHeight, rows.instructionTop, 0.001f)
+                    val instrBottom = rows.instructionTop + lines * rows.instructionLineHeight
+                    assertTrue("then row overlaps instructions", rows.thenTop > instrBottom)
+                    assertTrue("then row has no height", rows.thenHeight > 0f)
+                    val thenBottom = rows.thenTop + rows.thenHeight
+                    assertTrue("ETA row overlaps the then row", rows.etaTop > thenBottom)
+                    assertTrue("ETA row has no height", rows.etaHeight > 0f)
+                    assertEquals(rows.etaTop + rows.etaHeight, rows.totalHeight, 0.001f)
+                }
+            }
+            // Without a then/ETA row the rows collapse cleanly.
+            val bare = CarTurnBoardLayout.rows(false, 1, hasThen = false, hasEta = false, m = m)
+            assertEquals(bare.distanceHeight + bare.instructionLineHeight, bare.totalHeight, 0.001f)
+        }
+    }
+
+    @Test
     fun narrowSurface_survivesWithPositiveWidths() {
         val m = CarHudLayout.metrics(480, 800, 0, 0, 480, 800)
         assertTrue(m.turnCardMaxWidth > 0f)

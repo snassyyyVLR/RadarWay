@@ -1,11 +1,45 @@
-# RadarWay — summary (v0.26-hotfix-8)
+# RadarWay — summary (v0.26-hotfix-9)
 
-**Artifact (0.26-hotfix-8):** two editions, same code base —
-`dist/RadarWay-0.26-hotfix-8-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-dev-0.26-hotfix-8.apk` (the default **full** build) and
-`dist/RadarWay-0.26-hotfix-8-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
-`dist/RadarWay-legal-dev-0.26-hotfix-8.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
-versionName `0.26-hotfix-8` · versionCode 51 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+**Artifact (0.26-hotfix-9):** two editions, same code base —
+`dist/RadarWay-0.26-hotfix-9-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-dev-0.26-hotfix-9.apk` (the default **full** build) and
+`dist/RadarWay-0.26-hotfix-9-legal-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + debug
+`dist/RadarWay-legal-dev-0.26-hotfix-9.apk` (**Serein**: `com.radarway.app.legal`, label "Serein").
+versionName `0.26-hotfix-9` · versionCode 52 · minSdk 23 · target/compileSdk 36. See `RELEASES.md`.
+
+## v0.26-hotfix-9 — Android Auto polish: turn-board overlap fixed, full-screen map in idle, fuel prices (map + pre-start screen), Options screen
+
+Hotfix on 0.26-hotfix-8, from the user's photos (nav board overlap, idle map half blank) and
+feedback (no fuel prices on AA, no quick mute/avoid options).
+
+- **Turn board overlap fixed**: the then-row and the ETA row overlapped (the drawing never
+  advanced past the then row). The vertical rows now come from a pure `CarTurnBoardLayout.rows`
+  (distance chip/line → instruction lines → THEN row → ETA row, each starting after the previous
+  ended); unit-tested that rows never overlap and collapse cleanly when absent.
+- **Map fills the whole surface again**: the snapshot spec is sized and centred on the
+  **surface** (surface centre), not on the host's visible area — in idle the host reports a
+  smaller visible area (its "RadarWay / Search a destination" card side) and the old spec only
+  covered that part, leaving half the map blank (while traffic lines ran over the background).
+  The projection/HUD still anchor on the visible area, so multi-view centring is unchanged.
+- **Fuel prices on AA**:
+  - on-map plates ("Gazole 1.879") from `DriveEngine.fuelMapStations` (logged on change);
+  - new `CarFuelScreen` (ListTemplate) shown after picking a destination, before navigation
+    starts (when the My Car energy uses fuel prices): cheapest stations along the route (raised
+    by the primary fuel, up to 3) + nearest stations around the driver (up to 4), each with
+    every enabled fuel's price — the car counterpart of the phone's pre-start fuel dialog.
+    Header "Start" / tapping a station starts navigation; Back cancels.
+- **Options screen** (`CarOptionsScreen`, ListTemplate with toggles, pushed from the main strip
+  "Options" action): alert sounds, alert voice, guidance voice, vibration (what to mute),
+  avoid tolls, avoid road closures, lowest-risk route — writes the same `AppSettings` as the
+  phone. Echoes the phone's switch names.
+- **Main strip back to short titled actions** ("Search" or "Stop", plus "Options"): the host
+  does not render icon-only main-strip actions at all (hotfix-8 photos showed no host buttons);
+  the ETA already lives inside the turn board, so the top-right pills no longer cover our HUD.
+- 3 new unit tests (turn-board rows, titled main actions accepted incl. French labels, fuel
+  price line) — 942 tests / 81 suites per edition, 0 failed. Built 10 APKs; **not verified on
+  a head unit** here. Note: on-map fuel plates honour `AppSettings.fuelPriceOnMap` (on by
+  default; off = no plates) and hide for an electric My Car; traffic colours honour
+  `AppSettings.trafficColoursOnMap` (off by default).
 
 ## v0.26-hotfix-8 — Android Auto crash fix: NavigationTemplate requires a main action strip (was "Navigation unavailable")
 

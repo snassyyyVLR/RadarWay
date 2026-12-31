@@ -76,15 +76,14 @@ object CarSnapshots {
         return (width + 2f * m) to (height + 2f * m)
     }
 
-    /** W×H of the area the snapshot must cover: the visible viewport when set, else the surface. */
-    private fun areaSize(view: CarView, width: Int, height: Int): Pair<Int, Int> {
-        val v = view.viewport
-        return if (v != null) {
-            v.width.roundToInt().coerceAtLeast(1) to v.height.roundToInt().coerceAtLeast(1)
-        } else {
-            width to height
-        }
-    }
+    /**
+     * W×H of the area the snapshot must cover: always the **whole surface**, so the base map
+     * fills the screen even when the host reports a smaller visible area (e.g. the idle
+     * NavigationTemplate message card on the left — the host paints its card over our map
+     * instead of leaving half the surface blank). The visible area still anchors the view
+     * centre ([CarView.viewport]) and the HUD.
+     */
+    private fun areaSize(view: CarView, width: Int, height: Int): Pair<Int, Int> = width to height
 
     /** Bitmap size of the snapshot: the logical area, capped to [LONG_SIDE_CAP_PX]. */
     fun bitmapSize(logicalWidth: Float, logicalHeight: Float): Pair<Int, Int> {
@@ -95,13 +94,29 @@ object CarSnapshots {
         return bw to bh
     }
 
-    /** Builds the spec for a new snapshot of the live [view] at a surface of [width] × [height]. */
+    /**
+     * Builds the spec for a new snapshot of the live [view] at a surface of [width] × [height].
+     * The snapshot centre is the ground point the live projection draws at the **surface**
+     * centre (not the view centre — those differ when the visible area is an offset window),
+     * so the bitmap covers the whole surface no matter where the viewport anchor sits.
+     */
     fun specFor(view: CarView, width: Int, height: Int, manual: Boolean = false): CarSnapshotSpec {
         val (aw, ah) = areaSize(view, width, height)
         val (lw, lh) = logicalSize(aw, ah, manual)
         val (bw, bh) = bitmapSize(lw, lh)
+        val proj = CarProjection(
+            view.centre, view.bearingDeg, view.metersPerPixel,
+            width.toFloat(), height.toFloat(), viewport = view.viewport
+        )
+        val rightM = (width / 2f - proj.anchorX) * view.metersPerPixel
+        val forwardM = -(height / 2f - proj.anchorY) * view.metersPerPixel
+        val centre = if (rightM == 0.0 && forwardM == 0.0) {
+            view.centre
+        } else {
+            CarProjection.offsetMeters(view.centre, view.bearingDeg, rightM, forwardM)
+        }
         return CarSnapshotSpec(
-            centre = view.centre,
+            centre = centre,
             bearingDeg = view.bearingDeg,
             metersPerPixel = view.metersPerPixel,
             widthPx = lw,
@@ -140,14 +155,11 @@ object CarSnapshots {
             view.centre, view.bearingDeg, view.metersPerPixel,
             width.toFloat(), height.toFloat(), viewport = view.viewport
         )
-        val area = view.viewport ?: CarBox(0f, 0f, width.toFloat(), height.toFloat())
+        // The snapshot backs the whole surface, not only the visible window.
         val delta = Math.toRadians(view.bearingDeg - spec.bearingDeg)
         val cosD = cos(delta)
         val sinD = sin(delta)
-        val corners = floatArrayOf(
-            area.left, area.top, area.right, area.top,
-            area.left, area.bottom, area.right, area.bottom
-        )
+        val corners = floatArrayOf(0f, 0f, width.toFloat(), 0f, 0f, height.toFloat(), width.toFloat(), height.toFloat())
         var best = Float.MAX_VALUE
         for (i in corners.indices step 2) {
             val rightV = (corners[i] - proj.anchorX) * view.metersPerPixel

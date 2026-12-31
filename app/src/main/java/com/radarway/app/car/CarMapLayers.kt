@@ -46,6 +46,13 @@ object CarMapLayers {
         return "${fuel.label} ${FuelPrices.formatShort(price)}"
     }
 
+    /** Every enabled fuel's price at [station]: "Gazole 1.879 · SP95 1.799 · E10 —". */
+    fun fuelPriceLine(station: FuelStation, fuels: List<FuelType>): String =
+        fuels.joinToString(" · ") { fuel ->
+            val price = station.price(fuel)
+            fuel.label + " " + (if (price != null) FuelPrices.formatShort(price) else "—")
+        }
+
     /**
      * Fuel plates for the car map: [stations] that sell at least one of [fuels], nearest to
      * [near] first (unordered when [near] is null), at most [limit].

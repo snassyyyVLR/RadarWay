@@ -114,6 +114,8 @@ class RadarWayCarScreen(
     private var fuelStationsSeen: List<com.radarway.app.core.FuelStation>? = null
     private var fuelKeySeen: String = ""
     private var fuelMarkers: List<CarFuelMarker> = emptyList()
+    private var pendingPlan: RoutePlan? = null
+    private var pendingOption: com.radarway.app.nav.RouteOption? = null
 
     private var routeStartIndex = 0
     private var destinationName: String? = null
@@ -398,6 +400,11 @@ class RadarWayCarScreen(
             fuelMarkers = CarMapLayers.fuelMarkers(
                 stations, ordered, location?.let { LatLon(it.lat, it.lon) }
             )
+            Log.d(
+                TAG,
+                "fuel stations=${stations.size} fuels=${ordered.size} markers=${fuelMarkers.size} " +
+                    "energy=${settings.carEnergy} onMap=${settings.fuelPriceOnMap}"
+            )
         }
 
         frame = CarFrames.build(
@@ -612,22 +619,32 @@ class RadarWayCarScreen(
     // -- actions -------------------------------------------------------------------------------
 
     /**
-     * Main navigation action strip (required by [NavigationTemplate]): icon-only Search, plus
-     * Stop while navigating. Icon-only keeps the host's top-right buttons small (the titled
-     * pills of 0.26-hotfix-6 covered the HUD corner).
+     * Main navigation action strip (required by [NavigationTemplate]). Short titled actions —
+     * the host renders these as pills and does not render icon-only main-strip actions at all
+     * (0.26-hotfix-8 photo) — kept to two: Search (or Stop while navigating) and Options.
      */
     private fun mainActionStrip(navigating: Boolean): ActionStrip {
-        val white = CarColor.createCustom(android.graphics.Color.WHITE, android.graphics.Color.BLACK)
-        fun icon(bitmap: android.graphics.Bitmap): CarIcon =
-            CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(bitmap))
-                .setTint(white)
-                .build()
         val actions = ArrayList<Action>(2)
-        actions += CarMapActions.iconAction(icon(CarIcons.search())) { openSearch() }
         if (navigating) {
-            actions += CarMapActions.iconAction(icon(CarIcons.stop())) { engine?.stopNavigation() }
+            actions += Action.Builder()
+                .setTitle(UiText.t("Stop", "Arrêter"))
+                .setOnClickListener { engine?.stopNavigation() }
+                .build()
+        } else {
+            actions += Action.Builder()
+                .setTitle(UiText.t("Search", "Rechercher"))
+                .setOnClickListener { openSearch() }
+                .build()
         }
+        actions += Action.Builder()
+            .setTitle(UiText.t("Options", "Options"))
+            .setOnClickListener { openOptions() }
+            .build()
         return CarMapActions.mainStrip(actions)
+    }
+
+    private fun openOptions() {
+        screenManager.push(CarOptionsScreen(carContext, engine))
     }
 
     /** Map action strip: Pan (required for gesture callbacks), zoom in / out and recenter. */
@@ -703,11 +720,39 @@ class RadarWayCarScreen(
                     toast(UiText.t("No route found to ${place.name}", "Aucun itinéraire vers ${place.name}"))
                     return@launch
                 }
-                routeStartIndex = 0
-                eng.startNavigation(
-                    RoutePlan(origin, stops, TravelMode.DRIVING, settings.avoidTolls, options, System.currentTimeMillis()),
-                    best
+                val plan = RoutePlan(
+                    origin, stops, TravelMode.DRIVING, settings.avoidTolls, options, System.currentTimeMillis()
                 )
+                if (!com.radarway.app.core.CarEnergy.fromCode(settings.carEnergy).usesFuelPrices) {
+                    routeStartIndex = 0
+                    eng.startNavigation(plan, best)
+                } else {
+                    // Car counterpart of the phone's pre-start fuel dialog: show fuel prices
+                    // along the route / nearby before starting.
+                    pendingPlan = plan
+                    pendingOption = best
+                    screenManager.push(
+                        CarFuelScreen(
+                            carContext = carContext,
+                            engine = eng,
+                            option = best,
+                            onStart = {
+                                val p = pendingPlan
+                                val o = pendingOption
+                                pendingPlan = null
+                                pendingOption = null
+                                if (p != null && o != null) {
+                                    routeStartIndex = 0
+                                    eng.startNavigation(p, o)
+                                }
+                            },
+                            onCancel = {
+                                pendingPlan = null
+                                pendingOption = null
+                            }
+                        )
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

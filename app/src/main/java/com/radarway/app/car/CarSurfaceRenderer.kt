@@ -618,14 +618,8 @@ class CarSurfaceRenderer(
         val contentW = maxOf(distW, instrW, thenW, etaRowW)
         val cardW = (pad * 2f + tile + gap + contentW).coerceAtMost(maxWidth)
 
-        val distLineH = if (off) m.thenLabelText * 1.75f else m.distanceText * 1.08f
-        val instrLineH = m.instructionText * 1.28f
-        val thenRowH = if (thenPresent) maxOf(m.thenText * 1.35f, m.thenLabelText * 1.3f) else 0f
-        val thenBlockGap = if (thenPresent) m.unit * 0.020f else 0f
-        val etaRowH = if (etaDetail.isNotEmpty()) maxOf(m.etaDurationText, m.etaDetailText) * 1.35f else 0f
-        val etaBlockGap = if (etaDetail.isNotEmpty()) m.unit * 0.020f else 0f
-        val textH = distLineH + lines.size * instrLineH + thenBlockGap + thenRowH + etaBlockGap + etaRowH
-        val cardH = pad * 2f + maxOf(tile, textH)
+        val rows = CarTurnBoardLayout.rows(off, lines.size, thenPresent, etaDetail.isNotEmpty(), m)
+        val cardH = pad * 2f + maxOf(tile, rows.totalHeight)
 
         val layout = TurnCardLayout(
             distance = distance,
@@ -681,46 +675,46 @@ class CarSurfaceRenderer(
         val pad = m.pad
         val textLeft = tileLeft + tile + m.gap
         val textRight = left + cardW - pad
-        val distLineH = if (frame.offRoute) m.thenLabelText * 1.75f else m.distanceText * 1.08f
-        val instrLineH = m.instructionText * 1.28f
-        val thenRowH = if (layout.thenText.isNotEmpty()) maxOf(m.thenText * 1.35f, m.thenLabelText * 1.3f) else 0f
-        val thenBlockGap = if (layout.thenText.isNotEmpty()) m.unit * 0.020f else 0f
-        val etaRowH = if (layout.etaDetail.isNotEmpty()) maxOf(m.etaDurationText, m.etaDetailText) * 1.35f else 0f
-        val etaBlockGap = if (layout.etaDetail.isNotEmpty()) m.unit * 0.020f else 0f
-        val textH = distLineH + layout.lines.size * instrLineH + thenBlockGap + thenRowH + etaBlockGap + etaRowH
-        var y = top + (cardH - textH) / 2f
+        val hasThen = layout.thenText.isNotEmpty()
+        val hasEta = layout.etaDetail.isNotEmpty()
+        val rows = CarTurnBoardLayout.rows(frame.offRoute, layout.lines.size, hasThen, hasEta, m)
+        val blockTop = top + (cardH - rows.totalHeight) / 2f
 
         if (frame.offRoute) {
             // Error chip instead of the distance.
             offRouteChipPaint.textSize = m.thenLabelText
             val chipW = offRouteChipPaint.measureText(layout.offRouteChip) + m.unit * 0.028f
             val chipH = m.thenLabelText * 1.55f
-            val chipTop = y + (distLineH - chipH) / 2f
+            val chipTop = blockTop + rows.distanceTop + (rows.distanceHeight - chipH) / 2f
             drawPlate(canvas, textLeft, chipTop, textLeft + chipW, chipTop + chipH, ERROR, m.chipRadius, m)
             offRouteChipPaint.color = ON_ERROR
             canvas.drawText(
                 layout.offRouteChip, textLeft + m.unit * 0.014f,
                 chipTop + chipH / 2f + m.thenLabelText * 0.34f, offRouteChipPaint
             )
-            y += distLineH
         } else {
             distancePaint.color = ON_BOARD
-            canvas.drawText(layout.distance, textLeft, y + m.distanceText * 0.86f, distancePaint)
-            y += distLineH
+            canvas.drawText(
+                layout.distance, textLeft,
+                blockTop + rows.distanceTop + m.distanceText * 0.86f, distancePaint
+            )
         }
 
         instructionPaint.color = ON_BOARD
-        for (line in layout.lines) {
-            canvas.drawText(line, textLeft, y + m.instructionText * 0.92f, instructionPaint)
-            y += instrLineH
+        for ((i, line) in layout.lines.withIndex()) {
+            canvas.drawText(
+                line, textLeft,
+                blockTop + rows.instructionTop + i * rows.instructionLineHeight + m.instructionText * 0.92f,
+                instructionPaint
+            )
         }
 
-        if (layout.thenText.isNotEmpty()) {
-            val divY = y + thenBlockGap * 0.45f
+        if (hasThen) {
+            val gap = m.unit * 0.020f
+            val divY = blockTop + rows.thenTop - gap * 0.55f
             dividerPaint.color = withAlpha(ON_BOARD, 0x59)
             canvas.drawRect(textLeft, divY, textRight, divY + max(1f, m.unit * 0.0016f), dividerPaint)
-            y += thenBlockGap
-            val rowCy = y + thenRowH / 2f
+            val rowCy = blockTop + rows.thenTop + rows.thenHeight / 2f
             val dim = withAlpha(ON_BOARD, 0xD1)
             thenLabelPaint.color = dim
             canvas.drawText(thenLabel(frame.thenLabel), textLeft, rowCy + m.thenLabelText * 0.35f, thenLabelPaint)
@@ -737,12 +731,12 @@ class CarSurfaceRenderer(
             )
         }
 
-        if (layout.etaDetail.isNotEmpty()) {
-            val divY = y + etaBlockGap * 0.45f
+        if (hasEta) {
+            val gap = m.unit * 0.020f
+            val divY = blockTop + rows.etaTop - gap * 0.55f
             dividerPaint.color = withAlpha(ON_BOARD, 0x59)
             canvas.drawRect(textLeft, divY, textRight, divY + max(1f, m.unit * 0.0016f), dividerPaint)
-            y += etaBlockGap
-            val rowCy = y + etaRowH / 2f
+            val rowCy = blockTop + rows.etaTop + rows.etaHeight / 2f
             var x = textLeft
             if (layout.etaDuration.isNotEmpty()) {
                 etaDurationPaint.color = ON_BOARD

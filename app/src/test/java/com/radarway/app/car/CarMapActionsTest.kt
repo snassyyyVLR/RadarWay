@@ -101,4 +101,26 @@ class CarMapActionsTest {
         assertEquals(main, template.actionStrip)
         assertEquals(map, template.mapActionStrip)
     }
+
+    @Test
+    fun titledMainActionsUsedByTheScreenAreAccepted() {
+        for (titles in listOf(
+            listOf("Search", "Options"),
+            listOf("Stop", "Options"),
+            listOf("Rechercher", "Options"),
+            listOf("Arrêter", "Options")
+        )) {
+            val actions = titles.map { title ->
+                Action.Builder().setTitle(title).setOnClickListener { }.build()
+            }
+            val main = CarMapActions.mainStrip(actions)
+            val template = NavigationTemplate.Builder()
+                .setNavigationInfo(
+                    androidx.car.app.navigation.model.MessageInfo.Builder("RadarWay").setText("Idle").build()
+                )
+                .setActionStrip(main)
+                .build()
+            assertEquals(actions, template.actionStrip!!.actions)
+        }
+    }
 }

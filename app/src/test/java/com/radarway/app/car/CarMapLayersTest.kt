@@ -57,6 +57,15 @@ class CarMapLayersTest {
     }
 
     @Test
+    fun fuelPriceLine_listsEveryEnabledFuelWithAPriceOrADash() {
+        val s = station("s", 48.0, 3.0, FuelType.GAZOLE to 1.879, FuelType.E10 to 1.7429)
+        assertEquals(
+            "Gazole 1.879 · E10 1.743 · SP95 —",
+            CarMapLayers.fuelPriceLine(s, listOf(FuelType.GAZOLE, FuelType.E10, FuelType.SP95))
+        )
+    }
+
+    @Test
     fun trafficColors_matchThePhoneMapLayer() {
         assertEquals(0xFF2E9E5B.toInt(), CarMapLayers.trafficColor(TrafficLevel.FREE))
         assertEquals(0xFFF2A03D.toInt(), CarMapLayers.trafficColor(TrafficLevel.SLOW))
